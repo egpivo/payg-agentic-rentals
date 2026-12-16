@@ -34,3 +34,33 @@ Nothing was installed into this repo. No changes were made to the original repo,
 - The AVM box MBR figures were not re-verified against current docs.
 - Articles were read through a fetch agent. Its quotes were cross-checked against the repo source where possible.
 - The remaining hackathon time is unknown.
+
+---
+
+# Task 002 — Agentic Plugin Convergence Audit (2026-12-16)
+
+Read-only. No code, no installs, no transactions, no commit/push.
+
+## Inspected (commits)
+- `egpivo/proofmeter` @ `9f4c460996b9662d55b24bb9413d721b7f1d5ace`: `README.md`, `packages/mcp-server/src/{capability,journal,signature-fuse,signer,signing-boundary,finality,tools}.ts`, `apps/cloud-backend/src/remote-mcp/auth.ts`, `apps/cloud-backend/src/approval-flag.ts`, `plugins/codex/plugin.json`, `.agents/plugins/marketplace.json`, plugin tree.
+- `egpivo/longtail-exit-radar` (private) @ `dc8f5e5210185b800aba43879023ac115eacae582e4971ec6f055d5d3b76485d`: `README.md`, `src/mcp/{auth0,capability,provider,remote,journal,limits}.ts`, `src/harness/{approval,evidence}.ts`, `src/cordis/*`, `capabilities/manifests/harness.request_approval.json`, `wrangler.jsonc`, plugin tree.
+- `egpivo/payg-agentic-rentals` @ `b30d4ff` (the Task 001 docs).
+- Web: dapp.ing event page (read). DoraHacks returned HTTP 405 to automated fetches; its content comes from owner-pasted text and a GPT reading of the Build page, marked [O].
+
+## Commands
+`gh repo clone … --depth 1` into scratch; `git rev-parse HEAD`; `grep`/`sed`/`wc` over the sources. Nothing was executed from the cloned repos.
+
+## Key findings
+1. ProofMeter is EVM (Aevum, PolicyVault). Its spending authorization is not portable to x402 AVM; its journal, fuse, capability tiers and plugin patterns are.
+2. LongTail has no payment code. Reusable: the Auth0 verifier, capability→tool map, `TOOL_ANNOTATIONS`, idempotencyKey/`duplicateOf`, `ApprovalManager`, `EvidenceRef`. The repo is private, so code must be copied in.
+3. Both already use Auth0, so no new identity provider is needed.
+4. MCP belongs on the agent side; the provider stays HTTP + x402 (ADR-A1).
+5. Competitive landscape (owner-provided): GPU demo overlaps ComputeX, so the demo becomes resource-agnostic equipment with the full lifecycle (ADR-A8).
+
+## Docs added
+`docs/research/{hackathon-requirements,agentic-integration-proofmeter,agentic-integration-longtail}.md`, `docs/architecture/{plugin-convergence,unified-rental-mcp,agent-payment-flow}.md`, `docs/acceptance/agentic-e2e-acceptance.md`, `docs/decisions/agentic-integration-decisions.md`, `README.md`. The Task 001 docs are unchanged.
+
+## Limitations
+- Competitor builds were not inspected (descriptions only, via owner/GPT).
+- ProofMeter `agent.ts` (1826 lines) was skimmed only via its tool list.
+- The LongTail approval UI flow was not traced end-to-end.
