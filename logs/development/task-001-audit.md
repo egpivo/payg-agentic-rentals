@@ -64,3 +64,15 @@ Read-only. No code, no installs, no transactions, no commit/push.
 - Competitor builds were not inspected (descriptions only, via owner/GPT).
 - ProofMeter `agent.ts` (1826 lines) was skimmed only via its tool list.
 - The LongTail approval UI flow was not traced end-to-end.
+
+---
+
+# Task 003 — Product Architecture, Narrative & Demo Design (2026-12-16)
+
+Docs only. No new external inspection: built on the Task 001/002 evidence (PAYG @089cdd2, ProofMeter @9f4c460, LongTail @dc8f5e52, @x402/* 2.34.0). No code, installs, transactions or keys.
+
+Added: `docs/product/{product-overview,product-narrative,competition-positioning}.md`, `docs/architecture/{system-architecture,agent-provider-interaction,rental-domain-model}.md`, `docs/demo/demo-storyboard.md`, `docs/decisions/product-architecture-decisions.md`; README rewritten. Task 001/002 docs unchanged; superseded decisions are marked in the consolidated ADR table.
+
+Final-review checklist: (1) narrative states four articles and no atomicity or on-chain-rental claims; (2) trust boundary in system-architecture §3; (3) tools are consistent across the interaction doc, domain model and storyboard; (4) six payment steps are separated; (5) renewal uses computeExpiry and invariant I5; (6) release is immediate, no refund, disclosed; (7) the device introspects on every call; (8) evidence table separates on-chain from attested facts; (9) no RentalRegistry dependency; (10) resource-agnostic (system-architecture §7).
+
+Open: the 8th tool `operate_device`; the x402 upfront/hook configuration (Phase 0 blocker); accounts and funding; facilitator; policy values.
