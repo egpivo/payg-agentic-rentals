@@ -5,9 +5,11 @@ Target length: ≤ 3 min video. Network: Algorand TestNet. Prices are illustrati
 ## Setup
 - Device `dev-scope-01`: "Bench Oscilloscope (simulated)", exclusive, operations `measure` and `self_test`. The `measure` result is deterministic: `seed = hash(rentalId, sequence)`, giving reproducible waveform statistics.
 - Pricing: 300 s → 0.05 USDC (`amount "50000"`); hold 90 s; refundPolicy `none`.
-- Agent A: Claude Code with the rental-mcp plugin and session account A (funded with 1 USDC + ALGO). Agent B: a second runtime (Codex, or a second Claude Code profile) with session account B.
+- Agent A: Claude Code with the rental-mcp plugin and session account A (funded with 1 USDC + a little ALGO for fees, because facilitator fee sponsorship on TestNet is *pending validation*). Agent B: a second runtime (Codex, or a second Claude Code profile) with session account B.
 - Screen layout: left = Agent A terminal · right = Agent B terminal · bottom strip = provider event log + device panel (`busy`, current operation count) · a pop-over with the explorer on each txid.
 - Demo durations are short (300 s) so expiry and release are visible.
+- No raw renterKey or accessToken is ever shown on screen or in the logs: the terminals show `accessTokenRef` and hash prefixes only.
+- Confirmation times on screen are whatever TestNet gives; the narration does not promise a fixed number.
 
 ## Scenes
 | # | Actor | Action (tool) | Expected output on screen | Point made |
@@ -24,7 +26,7 @@ Target length: ≤ 3 min video. Network: Algorand TestNet. Prices are illustrati
 | 10 | A | `release_rental(rnt_A, confirm)` | `ENDED, unusedSec ≈ 480, refund 0 (policy none)`; device panel: free | early release |
 | 11 | A | `operate_device` again | `403 RENTAL_NOT_ACTIVE` | release is immediate |
 | 12 | B | `reserve_resource` → `activate_rental` → `operate_device` | `rnt_B ACTIVE`, TX3, result | resource changes hands |
-| 13 | A/B | `get_rental(rnt_A)` | 2 payments, both `chainCheck.verified: true`; attestation provider | evidence |
+| 13 | A | `get_rental(rnt_A)` (the MCP attaches A's renterKey; B cannot read A's rental) | 2 payments, both `chainCheck.verified: true` (on-chain); times/state marked `attestedBy: provider` | evidence: payments on-chain, rental state provider-attested |
 | 14 | — | README tx table | TX1/TX2/TX3 explorer links | transaction proof |
 
 ## API access vs. rental ownership (narration line at scene 7)
@@ -32,6 +34,7 @@ Target length: ≤ 3 min video. Network: Algorand TestNet. Prices are illustrati
 
 ## Failure demos (optional, if time allows; otherwise covered by tests)
 - Policy: set the per-tx cap to 0.01, then `reserve_resource` → `POLICY_DENIED` before any hold.
+- Unknown renewal outcome: kill the MCP during `renew_rental`, restart, retry → the MCP reconciles TX2 by txid and reports it; **no second signature**.
 - Hold expiry: reserve and wait 90 s → `activate_rental` → `HOLD_EXPIRED`, nothing signed.
 
 ## Recording checklist

@@ -9,30 +9,30 @@ All bodies are JSON. Header `X-Agent-Ref: <runtime label>` is for audit only. �
 |---|---|---|---|
 | `GET /resources` | none | catalogue | 200 `Resource[]` (+ `occupiedUntil?`) |
 | `GET /resources/{resourceId}` | none | details | 200 `Resource`, 404 |
-| `POST /rentals` | none | reserve. Body `{resourceId, durationSec, payer, idempotencyKey}` | 201 `{rentalId, state:"HELD", amount, payTo, asset, holdUntil}`; 200 same body + `duplicateOf` on idempotent repeat; 409 `OCCUPIED {occupiedUntil}`; 409 `CONFLICT` (same key, different args); 422 invalid duration; 423 `UNAVAILABLE` |
-| `POST /rentals/{rentalId}/activate` 🔒 | x402 | pay + activate | 402 requirements; 200 `{rental, accessToken, payment}`; 200 repeat of an ACTIVE rental (no token re-issue; returns `accessTokenIssued:true`); 202 `SETTLING`; 410 `HOLD_EXPIRED`; 409 `PAYER_MISMATCH` |
-| `GET /rentals/{rentalId}` | bearer token **or** `X-Payer-Proof`*; MVP: bearer or the rentalId alone (unguessable uuid) | status + evidence | 200 `RentalView` |
-| `POST /rentals/{rentalId}/renewals` | bearer | renewal quote. Body `{durationSec, idempotencyKey}` | 201 `{renewalId, amount, quoteUntil, currentUntil, projectedUntil}`; 409 `NOT_ACTIVE` / `TOO_CLOSE_TO_EXPIRY` |
-| `POST /renewals/{renewalId}/pay` 🔒 | bearer + x402 | pay renewal | 402; 200 `{renewal:{state:"APPLIED", previousUntil, newUntil}, payment}`; 410 `QUOTE_EXPIRED`; 409 `NOT_ACTIVE` |
-| `POST /rentals/{rentalId}/release` | bearer | end early | 200 `{state:"ENDED", endReason:"released", endedAt, refund:{amount:"0", policy:"none"}}`; idempotent |
+| `POST /rentals` | none | reserve. Body `{resourceId, durationSec, payer, idempotencyKey}` | 201 `{rentalId, renterKey, state:"HELD", amount, payTo, asset, holdUntil}` (renterKey returned **once**; an idempotent repeat does not return it again); 200 same body + `duplicateOf` on idempotent repeat; 409 `OCCUPIED {occupiedUntil}`; 409 `CONFLICT` (same key, different args); 422 invalid duration; 423 `UNAVAILABLE` |
+| `POST /rentals/{rentalId}/activate` 🔒 | renterKey + x402 | pay + activate | 402 requirements; 200 `{rental, accessToken, payment}`; 200 repeat of an ACTIVE rental (no token re-issue; returns `accessTokenIssued:true`); 202 `SETTLING`; 410 `HOLD_EXPIRED`; 409 `PAYER_MISMATCH` |
+| `GET /rentals/{rentalId}` | **renterKey required** (`X-Renter-Key`). The rentalId alone is never enough | status + evidence | 200 `RentalView`; 401 missing key; 404 for a wrong key or unknown id (no existence oracle) |
+| `POST /rentals/{rentalId}/renewals` | renterKey | renewal quote. Body `{durationSec, idempotencyKey}` | 201 `{renewalId, amount, quoteUntil, currentUntil, projectedUntil}`; 409 `NOT_ACTIVE` / `TOO_CLOSE_TO_EXPIRY` |
+| `POST /renewals/{renewalId}/pay` 🔒 | renterKey + x402 | pay renewal | 402; 200 `{renewal:{state:"APPLIED", previousUntil, newUntil}, payment}`; 202 `SETTLING`/`UNKNOWN`; 200 repeat with the same txid returns the stored result; 409 `RENEWAL_PAYMENT_EXISTS` (a different txid for a renewal already bound to one); 410 `QUOTE_EXPIRED`; 409 `NOT_ACTIVE` |
+| `POST /rentals/{rentalId}/release` | renterKey | end early | 200 `{state:"ENDED", endReason:"released", endedAt, refund:{amount:"0", policy:"none"}}`; idempotent |
 | `POST /internal/introspect` | device shared secret | token check | 200 `{active, rentalId, resourceId, exclusiveUntil}` |
 
-\*`X-Payer-Proof` (a signed nonce) is deferred; not in the MVP.
+Public catalogue data (`/resources`) needs no auth. Everything about a specific rental (payer, payments, times) needs the renterKey. A signed payer proof (`X-Payer-Proof`) as an alternative is deferred. Secret headers are stripped from all logs.
 
 Device control API (a separate process; simulated test equipment):
 
 | Method & path | Auth | Behaviour |
 |---|---|---|
 | `GET /device/{resourceId}/status` | none | `{resourceId, busy, model, firmware}`. Never reveals the renter |
-| `POST /device/{resourceId}/operations` | `Authorization: Bearer <accessToken>` | introspects **every call**. 200 `{op, result, sequence, rentalId, at}` (deterministic, e.g. `measure` → seeded reading); 401 missing token; 403 `RENTAL_NOT_ACTIVE` / `WRONG_RESOURCE` |
+| `POST /device/{resourceId}/operations` | `Authorization: Bearer <accessToken>` | introspects **every call**. 200 `{operation, result, sequence, rentalId, at}` (deterministic, e.g. `measure` → seeded reading); 401 missing token; 403 `RENTAL_NOT_ACTIVE` / `WRONG_RESOURCE` |
 
-x402 route config (provider): `{scheme:"exact", network: ALGORAND_TESTNET_CAIP2, payTo, price: <dynamic from rental/renewal>, extra:{asset:"10458941"}}`, using the **upfront** flow (settle before the handler) or the after-settle hook (Phase 0 spike decides; ADR-P5).
+x402 route config (provider): `{scheme:"exact", network: ALGORAND_TESTNET_CAIP2, payTo, price: <dynamic from rental/renewal>, extra:{asset:"10458941"}}`, with the execution order verify → pre-settlement validation → settle → activation → reconciliation defined in `system-architecture.md` §4. The mechanism (middleware settle-first + hook, or the manual facilitator-settlement fallback) is **pending the Phase 0 spike**; this route config is not implementation-ready until then.
 
-Provider pre-settle checks (hook): the target rental/renewal is in the payable state; `now < holdUntil − SAFETY` (activation) or `now < quoteUntil ∧ exclusiveUntil − now ≥ RENEW_SAFETY` (renewal); decoded `axfer.sender == rental.payer`; txid not already in `PaymentEvent`.
+Provider pre-settlement validation (step 4, runs after verify and before settle): the target rental/renewal is in the payable state; `now < holdUntil − SAFETY` (activation) or `now < quoteUntil ∧ exclusiveUntil − now ≥ RENEW_SAFETY` (renewal); decoded `axfer.sender == rental.payer`; txid not already in `PaymentEvent`.
 
 ## 2. MCP tools (agent-side, stdio)
 Envelope: `{ok:true, data, duplicateOf?} | {ok:false, code, message, retryable, details?}`.
-Capabilities: `rental_readonly` = {list_resources, get_resource, get_rental}; `rental_session` = all seven. Payment tools: activate_rental, renew_rental.
+Capabilities: `rental_readonly` = {list_resources, get_resource, get_rental}; `rental_session` = all eight. Payment tools: activate_rental, renew_rental.
 
 | # | Tool | Input | Output (`data`) | Side effects | Idempotency | Payment | Errors |
 |---|---|---|---|---|---|---|---|
@@ -40,11 +40,20 @@ Capabilities: `rental_readonly` = {list_resources, get_resource, get_rental}; `r
 | 2 | `get_resource` | `{resourceId}` | `Resource` + `policyCheck:{withinPerTxCap, remainingSessionBudget}` | none | n/a | none (shows prices + `refundPolicy`) | `NOT_FOUND` |
 | 3 | `reserve_resource` | `{resourceId, durationSec}` | `{rentalId, state:"HELD", amount, payTo, holdUntil}` | provider HELD row; journal `reserved` | key auto-derived = hash(runtime, resourceId, durationSec, minute bucket); repeat → `duplicateOf` | none. **Policy pre-check: refused if amount > per-tx cap or > remaining budget** | `OCCUPIED`, `POLICY_DENIED`, `UNAVAILABLE`, `INVALID_DURATION` |
 | 4 | `activate_rental` | `{rentalId}` | `{rentalId, state:"ACTIVE", exclusiveUntil, accessTokenRef, payment:{txId, amount, explorerUrl}}` | **signs + spends**; provider ACTIVE; token stored in MCP (never shown raw to the LLM) | key = rentalId. Journal allows ≤ 1 signature per rentalId; a retry after unknown re-polls and **never re-signs** | yes (bound quote) | `POLICY_DENIED`, `APPROVAL_REQUIRED`, `HOLD_EXPIRED`, `PAYMENT_FAILED`, `PAYMENT_UNKNOWN` (retryable via get_rental) |
-| 5 | `get_rental` | `{rentalId}` | `RentalView` (§3) + `chainCheck` per payment | read; may query algod/indexer | n/a | none | `NOT_FOUND` |
-| 6 | `renew_rental` | `{rentalId, durationSec}` | `{renewalId, previousUntil, newUntil, payment:{txId,…}}` | quote + **signs + spends**; provider extends | key = hash(rentalId, durationSec, previousUntil), so a retry of the same renewal can't pay twice; journal ≤ 1 signature per renewalId | yes; new PaymentEvent | `NOT_ACTIVE`, `TOO_CLOSE_TO_EXPIRY`, `QUOTE_EXPIRED`, `POLICY_DENIED`, `PAYMENT_*` |
+| 5 | `get_rental` | `{rentalId}` | `RentalView` (§3) + `chainCheck` per payment | read; the MCP attaches the stored renterKey (only rentals this MCP reserved are readable); may query algod/indexer | n/a | none | `NOT_FOUND`, `NO_CREDENTIAL` |
+| 6 | `renew_rental` | `{rentalId, durationSec}` | `{renewalId, previousUntil, newUntil, payment:{txId,…}}` | quote + **signs + spends**; provider extends | see §2.2: one renewalId ↔ at most one txid; an unresolved renewal is reconciled before any new quote | yes; new PaymentEvent | `NOT_ACTIVE`, `TOO_CLOSE_TO_EXPIRY`, `QUOTE_EXPIRED`, `POLICY_DENIED`, `PAYMENT_*` |
 | 7 | `release_rental` | `{rentalId, confirm: true}` | `{state:"ENDED", endedAt, refund:{amount:"0", policy:"none"}, unusedSec}` | provider ENDED, token revoked | idempotent | none. The tool description and output **state that no refund is given** | `NOT_ACTIVE` |
 
-Plus one helper tool, **`operate_device`** `{rentalId, op}`. The MCP attaches the stored token and calls the device API. This keeps the token out of the LLM context. Required capability: `rental_session`. **[Owner decision ADR-P8: counts as the 8th tool, or demo-only via a skill script.]**
+| 8 | `operate_device` | `{rentalId, operation}` only (`additionalProperties:false`; `operation ∈ resource.operations`) | `{operation, result, sequence, at}` | the MCP looks up the accessToken by rentalId and calls the configured device URL; no payment | n/a (operations are not retried automatically) | none | `NO_ACCESS_TOKEN`, `RENTAL_NOT_ACTIVE`, `WRONG_RESOURCE`, `UNSUPPORTED_OPERATION` |
+
+**`operate_device` is the 8th tool (accepted, Task 003.1).** Capability `rental_session` = all eight. Token handling follows `system-architecture.md` §3: raw tokens never appear in any tool output, error message or log.
+
+### 2.2 Renewal idempotency (Task 003.1)
+- **One renewalId ↔ at most one payment txid.** The agent journal records `(renewalId, txId)` at signing, before sending. The provider stores `Renewal.paymentTxId` at pre-settlement validation; a different txid for the same renewalId gets `409 RENEWAL_PAYMENT_EXISTS` and is never settled.
+- **An unknown outcome never triggers a new signature.** If the pay call times out, returns 202, or the MCP restarts mid-call, the journal entry stays `signed`/`unknown`. `renew_rental` then refuses to create a new quote for that rental and returns `PAYMENT_UNKNOWN` (retryable).
+- **Retries reconcile the original transaction first.** A retry of `renew_rental(rentalId, …)` first finds the open journal entry and (a) re-submits the *same* signed payload to `POST /renewals/{renewalId}/pay` (same txid; the provider returns the stored result), or (b) looks the txid up on algod/indexer. Only when the txid is definitively absent after its `lastValid` round is the entry closed as `failed`; only then may a new quote and a new signature follow.
+- The quote request itself carries `idempotencyKey = hash(rentalId, durationSec, previousUntil)`, so a repeated quote returns the same renewalId (`duplicateOf`).
+- A renewal settled after the rental stopped being `ACTIVE` → `REFUND_DUE` (never applied to a later rental).
 
 Agent-side policy (before any signature): `amount ≤ perTxCap`, `sessionSpent + amount ≤ sessionCap`, `payTo ∈ allowlist` (from config or from first sight + confirm), `asaId = 10458941`, `network = testnet`, signature fuse not exhausted. If `amount > autoApproveLimit`, the result is `APPROVAL_REQUIRED` (MVP: the user re-runs with `approve:true` via the skill; a LongTail-style approval URL comes later).
 
@@ -84,7 +93,7 @@ sequenceDiagram
   M->>M: policy pre-check
   M->>S: POST /rentals {payer, idempotencyKey}
   S->>S: BEGIN IMMEDIATE; no occupying row → INSERT HELD
-  S-->>M: 201 {rentalId, amount, holdUntil}
+  S-->>M: 201 {rentalId, renterKey, amount, holdUntil}
 ```
 
 ### 4.2 Reservation → payment → activation
@@ -98,14 +107,15 @@ sequenceDiagram
   S-->>M: 402 {exact, USDC, amount, payTo}
   M->>M: policy check, journal(quoted)
   M->>M: sign axfer, journal(signed, txId, lastValid)
-  M->>S: POST …/activate + PAYMENT-SIGNATURE
-  S->>S: pre-settle: HELD, hold ok, sender==payer, txid unseen → SETTLING
-  S->>F: verify + settle
+  M->>S: POST …/activate + PAYMENT-SIGNATURE + X-Renter-Key
+  S->>F: verify (simulate; no state change)
+  S->>S: pre-settlement validation: HELD, hold ok, sender==payer, txid unseen → SETTLING
+  S->>F: settle
   F->>C: submit group, wait ≤10 rounds
   F-->>S: success(txId)
   S->>S: PaymentEvent confirmed; rental ACTIVE; exclusiveUntil=now+300; token
   S-->>M: 200 {rental, accessToken} + PAYMENT-RESPONSE
-  M->>M: journal(confirmed); store token
+  M->>M: journal(confirmed, token hash only); token → 0600 secrets file
   M->>C: chainCheck(txId)
 ```
 
@@ -115,15 +125,15 @@ sequenceDiagram
   participant M as Local Rental MCP
   participant S as Rental server
   participant D as Device
-  M->>S: POST /rentals/rid/renewals {300} (bearer)
+  M->>S: POST /rentals/rid/renewals {300} (renterKey)
   S-->>M: 201 {renewalId, amount, currentUntil, projectedUntil}
   M->>S: POST /renewals/nid/pay → 402 → sign → retry
-  S->>S: pre-settle checks; settle; newUntil = computeExpiry(exclusiveUntil, now, 300)
+  S->>S: verify; pre-settlement validation; settle; newUntil = computeExpiry(exclusiveUntil, now, 300)
   S-->>M: 200 {previousUntil, newUntil, txId}
-  M->>D: POST /device/…/operations (bearer)
+  M->>D: POST /device/…/operations (accessToken, attached by MCP)
   D->>S: introspect → active
   D-->>M: 200 result
-  M->>S: POST /rentals/rid/release (bearer)
+  M->>S: POST /rentals/rid/release (renterKey)
   S-->>M: 200 ENDED, refund 0 (policy none)
   M->>D: operation with same token
   D->>S: introspect → inactive

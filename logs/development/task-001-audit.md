@@ -76,3 +76,18 @@ Added: `docs/product/{product-overview,product-narrative,competition-positioning
 Final-review checklist: (1) narrative states four articles and no atomicity or on-chain-rental claims; (2) trust boundary in system-architecture §3; (3) tools are consistent across the interaction doc, domain model and storyboard; (4) six payment steps are separated; (5) renewal uses computeExpiry and invariant I5; (6) release is immediate, no refund, disclosed; (7) the device introspects on every call; (8) evidence table separates on-chain from attested facts; (9) no RentalRegistry dependency; (10) resource-agnostic (system-architecture §7).
 
 Open: the 8th tool `operate_device`; the x402 upfront/hook configuration (Phase 0 blocker); accounts and funding; facilitator; policy values.
+
+---
+
+# Task 003.1 — Final Architecture Corrections (2026-12-16)
+
+The owner approved the Task 003 architecture and narrative, including `operate_device` as the 8th tool, MCP on the agent side, the provider as HTTP + x402, the test-equipment demo, no RentalRegistry, release with immediate revocation and no refund, and autonomous payments within limits. Docs only: no code, installs, transactions or keys. Task 001/002 records are unchanged.
+
+Corrections:
+1. **Secrets** (system-architecture §3; domain model RenterKey; interaction §1–2). There is a per-rental `renterKey` for the control plane: `get_rental` now requires it, and a rentalId alone is no longer accepted. The `accessToken` is for the device only. Neither value appears in LLM context or logs. Local storage is a `0600` secrets file kept separate from the journal. There is a recovery path after a restart, and tokens are deleted after release or expiry. `operate_device` accepts exactly `{rentalId, operation}`.
+2. **x402 order** (system-architecture §4): verify → pre-settlement validation → settle → activation → reconciliation. It is marked NOT implementation-ready until the Phase 0 spike on `@x402/hono@2.34.0`. Manual facilitator settlement is documented as the fallback.
+3. **Renewal idempotency** (interaction §2.2; domain model I8): one renewalId maps to at most one txid, enforced by `Renewal.paymentTxId` and `409 RENEWAL_PAYMENT_EXISTS`. An unknown outcome never leads to a new signature. Retries reconcile the original txid first.
+4. **Evidence** (system-architecture §5; storyboard scene 13): payments are on-chain and rental state is provider-attested. The docs state explicitly that we claim no trustless rental verification.
+5. **Narrative**: "few seconds / no reorgs / fee sponsorship" is replaced with what is verified: no-fork finality once confirmed and blocks of about 3 s (from the Task 001 assessment). Fee sponsorship and the measured confirmation time are marked *pending validation*. The demo funds agents with ALGO either way.
+
+Decisions P1, P2 (order only), P7, P8, P11 and P15 are now Accepted. P20–P23 were added.

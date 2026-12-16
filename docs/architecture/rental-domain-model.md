@@ -72,12 +72,20 @@ Renewal {
   renewalId: string; rentalId: string
   durationSec: number; amount: string        // bound quote
   quoteUntil: number                          // e.g. now + 60 s
-  state: "QUOTED" | "SETTLING" | "APPLIED" | "EXPIRED" | "REFUND_DUE"
+  state: "QUOTED" | "SETTLING" | "UNKNOWN" | "APPLIED" | "EXPIRED" | "REFUND_DUE"
+  paymentTxId?: string          // set once at pre-settlement validation; UNIQUE; never replaced
+                                // except cleared when the txid is definitively absent (failed)
   previousUntil?: number; newUntil?: number
   idempotencyKey: string
 }
 
-AccessToken {                   // opaque bearer; only its SHA-256 is stored
+RenterKey {                     // opaque; issued at reservation; only its SHA-256 is stored
+  keyHash: string
+  rentalId: string
+  // authorizes GET/activate/renew/release for this rental only; read-only once the rental ends
+}
+
+AccessToken {                   // opaque bearer; device operations only; only its SHA-256 is stored
   tokenHash: string
   rentalId: string
   issuedAt: number
@@ -107,7 +115,7 @@ stateDiagram-v2
 **Occupying states:** `HELD (now < holdUntil)`, `SETTLING`, `UNKNOWN`, `ACTIVE (now < exclusiveUntil)`. `UNKNOWN` keeps occupying until resolved, because releasing early risks a double rental.
 
 ### Renewal
-`QUOTED → SETTLING → APPLIED`. A quote that expires before payment becomes `EXPIRED`. Settlement confirmed but the rental no longer `ACTIVE` gives `REFUND_DUE` (a race with expiry or release). Renewal is refused at quote **and** at pre-settle if `exclusiveUntil − now < RENEW_SAFETY_SEC` (default 45 s ≥ confirmation budget).
+`QUOTED → SETTLING → APPLIED`, with `SETTLING → UNKNOWN` on confirmation timeout (resolved only by reconciling `paymentTxId`, never by a new signature) and `SETTLING/UNKNOWN → QUOTED` only when the txid is definitively absent. A quote that expires before payment becomes `EXPIRED`. Settlement confirmed but the rental no longer `ACTIVE` gives `REFUND_DUE` (a race with expiry or release). Renewal is refused at quote **and** at pre-settle if `exclusiveUntil − now < RENEW_SAFETY_SEC` (default 45 s ≥ confirmation budget).
 
 ### Access token
 Valid ⇔ `revokedAt = null ∧ rental.state = ACTIVE ∧ now < rental.exclusiveUntil`. It is checked **live** on every device operation (introspection), so release and expiry take effect immediately.
@@ -126,4 +134,6 @@ Valid ⇔ `revokedAt = null ∧ rental.state = ACTIVE ∧ now < rental.exclusive
 - **I3** `PaymentEvent.txId` is unique.
 - **I4** For each rental, `exclusiveUntil = activatedAt + durationSec + Σ applied renewal durations` as long as each renewal settled before expiry. In general `exclusiveUntil` is non-decreasing (**I5**).
 - **I6** A device operation succeeds ⇔ the token is valid (per §4) at the time of the call.
+- **I8** Each Renewal has at most one `paymentTxId` over its lifetime of non-failed attempts; the agent signs at most one transaction per renewalId unless the previous one is proven absent.
+- **I9** Reading any rental-specific data requires that rental's renterKey; raw tokens/keys never appear in logs or tool outputs.
 - **I7** Σ confirmed payments = Σ (activation + applied renewal amounts) + Σ refund_due/refunded.
