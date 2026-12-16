@@ -91,3 +91,16 @@ Corrections:
 5. **Narrative**: "few seconds / no reorgs / fee sponsorship" is replaced with what is verified: no-fork finality once confirmed and blocks of about 3 s (from the Task 001 assessment). Fee sponsorship and the measured confirmation time are marked *pending validation*. The demo funds agents with ALGO either way.
 
 Decisions P1, P2 (order only), P7, P8, P11 and P15 are now Accepted. P20–P23 were added.
+
+---
+
+# Task 003.2 — Final Consistency Pass (2026-12-16)
+
+These are doc corrections only; the architecture and narrative were not rewritten.
+1. The diagram now shows "8 MCP tools".
+2. Release idempotency is specified in the HTTP API, the MCP tool and the domain rules.
+3. A lost accessToken can't be reissued in the MVP. This is stated as a known limitation, reported via `NO_ACCESS_TOKEN`.
+4. The secrets file is stated to be `0600` permission-restricted but not encrypted.
+5. A transaction may be re-signed only once `lastValid` has passed and the chain confirms it is absent. This applies to both activation and renewal.
+
+ADR P24 was added. Architectural revisions are now closed; the next step is the Phase 0 spike.

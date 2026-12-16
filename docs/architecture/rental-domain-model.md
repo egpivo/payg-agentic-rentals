@@ -124,7 +124,7 @@ Valid ⇔ `revokedAt = null ∧ rental.state = ACTIVE ∧ now < rental.exclusive
 - `computeExpiry(cur, now, d) = (cur > now ? cur : now) + d`, with `d > 0`.
 - Activation: `exclusiveUntil = settledAt + durationSec`. The clock starts at settlement, not at reservation.
 - Renewal: `newUntil = computeExpiry(exclusiveUntil, settledAt, durationSec)`. This always extends and never shortens.
-- Release: `state = ENDED`, `endedAt = now`, all tokens revoked, the resource is free immediately. No refund (`refundPolicy: "none"`).
+- Release: `state = ENDED`, `endedAt = now`, all tokens revoked, the resource is free immediately. No refund (`refundPolicy: "none"`). Idempotent: a repeated release on an ENDED rental returns the stored result and changes nothing.
 - Reserve is refused (`OCCUPIED`) if any occupying rental exists for an exclusive resource, **including one held by the same agent** (use renew instead).
 - Non-exclusive resources (future): skip the occupancy check; the same lifecycle otherwise applies.
 

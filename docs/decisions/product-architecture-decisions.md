@@ -28,6 +28,7 @@ Task 003.1: the owner approved the overall architecture and narrative; items bel
 | P21 | Renewal idempotency: one renewalId ↔ ≤ 1 txid; unknown outcome never re-signs; retries reconcile the original txid first | **Accepted** (Task 003.1) | interaction §2.2 |
 | P22 | Evidence: payments on-chain, rental state provider-attested; no claim of trustless on-chain rental verification | **Accepted** (Task 003.1) | system-architecture §5 |
 | P23 | Narrative uses only verified chain claims (no-fork finality once confirmed, ~3 s blocks); fee sponsorship and measured confirmation time are *pending validation* | **Accepted** (Task 003.1) | narrative |
+| P24 | Task 003.2 clarifications: release is idempotent (repeat returns the stored ENDED result, no side effects); a lost accessToken cannot be reissued in the MVP (known limitation, surfaced as `NO_ACCESS_TOKEN`); the `0600` secrets file is permission-restricted, not encrypted; re-signing only after `lastValid` has passed **and** chain absence is confirmed | **Accepted** (Task 003.2) | system-architecture §3–4, interaction §1–2 |
 | — | Task 001 "GPU equipment" MVP | **Superseded** by P14 | |
 | — | Task 002 "5 tools" | **Superseded** by P8 | |
 
