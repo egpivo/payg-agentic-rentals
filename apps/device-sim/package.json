@@ -1,0 +1,13 @@
+{
+  "name": "@payg/device-sim",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@hono/node-server": "2.1.13",
+    "hono": "4.13.27"
+  }
+}
