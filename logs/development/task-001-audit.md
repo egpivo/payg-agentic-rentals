@@ -156,3 +156,22 @@ Payment routes use manual facilitator settlement. The transaction-ID claim uses 
 **No network actions.** No TestNet/MainNet transactions and no real facilitator calls. `~/.payg-phase0/testnet.env` was not read.
 
 **Phase 0 spike.** The spike directory was inspected read-only and not modified.
+
+---
+
+# Task 004.1 — adversarial review corrections (2026-12-17)
+
+**Scope.** Corrections on PR #1 (`feat/phase1-rental-server`), still Draft. No deployment, no TestNet/MainNet transactions, no real facilitator calls; `~/.payg-phase0/testnet.env` was not read.
+
+**Changes.**
+- P1: algod and indexer network identity (genesis hash) verified before chain evidence is used; fails closed.
+- P1: `settledAt` is the verified block timestamp. Facilitator success is stored separately and does not activate on its own; 202 while chain evidence is pending; the reconciler completes without a second settle; disagreements are logged as `evidence.discrepancy` and stay unresolved.
+- P2: activation boundary `settledAt >= holdUntil` → refund due.
+- P2: `PAYMENT-RESPONSE` persisted (schema v2 migration: `settle_response`, `facilitator_settled_at`; stored payment payloads blanked) and replayed on idempotent retries.
+- P2: backfill checks the full identity, including txid.
+- P2: renewal `TX_FAILED` covered by tests.
+- P2: non-exclusive resources no longer block availability.
+- `@payg/rental-domain` declared as a dependency of the server; CI workflow added.
+- The in-process concurrency test was renamed; a multi-process test is a documented limitation.
+
+**Docs.** The domain model activation guard now reads `settledAt < holdUntil`; system architecture §5 gained the chain evidence rules; README lists the limitations. Task 001/002 history docs are unchanged.

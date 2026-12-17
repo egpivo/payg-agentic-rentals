@@ -87,6 +87,13 @@ Steps 5 and 6 are **not atomic**. Safety comes from: the reservation lock before
 | Activation time, exclusiveUntil, renewal, release | **Provider-attested** | provider API; device logs |
 | Exclusivity was enforced | **Behavioural**: the device refuses non-renters (demo) | demo + tests |
 
+**Chain evidence rules (Task 004.1).**
+- *Network identity first.* Before any chain answer is used, the server checks that algod (`/v2/transactions/params` `genesis-hash`) and the indexer (`/v2/blocks/{health round}` `genesis-hash`) both report the TestNet genesis hash. Any doubt (wrong hash, missing field, non-200, unreachable) fails closed: the answer is treated as an error, never as absence.
+- *Block time is canonical.* `settledAt` is the `round-time` of the confirmed, verified transaction, in both the request path and the reconciler. A facilitator success is stored separately (`settle_response`, `facilitator_settled_at`) and is not enough to activate. If chain evidence is not available yet, the request answers 202, the payment stays `unknown`, the resource stays occupied, and the reconciler finishes it without calling settle again.
+- *Disagreement is surfaced, not resolved.* If the facilitator reported success but the verified chain says otherwise (absent after `lastValid`, or a field mismatch), the payment stays unresolved and an `evidence.discrepancy` entry is logged.
+- *Full identity match.* A chain transaction counts only if txid, sender, receiver, asset and amount all match, in every path (including backfill).
+- *Idempotent replay.* The stored `PAYMENT-RESPONSE` is returned again on successful idempotent retries of activation and renewal. Signed payment payloads are not retained.
+
 We do **not** claim on-chain rental state, and we do not claim that a third party can verify *who held the device when* without trusting the provider. A verifier can check on-chain that the payments happened; the binding of a payment to a rental and the rental's times are the provider's record (Task 003.1). Optional later: a `RentalRegistry` app, or provider-signed attestations (ed25519 with the `payTo` key). Neither is needed for the MVP.
 
 ## 6. Repository layout (implementation target)

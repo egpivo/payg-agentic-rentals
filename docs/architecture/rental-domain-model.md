@@ -102,7 +102,7 @@ stateDiagram-v2
   [*] --> HELD: reserve (resource free)
   HELD --> SETTLING: activate, verify ok
   HELD --> EXPIRED: now ≥ holdUntil
-  SETTLING --> ACTIVE: settled ∧ holdUntil ≥ settledAt
+  SETTLING --> ACTIVE: settled ∧ settledAt < holdUntil
   SETTLING --> HELD: settle failed, txid definitively absent
   SETTLING --> UNKNOWN: confirmation timeout
   SETTLING --> EXPIRED: settled after hold lost → PaymentEvent.refund_due
@@ -124,7 +124,7 @@ Valid ⇔ `revokedAt = null ∧ rental.state = ACTIVE ∧ now < rental.exclusive
 
 ## 5. Rules
 - `computeExpiry(cur, now, d) = (cur > now ? cur : now) + d`, with `d > 0`.
-- Activation: `exclusiveUntil = settledAt + durationSec`. The clock starts at settlement, not at reservation.
+- Activation: `exclusiveUntil = settledAt + durationSec`. The clock starts at settlement, not at reservation. `settledAt` is the confirmed block timestamp (`round-time`) of the verified on-chain transaction, never the facilitator response time (Task 004.1). `settledAt >= holdUntil` → `refund_due`.
 - Renewal: `newUntil = computeExpiry(exclusiveUntil, settledAt, durationSec)`. This always extends and never shortens.
 - Release: `state = ENDED`, `endedAt = now`, all tokens revoked, the resource is free immediately. No refund (`refundPolicy: "none"`). Idempotent: a repeated release on an ENDED rental returns the stored result and changes nothing.
 - Reserve is refused (`OCCUPIED`) if any occupying rental exists for an exclusive resource, **including one held by the same agent** (use renew instead).

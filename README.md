@@ -45,7 +45,13 @@ INTROSPECT_SECRET=<same> npm run start:device                                   
 - `apps/rental-server` — HTTP API, SQLite, manual x402 facilitator settlement, reconciler.
 - `apps/device-sim` — simulated `dev-scope-01`; live introspection on every operation.
 
-Automated tests use a mock facilitator, a mock chain and a local mock algod; they send no transactions.
+Automated tests use a mock facilitator, a mock chain and a local mock algod; they send no transactions. CI (`.github/workflows/ci.yml`) runs `npm ci`, typecheck, lint, build, tests, `npm audit --audit-level=high` and `git diff --check`.
+
+Known limitations (Phase 1):
+- Only exclusive resources are in the demo catalog. Non-exclusive resources never block each other, but there is no capacity limit for them.
+- The concurrency and restart tests run two service instances in one process sharing one SQLite file; they do not start separate OS processes.
+- The network identity check and the transaction query are separate HTTP requests. An indexer behind a load balancer could answer them from different backends; the check reduces, but cannot exclude, that risk.
+- Activation waits a few seconds for chain confirmation; a slow indexer turns a paid request into 202 and the reconciler completes it.
 
 ## Status
 - Architecture approved (Tasks 003–003.2). Phase 0 verified x402 on TestNet (`docs/research/phase0-results.md`).
