@@ -30,5 +30,23 @@ Agent (Claude Code / Codex)
 - Decisions: [consolidated ADRs](docs/decisions/product-architecture-decisions.md)
 - Research history: `docs/research/`, `logs/development/`
 
+## Development (Phase 1: provider side)
+Requires Node ≥ 22.13 (uses the built-in `node:sqlite`).
+```
+npm install
+npm run typecheck && npm run lint && npm run build && npm test
+```
+Run locally (TestNet configuration; no secrets in the repo):
+```
+PROVIDER_ADDRESS=<provider TestNet address> INTROSPECT_SECRET=<≥16 chars> npm run start:server   # :8402
+INTROSPECT_SECRET=<same> npm run start:device                                                     # :8403
+```
+- `packages/rental-domain` — entities and pure rules.
+- `apps/rental-server` — HTTP API, SQLite, manual x402 facilitator settlement, reconciler.
+- `apps/device-sim` — simulated `dev-scope-01`; live introspection on every operation.
+
+Automated tests use a mock facilitator, a mock chain and a local mock algod; they send no transactions.
+
 ## Status
-Architecture proposed and awaiting owner review. No implementation yet.
+- Architecture approved (Tasks 003–003.2). Phase 0 verified x402 on TestNet (`docs/research/phase0-results.md`).
+- Phase 1 (provider-side rental server) implemented on `feat/phase1-rental-server`, awaiting review. Agent-side MCP is a later phase.

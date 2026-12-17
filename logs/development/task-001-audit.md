@@ -132,3 +132,27 @@ No other transfers, no MainNet, no retries.
 - The Phase 1 implementation requirements are documented in phase0-results §6.
 
 **Next.** Phase 1 implementation awaits owner approval.
+
+---
+
+# Task 004 — Phase 1 rental server (2026-12-17)
+
+Branch `feat/phase1-rental-server` (base `a0ac050`).
+
+**Docs pass.** Corrected the narrative, system architecture (provider = Hono + `@x402/core` helpers + `HTTPFacilitatorClient`), ADRs P2/P5/P9/P13/P23 and the storyboard's Agent B. Task 001/002 historical docs (`architecture-proposal`, `plugin-convergence`, `architecture-decisions`, `rental-payment-lifecycle`) still mention middleware-first; they are left unchanged as history and are superseded by the consolidated ADR (P25).
+
+**Implementation.**
+- `packages/rental-domain`.
+- `apps/rental-server` (Hono 4.13.27, `@x402/core|avm@2.34.0`, `node:sqlite`).
+- `apps/device-sim`.
+
+Payment routes use manual facilitator settlement. The transaction-ID claim uses `BEGIN IMMEDIATE`, `UNIQUE(tx_id)` and partial unique indexes (one occupying rental per exclusive resource, one live payment per rental/renewal, one open renewal per rental). The reconciler never calls settle.
+
+**Verification.**
+- 72 tests, all passing: domain, payment, concurrency, interop with stock `@x402/fetch`, lifecycle, device.
+- `typecheck`, `lint` (Biome), `build` and `git diff --check` all clean.
+- `npm audit`: 0 vulnerabilities (`@hono/node-server` was moved to 2.1.13 to clear an advisory against 1.x).
+
+**No network actions.** No TestNet/MainNet transactions and no real facilitator calls. `~/.payg-phase0/testnet.env` was not read.
+
+**Phase 0 spike.** The spike directory was inspected read-only and not modified.
