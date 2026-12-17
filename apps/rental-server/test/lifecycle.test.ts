@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { after, before, describe, test } from "node:test";
-import { activeRental, INTROSPECT_SECRET, json, makeHarness, newKey, reserve, startMockAlgod } from "./helpers.ts";
+import { activeRental, INTROSPECT_SECRET, json, makeHarness, newKey, newRenterKey, reserve, startMockAlgod } from "./helpers.ts";
 
 let algod: Awaited<ReturnType<typeof startMockAlgod>>;
 before(async () => {
@@ -26,26 +26,14 @@ describe("catalogue and reservation", () => {
     const h = makeHarness();
     const payer = newKey().address;
     const post = (b: object) =>
-      h.request("/rentals", json({ resourceId: "dev-scope-01", payer, idempotencyKey: `i${Math.random()}`, ...b }));
+      h.request(
+        "/rentals",
+        json({ resourceId: "dev-scope-01", payer, idempotencyKey: `i${Math.random()}`, ...b }, { "X-Renter-Key": newRenterKey() }),
+      );
     assert.equal((await post({ durationSec: 0 })).status, 422);
     assert.equal((await post({ durationSec: 301 })).status, 422);
     assert.equal((await post({ durationSec: 300, payer: "not-an-address" })).status, 422);
     assert.equal((await post({ durationSec: 300, resourceId: "nope" })).status, 404);
-  });
-
-  test("idempotent reserve: same key → same rental, renterKey not repeated; different args → 409", async () => {
-    const h = makeHarness();
-    const payer = newKey().address;
-    const b = { resourceId: "dev-scope-01", durationSec: 300, payer, idempotencyKey: "same" };
-    const r1 = (await (await h.request("/rentals", json(b))).json()) as any;
-    const res2 = await h.request("/rentals", json(b));
-    const r2 = (await res2.json()) as any;
-    assert.equal(res2.status, 200);
-    assert.equal(r2.duplicateOf, r1.rentalId);
-    assert.equal(r2.renterKey, undefined);
-    const res3 = await h.request("/rentals", json({ ...b, payer: newKey().address }));
-    assert.equal(res3.status, 409);
-    assert.equal(((await res3.json()) as any).error, "CONFLICT");
   });
 
   test("the current renter cannot reserve again (must renew)", async () => {

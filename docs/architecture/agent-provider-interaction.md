@@ -9,7 +9,7 @@ All bodies are JSON. Header `X-Agent-Ref: <runtime label>` is for audit only. �
 |---|---|---|---|
 | `GET /resources` | none | catalogue | 200 `Resource[]` (+ `occupiedUntil?`) |
 | `GET /resources/{resourceId}` | none | details | 200 `Resource`, 404 |
-| `POST /rentals` | none | reserve. Body `{resourceId, durationSec, payer, idempotencyKey}` | 201 `{rentalId, renterKey, state:"HELD", amount, payTo, asset, holdUntil}` (renterKey returned **once**; an idempotent repeat does not return it again); 200 same body + `duplicateOf` on idempotent repeat; 409 `OCCUPIED {occupiedUntil}`; 409 `CONFLICT` (same key, different args); 422 invalid duration; 423 `UNAVAILABLE` |
+| `POST /rentals` | **client-generated renterKey** (`X-Renter-Key`, Task 005.1) | reserve. Body `{resourceId, durationSec, payer, idempotencyKey}` | 201 `{rentalId, state:"HELD", amount, payTo, asset, holdUntil}` (the renterKey is **never** returned); 200 same body + `duplicateOf` on an idempotent repeat with the same agentRef, idempotencyKey, arguments **and** renterKey; 409 `CONFLICT` (same idempotencyKey with a different renterKey or different arguments; or a renterKey already bound to another reservation); 409 `OCCUPIED {occupiedUntil}`; 401 missing key; 400 `INVALID_RENTER_KEY`; 422 invalid duration; 423 `UNAVAILABLE` |
 | `POST /rentals/{rentalId}/activate` 🔒 | renterKey + x402 | pay + activate | 402 requirements; 200 `{rental, accessToken, payment}`; 200 repeat of an ACTIVE rental (no token re-issue; returns `accessTokenIssued:true`); 202 `SETTLING`; 410 `HOLD_EXPIRED`; 409 `PAYER_MISMATCH` |
 | `GET /rentals/{rentalId}` | **renterKey required** (`X-Renter-Key`). The rentalId alone is never enough | status + evidence | 200 `RentalView`; 401 missing key; 404 for a wrong key or unknown id (no existence oracle) |
 | `POST /rentals/{rentalId}/renewals` | renterKey | renewal quote. Body `{durationSec, idempotencyKey}` | 201 `{renewalId, amount, quoteUntil, currentUntil, projectedUntil}`; 409 `NOT_ACTIVE` / `TOO_CLOSE_TO_EXPIRY` |
@@ -36,6 +36,7 @@ Error bodies are `{error: CODE, message, ...details}`. Codes added by the implem
 | Route | Status / code | When |
 |---|---|---|
 | any rental route | 401 `UNAUTHORIZED` / 404 `NOT_FOUND` | missing renterKey / wrong key or unknown id (identical body) |
+| reserve | 400 `INVALID_RENTER_KEY` | `X-Renter-Key` is not 32 bytes in canonical base64url without padding (43 chars) |
 | `POST /rentals` | 422 `INVALID_PAYER`, 400 `BAD_REQUEST` | payer is not a valid Algorand address / missing fields |
 | activate, renewal pay | 402 `WRONG_ASSET` · `WRONG_AMOUNT` · `WRONG_RECEIVER` · `INVALID_NETWORK` · `INVALID_PAYLOAD` · `UNSIGNED_PAYMENT` · `NO_MATCHING_REQUIREMENTS` · `VERIFY_FAILED` | signed transaction or facilitator verification fails; always with a fresh `PAYMENT-REQUIRED`; nothing is claimed or settled |
 | activate | 409 `PAYMENT_IN_PROGRESS` · `ALREADY_ACTIVE` · `NOT_PAYABLE` | a different payment while one is unresolved / after activation / rental ended |
@@ -56,7 +57,7 @@ Capabilities: `rental_readonly` = {list_resources, get_resource, get_rental}; `r
 |---|---|---|---|---|---|---|---|
 | 1 | `list_resources` | `{type?, availableOnly?}` | `[{resourceId,type,title,exclusive,available,occupiedUntil?,priceFrom,durations}]` | none | n/a | none | `UPSTREAM` |
 | 2 | `get_resource` | `{resourceId}` | `Resource` + `policyCheck:{withinPerTxCap, remainingSessionBudget}` | none | n/a | none (shows prices + `refundPolicy`) | `NOT_FOUND` |
-| 3 | `reserve_resource` | `{resourceId, durationSec}` | `{rentalId, state:"HELD", amount, payTo, holdUntil}` | provider HELD row; journal `reserved` | key auto-derived = hash(runtime, resourceId, durationSec, minute bucket); repeat → `duplicateOf` | none. **Policy pre-check: refused if amount > per-tx cap or > remaining budget** | `OCCUPIED`, `POLICY_DENIED`, `UNAVAILABLE`, `INVALID_DURATION` |
+| 3 | `reserve_resource` | `{resourceId, durationSec}` | `{rentalId, state:"HELD", amount, payTo, holdUntil}` | provider HELD row; journal `reserved` | the MCP generates `idempotencyKey` and a fresh renterKey and persists both **before** sending; a retry resends exactly the same pair → `duplicateOf` (Task 005.1) | none. **Policy pre-check: refused if amount > per-tx cap or > remaining budget** | `OCCUPIED`, `POLICY_DENIED`, `UNAVAILABLE`, `INVALID_DURATION` |
 | 4 | `activate_rental` | `{rentalId}` | `{rentalId, state:"ACTIVE", exclusiveUntil, accessTokenRef, payment:{txId, amount, explorerUrl}}` | **signs + spends**; provider ACTIVE; token stored in MCP (never shown raw to the LLM) | key = rentalId. Journal allows ≤ 1 signature per rentalId; a retry after unknown re-polls and **never re-signs** | yes (bound quote) | `POLICY_DENIED`, `APPROVAL_REQUIRED`, `HOLD_EXPIRED`, `PAYMENT_FAILED`, `PAYMENT_UNKNOWN` (retryable via get_rental) |
 | 5 | `get_rental` | `{rentalId}` | `RentalView` (§3) + `chainCheck` per payment | read; the MCP attaches the stored renterKey (only rentals this MCP reserved are readable); may query algod/indexer | n/a | none | `NOT_FOUND`, `NO_CREDENTIAL` |
 | 6 | `renew_rental` | `{rentalId, durationSec}` | `{renewalId, previousUntil, newUntil, payment:{txId,…}}` | quote + **signs + spends**; provider extends | see §2.2: one renewalId ↔ at most one txid; an unresolved renewal is reconciled before any new quote | yes; new PaymentEvent | `NOT_ACTIVE`, `TOO_CLOSE_TO_EXPIRY`, `QUOTE_EXPIRED`, `POLICY_DENIED`, `PAYMENT_*` |
@@ -109,9 +110,11 @@ sequenceDiagram
   M-->>L: pricing, refundPolicy:none, policyCheck ok
   L->>M: reserve_resource(dev-scope-01, 300)
   M->>M: policy pre-check
-  M->>S: POST /rentals {payer, idempotencyKey}
-  S->>S: BEGIN IMMEDIATE; no occupying row → INSERT HELD
-  S-->>M: 201 {rentalId, renterKey, amount, holdUntil}
+  M->>M: generate renterKey (32 B, base64url) + idempotencyKey; persist both (0600, atomic)
+  M->>S: POST /rentals {payer, idempotencyKey} + X-Renter-Key
+  S->>S: BEGIN IMMEDIATE; no occupying row → INSERT HELD (stores SHA-256(renterKey) only)
+  S-->>M: 201 {rentalId, amount, holdUntil}
+  Note over M,S: response lost → resend the same request with the same renterKey → 200 duplicateOf
 ```
 
 ### 4.2 Reservation → payment → activation

@@ -13,6 +13,7 @@ import {
   type Harness,
   makeHarness,
   newKey,
+  newRenterKey,
   quoteRenewal,
   reserve,
   signFor,
@@ -422,7 +423,7 @@ describe("P2 non-exclusive availability", () => {
     const post = (payer: string, k: string) =>
       h.request("/rentals", {
         method: "POST",
-        headers: { "content-type": "application/json" },
+        headers: { "content-type": "application/json", "X-Renter-Key": newRenterKey() },
         body: JSON.stringify({ resourceId: "lic-seat-01", durationSec: 300, payer, idempotencyKey: k }),
       });
     assert.equal((await post(newKey().address, "a")).status, 201);
