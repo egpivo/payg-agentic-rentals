@@ -175,3 +175,23 @@ Payment routes use manual facilitator settlement. The transaction-ID claim uses 
 - The in-process concurrency test was renamed; a multi-process test is a documented limitation.
 
 **Docs.** The domain model activation guard now reads `settledAt < holdUntil`; system architecture §5 gained the chain evidence rules; README lists the limitations. Task 001/002 history docs are unchanged.
+
+---
+
+# Task 004.2 — final payment and renewal safety (2026-12-17)
+
+**Scope.** The two remaining P1 blockers in PR #1, which stays Draft. No deployment, no TestNet/MainNet transactions, no real facilitator calls; `~/.payg-phase0/testnet.env` was not read. All tests use mocks.
+
+**P1-A: consistent absence evidence.**
+- The transaction lookup is now `GET /v2/transactions?txid=` (verified against `TransactionsResponse` in the pinned algokit-utils: `current-round`, `transactions`, wire query key `txid`).
+- An empty result counts as absence only at that same response's `current-round`, with both rounds strictly above `lastValid`.
+- Indexer health must report `is-migrating: false` and `db-available: true`.
+- The identity check remains a separate request (documented limitation).
+
+**P1-B: pending renewal vs lazy expiry.**
+- An ACTIVE rental with a SETTLING/UNKNOWN renewal is not ended lazily: it stays occupied and its token is not revoked, but device access is denied after the old expiry.
+- Once the renewal resolves, it is applied (block time before expiry) or the deferred expiry happens (refund due, or definitive failure).
+- Release returns 409 `RENEWAL_IN_PROGRESS` while a renewal is unresolved.
+- No new states, no migration.
+
+**Verification.** The race and stale-backend regression tests were run against the pre-fix code and failed there (reproduced), then pass with the fix.

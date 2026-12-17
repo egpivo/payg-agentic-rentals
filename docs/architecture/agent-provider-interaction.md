@@ -40,6 +40,7 @@ Error bodies are `{error: CODE, message, ...details}`. Codes added by the implem
 | activate, renewal pay | 402 `WRONG_ASSET` · `WRONG_AMOUNT` · `WRONG_RECEIVER` · `INVALID_NETWORK` · `INVALID_PAYLOAD` · `UNSIGNED_PAYMENT` · `NO_MATCHING_REQUIREMENTS` · `VERIFY_FAILED` | signed transaction or facilitator verification fails; always with a fresh `PAYMENT-REQUIRED`; nothing is claimed or settled |
 | activate | 409 `PAYMENT_IN_PROGRESS` · `ALREADY_ACTIVE` · `NOT_PAYABLE` | a different payment while one is unresolved / after activation / rental ended |
 | activate, renewal pay | 409 `TX_ALREADY_USED` · `TX_FAILED` | txid bound to another target / txid proven absent (sign a new one) |
+| release | 409 `RENEWAL_IN_PROGRESS` | a renewal payment is SETTLING/UNKNOWN; retry after it is resolved (Task 004.2) |
 | activate, renewal pay | 202 `{state: "SETTLING"\|"UNKNOWN", txId}` | outcome unresolved; resolved only by reconciliation |
 | activate | 410 `HOLD_EXPIRED` + `refund: {status:"due", txId}` | payment confirmed after the hold expired |
 | renewal pay | 409 `NOT_ACTIVE` + `refund: {status:"due", txId}` | renewal confirmed after the rental stopped |

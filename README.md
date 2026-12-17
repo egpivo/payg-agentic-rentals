@@ -50,7 +50,9 @@ Automated tests use a mock facilitator, a mock chain and a local mock algod; the
 Known limitations (Phase 1):
 - Only exclusive resources are in the demo catalog. Non-exclusive resources never block each other, but there is no capacity limit for them.
 - The concurrency and restart tests run two service instances in one process sharing one SQLite file; they do not start separate OS processes.
-- The network identity check and the transaction query are separate HTTP requests. An indexer behind a load balancer could answer them from different backends; the check reduces, but cannot exclude, that risk.
+- While a renewal payment is unresolved past the old expiry, the resource stays occupied but the device is denied access until the renewal is confirmed.
+- Absence of a transaction is judged from a single indexer response (`/v2/transactions?txid=` with its own `current-round`), so a lagging backend cannot make a confirmed payment look absent. The network identity check (genesis hash) is still a separate request; an indexer behind a load balancer could answer it from a different backend. The check reduces, but cannot exclude, that risk.
+- No multi-process test: real child-process concurrency and restart tests are deferred.
 - Activation waits a few seconds for chain confirmation; a slow indexer turns a paid request into 202 and the reconciler completes it.
 
 ## Status
