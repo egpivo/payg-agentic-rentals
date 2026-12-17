@@ -137,9 +137,18 @@ export class RentalService {
       .get(rentalId) as Row | undefined;
   }
 
-  /** Apply lazy time-based transitions. Must run inside a write transaction. */
+  /** A renewal payment of this rental is SETTLING/UNKNOWN (outcome not yet known). */
+  private renewalPending(rentalId: string): boolean {
+    return !!this.db.prepare("SELECT 1 FROM renewals WHERE rental_id = ? AND state IN ('SETTLING','UNKNOWN')").get(rentalId);
+  }
+
+  /**
+   * Apply lazy time-based transitions. Must run inside a write transaction. An ACTIVE rental with
+   * an unresolved renewal is not ended at exclusiveUntil (Task 004.2): it keeps its resource, its
+   * token is not revoked, but access is denied by isAccessValid until the renewal is applied.
+   */
   private refreshRental(row: Row): Row {
-    const t = lazyTransition(toRental(row), this.now());
+    const t = lazyTransition(toRental(row), this.now(), row.state === "ACTIVE" && this.renewalPending(row.rental_id));
     if (!t) return row;
     const at = t.endReason === "expired" ? row.exclusive_until : row.hold_until;
     this.db
@@ -216,7 +225,7 @@ export class RentalService {
     const rows = this.db
       .prepare(`SELECT * FROM rentals WHERE resource_id = ? AND state IN (${OCCUPYING_STATES.map(() => "?").join(",")})`)
       .all(resourceId, ...OCCUPYING_STATES) as Row[];
-    const live = rows.map(toRental).filter((r) => isOccupying(r, this.now()));
+    const live = rows.map(toRental).filter((r) => isOccupying(r, this.now(), this.renewalPending(r.rentalId)));
     if (live.length === 0) return { available: true, occupiedUntil: null as number | null };
     const r = live[0];
     return { available: false, occupiedUntil: r.state === "ACTIVE" ? r.exclusiveUntil : r.state === "HELD" ? r.holdUntil : null };
@@ -279,7 +288,7 @@ export class RentalService {
           .all(resourceId) as Row[];
         for (const o of occupants) {
           const cur = this.refreshRental(o);
-          if (resource.exclusive && isOccupying(toRental(cur), this.now())) {
+          if (resource.exclusive && isOccupying(toRental(cur), this.now(), this.renewalPending(cur.rental_id))) {
             return fail(409, "OCCUPIED", "resource is held by another rental", {
               occupiedUntil: cur.state === "ACTIVE" ? cur.exclusive_until : cur.state === "HELD" ? cur.hold_until : null,
             });
@@ -565,6 +574,8 @@ export class RentalService {
         this.db.prepare("UPDATE renewals SET state = 'REFUND_DUE', updated_at = ? WHERE renewal_id = ?").run(now, rn.renewal_id);
         this.trace("payment.refund_due", { rentalId: p.rental_id, renewalId: rn.renewal_id, txId }, { settledAt });
       }
+      // The renewal is resolved: a deferred expiry (if any) now applies.
+      this.refreshRental(this.rentalRow(p.rental_id) as Row);
     }
     return this.paymentByTx(txId) as Row;
   }
@@ -596,6 +607,8 @@ export class RentalService {
           .prepare("UPDATE renewals SET state = ?, payment_tx_id = NULL, updated_at = ? WHERE renewal_id = ?")
           .run(next, now, rn.renewal_id);
       }
+      // No longer pending: normal expiry resumes (end, revoke token, release resource).
+      this.refreshRental(this.rentalRow(p.rental_id) as Row);
     }
     this.trace("payment.failed", { rentalId: p.rental_id, renewalId: p.renewal_id ?? undefined, txId }, { reason });
   }
@@ -855,6 +868,7 @@ export class RentalService {
     return immediate(this.db, () => {
       const stored = this.db.prepare("SELECT result_json FROM releases WHERE rental_id = ?").get(rentalId) as Row | undefined;
       if (stored) return ok(200, { ...JSON.parse(stored.result_json), duplicateOf: rentalId });
+      if (this.renewalPending(rentalId)) return fail(409, "RENEWAL_IN_PROGRESS", "a renewal payment is being settled");
       const r = this.refreshRental(this.rentalRow(rentalId) as Row);
       const now = this.now();
       let endReason: EndReason;

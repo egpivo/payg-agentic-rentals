@@ -115,7 +115,12 @@ export const OCCUPYING_STATES: readonly RentalState[] = ["HELD", "SETTLING", "UN
 export const UNRESOLVED_PAYMENT: readonly PaymentStatus[] = ["settling", "unknown"];
 
 /** Occupancy with lazy time checks (HELD before holdUntil, ACTIVE before exclusiveUntil). */
-export function isOccupying(r: Pick<Rental, "state" | "holdUntil" | "exclusiveUntil">, now: number) {
+/**
+ * `renewalPending`: a renewal payment of this rental is SETTLING/UNKNOWN (Task 004.2). Until it is
+ * resolved, an ACTIVE rental keeps occupying its resource even past exclusiveUntil: the payment may
+ * have been confirmed on-chain before the expiry. Device access is NOT extended (see isAccessValid).
+ */
+export function isOccupying(r: Pick<Rental, "state" | "holdUntil" | "exclusiveUntil">, now: number, renewalPending = false) {
   switch (r.state) {
     case "HELD":
       return now < r.holdUntil;
@@ -123,7 +128,7 @@ export function isOccupying(r: Pick<Rental, "state" | "holdUntil" | "exclusiveUn
     case "UNKNOWN":
       return true;
     case "ACTIVE":
-      return r.exclusiveUntil !== null && now < r.exclusiveUntil;
+      return renewalPending || (r.exclusiveUntil !== null && now < r.exclusiveUntil);
     default:
       return false;
   }
@@ -133,9 +138,11 @@ export function isOccupying(r: Pick<Rental, "state" | "holdUntil" | "exclusiveUn
 export function lazyTransition(
   r: Pick<Rental, "state" | "holdUntil" | "exclusiveUntil">,
   now: number,
+  renewalPending = false,
 ): { state: RentalState; endReason: EndReason } | null {
   if (r.state === "HELD" && now >= r.holdUntil) return { state: "EXPIRED", endReason: "hold_expired" };
-  if (r.state === "ACTIVE" && r.exclusiveUntil !== null && now >= r.exclusiveUntil) {
+  // An unresolved renewal defers the permanent end; it does not extend access.
+  if (r.state === "ACTIVE" && !renewalPending && r.exclusiveUntil !== null && now >= r.exclusiveUntil) {
     return { state: "ENDED", endReason: "expired" };
   }
   return null;

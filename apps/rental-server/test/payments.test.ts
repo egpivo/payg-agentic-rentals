@@ -461,26 +461,31 @@ describe("renewal", () => {
     assert.deepEqual(h.facilitator.settleCalls.slice(1), [s1.txId]);
   });
 
-  test("renewal settled after release: REFUND_DUE, no extension", async () => {
+  test("release while a renewal is settling: 409 RENEWAL_IN_PROGRESS; renewal then applies (Task 004.2)", async () => {
     const h = makeHarness();
     const r = await activeRental(h, algod.url);
+    const started = deferred<void>();
     const gate = deferred<void>();
     h.facilitator.settleImpl = async (_p, txId) => {
+      started.resolve();
       await gate.promise;
       return { success: true, transaction: txId, network: "algorand:SGO1GKSzyE7IEPItTxCByw9x8FmnrCDe" };
     };
     const { quote, r402 } = await quoteRenewal(h, r.rentalId, r.key);
     const s = await signFor(r402, r.who.keyB64, algod.url);
     const pending = h.request(`/renewals/${quote.renewalId}/pay`, { method: "POST", headers: { ...r.key, "PAYMENT-SIGNATURE": s.header } });
-    await new Promise((res) => setTimeout(res, 20));
-    assert.equal((await h.request(`/rentals/${r.rentalId}/release`, { method: "POST", headers: r.key })).status, 200);
+    await started.promise;
+    const rel = await h.request(`/rentals/${r.rentalId}/release`, { method: "POST", headers: r.key });
+    assert.equal(rel.status, 409);
+    assert.equal(((await rel.json()) as any).error, "RENEWAL_IN_PROGRESS");
     gate.resolve();
     const res = await pending;
-    assert.equal(res.status, 409);
-    assert.deepEqual(((await res.json()) as any).refund, { status: "due", txId: s.txId });
+    assert.equal(res.status, 200);
+    assert.equal(((await res.json()) as any).renewal.state, "APPLIED");
+    assert.equal((await h.request(`/rentals/${r.rentalId}/release`, { method: "POST", headers: r.key })).status, 200);
     const v = await view(h, r.rentalId, r.key);
     assert.equal(v.state, "ENDED");
-    assert.equal(v.payments[1].status, "refund_due");
+    assert.equal(v.endReason, "released");
   });
 
   test("unknown renewal: no new quote until reconciled; retry never re-settles", async () => {

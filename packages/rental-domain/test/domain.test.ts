@@ -79,6 +79,17 @@ describe("occupancy and lazy transitions", () => {
     assert.deepEqual(lazyTransition({ state: "ACTIVE", holdUntil: 0, exclusiveUntil: 20 }, 20), { state: "ENDED", endReason: "expired" });
     assert.equal(lazyTransition({ state: "UNKNOWN", holdUntil: 0, exclusiveUntil: null }, 1e9), null);
   });
+
+  test("an unresolved renewal defers the end and keeps occupancy, but not access", () => {
+    const r = { state: "ACTIVE" as const, holdUntil: 0, exclusiveUntil: 20 };
+    assert.equal(lazyTransition(r, 25, true), null);
+    assert.equal(isOccupying(r, 25, true), true);
+    assert.equal(isOccupying(r, 25, false), false);
+    assert.deepEqual(isAccessValid({ revokedAt: null, resourceId: "x" }, { ...r, resourceId: "x" }, "x", 25), {
+      ok: false,
+      reason: "expired",
+    });
+  });
 });
 
 describe("access validity", () => {
