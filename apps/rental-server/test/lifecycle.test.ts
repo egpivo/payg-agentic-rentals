@@ -178,6 +178,7 @@ describe("secrets never stored or logged in plaintext", () => {
       "confirmedRound",
       "evidenceSource",
       "explorerUrl",
+      "facilitatorSettledAt",
       "kind",
       "network",
       "payTo",
@@ -188,25 +189,27 @@ describe("secrets never stored or logged in plaintext", () => {
     ]);
   });
 
-  test("evidence backfill: facilitator-confirmed payment is later verified on-chain", async () => {
+  test("evidence backfill (legacy unverified confirmed rows): full identity incl. txid", async () => {
     const h = makeHarness();
     const r = await activeRental(h, algod.url);
-    h.chain.results.set(r.txId, {
-      status: "found",
-      tx: {
-        txId: r.txId,
-        confirmedRound: 1002,
-        roundTime: h.clock.t,
-        sender: r.who.address,
-        receiver: h.provider,
-        assetId: "10458941",
-        amount: 50000n,
-      },
-    });
-    const rep = await h.reconciler.runOnce();
+    h.db.prepare("UPDATE payment_events SET chain_verified_at = NULL, confirmed_round = NULL").run(); // pre-004.1 row
+    const good = h.chain.results.get(r.txId)!;
+    // txid mismatch: never marked verified
+    h.chain.results.set(r.txId, { status: "found", tx: { ...(good as any).tx, txId: "OTHERTX" } });
+    let rep = await h.reconciler.runOnce();
+    assert.deepEqual(rep.mismatched, [r.txId]);
+    assert.equal((h.db.prepare("SELECT chain_verified_at FROM payment_events").get() as any).chain_verified_at, null);
+    // incomplete evidence (lookup error): nothing changes
+    h.chain.results.set(r.txId, { status: "error", reason: "indexer down" });
+    rep = await h.reconciler.runOnce();
+    assert.deepEqual(rep.verified, []);
+    assert.equal((h.db.prepare("SELECT status FROM payment_events").get() as any).status, "confirmed");
+    // correct evidence: verified, outcome unchanged
+    h.chain.results.set(r.txId, good);
+    rep = await h.reconciler.runOnce();
     assert.deepEqual(rep.verified, [r.txId]);
     const v = (await (await h.request(`/rentals/${r.rentalId}`, { headers: r.key })).json()) as any;
-    assert.equal(v.payments[0].confirmedRound, 1002);
     assert.ok(v.payments[0].chainVerifiedAt);
+    assert.equal(v.state, "ACTIVE");
   });
 });

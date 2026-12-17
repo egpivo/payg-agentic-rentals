@@ -6,8 +6,8 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { serve } from "@hono/node-server";
-import { ALGORAND_TESTNET, USDC_TESTNET_ASA } from "@payg/rental-domain";
-import { ALGORAND_TESTNET_GENESIS_HASH, getTransactionId, toClientAvmSigner } from "@x402/avm";
+import { ALGORAND_TESTNET, type Resource, USDC_TESTNET_ASA } from "@payg/rental-domain";
+import { ALGORAND_TESTNET_GENESIS_HASH, decodeSignedTransaction, getTransactionId, toClientAvmSigner } from "@x402/avm";
 import { ExactAvmScheme } from "@x402/avm/exact/client";
 import { x402Client } from "@x402/core/client";
 import { decodePaymentRequiredHeader, encodePaymentSignatureHeader } from "@x402/core/http";
@@ -79,14 +79,34 @@ export class MockFacilitator implements FacilitatorClient {
     this.verifyCalls.push(txIdOfPayload(p));
     return this.verifyImpl(p);
   }
+  /** Called after a successful settle (the harness uses it to put the tx "on chain"). */
+  onSuccess?: (p: PaymentPayload, txId: string) => void;
   async settle(p: PaymentPayload, _r: PaymentRequirements) {
     const txId = txIdOfPayload(p);
     this.settleCalls.push(txId);
-    return this.settleImpl(p, txId);
+    const res = await this.settleImpl(p, txId);
+    if (res.success) this.onSuccess?.(p, txId);
+    return res;
   }
 }
 
+/** Chain facts of the payment transaction inside a payload. */
+export function axferOf(p: PaymentPayload) {
+  const inner = p.payload as { paymentGroup: string[]; paymentIndex: number };
+  const t = decodeSignedTransaction(inner.paymentGroup[inner.paymentIndex]).txn;
+  return {
+    sender: t.sender.toString(),
+    receiver: t.assetTransfer!.receiver.toString(),
+    assetId: t.assetTransfer!.assetId.toString(),
+    amount: t.assetTransfer!.amount,
+    lastValid: Number(t.lastValid),
+  };
+}
+
 export class MockChain implements ChainClient {
+  /** When true, a facilitator-successful payment appears on chain at the clock time of settlement. */
+  autoConfirm = true;
+  round = 1000;
   results = new Map<string, TxLookup>();
   calls: string[] = [];
   fallback: TxLookup = { status: "error", reason: "no fixture" };
@@ -142,12 +162,36 @@ export interface Harness {
   request: (path: string, init?: RequestInit) => Promise<Response>;
 }
 
-export function makeHarness(opts: { dbPath?: string; clock?: FakeClock; facilitator?: MockFacilitator; provider?: string } = {}): Harness {
+export function makeHarness(
+  opts: {
+    dbPath?: string;
+    clock?: FakeClock;
+    facilitator?: MockFacilitator;
+    provider?: string;
+    catalog?: (payTo: string) => Resource[];
+  } = {},
+): Harness {
   const dbPath = opts.dbPath ?? join(mkdtempSync(join(tmpdir(), "payg-")), "rental.sqlite");
   const db = openDb(dbPath);
   const clock = opts.clock ?? new FakeClock();
   const facilitator = opts.facilitator ?? new MockFacilitator();
   const chain = new MockChain();
+  facilitator.onSuccess = (p, txId) => {
+    if (!chain.autoConfirm || chain.results.has(txId)) return;
+    const a = axferOf(p);
+    chain.results.set(txId, {
+      status: "found",
+      tx: {
+        txId,
+        confirmedRound: ++chain.round,
+        roundTime: clock.t,
+        sender: a.sender,
+        receiver: a.receiver,
+        assetId: a.assetId,
+        amount: a.amount,
+      },
+    });
+  };
   const provider = opts.provider ?? newKey().address;
   const log = captureLogger();
   const gateway = new PaymentGateway(facilitator, {
@@ -159,10 +203,17 @@ export function makeHarness(opts: { dbPath?: string; clock?: FakeClock; facilita
   const service = new RentalService(
     db,
     gateway,
-    defaultCatalog(provider),
-    { settleSafetySec: 15, renewSafetySec: 45, quoteSec: 60, explorerTxUrl: (t) => `https://lora.algokit.io/testnet/transaction/${t}` },
+    (opts.catalog ?? defaultCatalog)(provider),
+    {
+      settleSafetySec: 15,
+      renewSafetySec: 45,
+      quoteSec: 60,
+      explorerTxUrl: (t) => `https://lora.algokit.io/testnet/transaction/${t}`,
+      chainConfirm: { attempts: 2, delayMs: 0 },
+    },
     clock.now,
     log,
+    chain,
   );
   const reconciler = new Reconciler(db, service, chain, clock.now, log, 30);
   const app = createApp({ service, introspectSecret: INTROSPECT_SECRET, log });

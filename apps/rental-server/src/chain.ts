@@ -1,4 +1,15 @@
-// Read-only Algorand lookups used by the reconciler. Never submits anything.
+// Read-only Algorand lookups used to confirm payments and resolve unknown outcomes.
+// Never submits anything.
+//
+// Network identity (Task 004.1): evidence is only returned from endpoints proven to serve
+// the expected network, by genesis hash:
+//   algod   GET /v2/transactions/params  → "genesis-hash" (required field), "last-round"
+//   indexer GET /health                  → "round" (no network identity in this response)
+//   indexer GET /v2/blocks/{round}       → "genesis-hash" (required field of Block)
+// Field names are taken from the algod/indexer models shipped in the pinned
+// @algorandfoundation/algokit-utils (transaction-parameters-response, indexer block).
+// Rounds are read BEFORE the transaction lookup, so a not-found answer is evidence about a
+// ledger that had already reached those rounds.
 
 export interface ChainTx {
   txId: string;
@@ -12,7 +23,7 @@ export interface ChainTx {
 
 export type TxLookup =
   | { status: "found"; tx: ChainTx }
-  | { status: "pending" } // in the node's transaction pool
+  | { status: "pending" } // known to the node (pool or recently confirmed), not indexed yet
   | { status: "not_found"; nodeRound: number; indexerRound: number }
   | { status: "error"; reason: string };
 
@@ -20,14 +31,22 @@ export interface ChainClient {
   lookup(txId: string): Promise<TxLookup>;
 }
 
-/** algod (pending pool + current round) + indexer (confirmed history). */
+export type IdentityResult = { ok: true; nodeRound: number; indexerRound: number } | { ok: false; reason: string };
+
+const isInt = (v: unknown): v is number => typeof v === "number" && Number.isSafeInteger(v) && v >= 0;
+
+/** algod + indexer, both pinned to one genesis hash. Any identity doubt fails closed. */
 export class AlgorandChainClient implements ChainClient {
   constructor(
     private readonly algodUrl: string,
     private readonly indexerUrl: string,
+    /** base64 genesis hash of the intended network, e.g. ALGORAND_TESTNET_GENESIS_HASH. */
+    private readonly expectedGenesisHash: string,
     private readonly fetchImpl: typeof fetch = fetch,
     private readonly timeoutMs = 10_000,
-  ) {}
+  ) {
+    if (!expectedGenesisHash) throw new Error("expectedGenesisHash is required");
+  }
 
   private async get(url: string): Promise<{ status: number; body: any }> {
     const res = await this.fetchImpl(url, { signal: AbortSignal.timeout(this.timeoutMs) });
@@ -41,43 +60,86 @@ export class AlgorandChainClient implements ChainClient {
     return { status: res.status, body };
   }
 
+  /** Prove both endpoints serve the expected network and return their current rounds. */
+  async verifyIdentity(): Promise<IdentityResult> {
+    try {
+      const params = await this.get(`${this.algodUrl}/v2/transactions/params`);
+      if (params.status !== 200) return { ok: false, reason: `algod_params_${params.status}` };
+      const algodGenesis = params.body?.["genesis-hash"];
+      if (typeof algodGenesis !== "string" || algodGenesis.length === 0) return { ok: false, reason: "algod_genesis_missing" };
+      if (algodGenesis !== this.expectedGenesisHash) return { ok: false, reason: "algod_wrong_network" };
+      const nodeRound = params.body?.["last-round"];
+      if (!isInt(nodeRound)) return { ok: false, reason: "algod_round_missing" };
+
+      const health = await this.get(`${this.indexerUrl}/health`);
+      if (health.status !== 200) return { ok: false, reason: `indexer_health_${health.status}` };
+      const indexerRound = health.body?.round;
+      if (!isInt(indexerRound)) return { ok: false, reason: "indexer_round_missing" };
+
+      const block = await this.get(`${this.indexerUrl}/v2/blocks/${indexerRound}`);
+      if (block.status !== 200) return { ok: false, reason: `indexer_identity_unavailable_${block.status}` };
+      const idxGenesis = block.body?.["genesis-hash"];
+      if (typeof idxGenesis !== "string" || idxGenesis.length === 0) return { ok: false, reason: "indexer_genesis_missing" };
+      if (idxGenesis !== this.expectedGenesisHash) return { ok: false, reason: "indexer_wrong_network" };
+      if (block.body?.round !== indexerRound) return { ok: false, reason: "indexer_block_round_mismatch" };
+      return { ok: true, nodeRound, indexerRound };
+    } catch (e) {
+      return { ok: false, reason: `identity_error:${(e as Error).message}`.slice(0, 200) };
+    }
+  }
+
   async lookup(txId: string): Promise<TxLookup> {
+    const id = await this.verifyIdentity();
+    if (!id.ok) return { status: "error", reason: `network_identity:${id.reason}` };
     try {
       const idx = await this.get(`${this.indexerUrl}/v2/transactions/${encodeURIComponent(txId)}`);
-      if (idx.status === 200 && idx.body?.transaction) {
-        const t = idx.body.transaction;
-        const axfer = t["asset-transfer-transaction"] ?? {};
+      if (idx.status === 200) {
+        const t = idx.body?.transaction;
+        const axfer = t?.["asset-transfer-transaction"];
+        if (
+          !t ||
+          t.id !== txId ||
+          t["tx-type"] !== "axfer" ||
+          !axfer ||
+          !isInt(t["confirmed-round"]) ||
+          !isInt(t["round-time"]) ||
+          typeof t.sender !== "string" ||
+          typeof axfer.receiver !== "string" ||
+          !isInt(axfer["asset-id"]) ||
+          !(isInt(axfer.amount) || typeof axfer.amount === "bigint")
+        ) {
+          return { status: "error", reason: "indexer_tx_malformed" };
+        }
+        // Optional in the indexer model; if present it must match too.
+        if (t["genesis-hash"] !== undefined && t["genesis-hash"] !== this.expectedGenesisHash) {
+          return { status: "error", reason: "indexer_tx_wrong_network" };
+        }
         return {
           status: "found",
           tx: {
             txId: t.id,
-            confirmedRound: Number(t["confirmed-round"]),
-            roundTime: Number(t["round-time"]),
+            confirmedRound: t["confirmed-round"],
+            roundTime: t["round-time"],
             sender: t.sender,
-            receiver: axfer.receiver ?? "",
-            assetId: String(axfer["asset-id"] ?? ""),
-            amount: BigInt(axfer.amount ?? 0),
+            receiver: axfer.receiver,
+            assetId: String(axfer["asset-id"]),
+            amount: BigInt(axfer.amount),
           },
         };
       }
       if (idx.status !== 404) return { status: "error", reason: `indexer_${idx.status}` };
 
       const pending = await this.get(`${this.algodUrl}/v2/transactions/pending/${encodeURIComponent(txId)}`);
-      if (pending.status === 200) {
-        // Confirmed in the node but not yet indexed, or still in the pool: not absent either way.
-        return { status: "pending" };
-      }
+      if (pending.status === 200) return { status: "pending" };
       if (pending.status !== 404) return { status: "error", reason: `algod_pending_${pending.status}` };
-
-      const [node, health] = await Promise.all([this.get(`${this.algodUrl}/v2/status`), this.get(`${this.indexerUrl}/health`)]);
-      const nodeRound = Number(node.body?.["last-round"]);
-      const indexerRound = Number(health.body?.round);
-      if (!Number.isFinite(nodeRound) || !Number.isFinite(indexerRound)) {
-        return { status: "error", reason: "round_unavailable" };
-      }
-      return { status: "not_found", nodeRound, indexerRound };
+      return { status: "not_found", nodeRound: id.nodeRound, indexerRound: id.indexerRound };
     } catch (e) {
       return { status: "error", reason: (e as Error).message.slice(0, 200) };
     }
   }
+}
+
+/** Full identity check of on-chain evidence against a recorded payment. */
+export function matchesPayment(t: ChainTx, p: Record<string, any>): boolean {
+  return t.txId === p.tx_id && t.sender === p.payer && t.receiver === p.pay_to && t.assetId === p.asa_id && t.amount === BigInt(p.amount);
 }

@@ -164,7 +164,8 @@ export function decideActivation(
   r: Pick<Rental, "holdUntil" | "durationSec">,
   settledAt: number,
 ): { outcome: "activate"; exclusiveUntil: number } | { outcome: "refund_due" } {
-  if (settledAt > r.holdUntil) return { outcome: "refund_due" };
+  // Strict expiry, consistent with lazyTransition (HELD ends at now >= holdUntil).
+  if (settledAt >= r.holdUntil) return { outcome: "refund_due" };
   return { outcome: "activate", exclusiveUntil: computeExpiry(null, settledAt, r.durationSec) };
 }
 

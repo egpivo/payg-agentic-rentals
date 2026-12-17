@@ -20,6 +20,7 @@ import {
 } from "@payg/rental-domain";
 import { isValidAlgorandAddress } from "@x402/avm";
 import type { PaymentPayload, PaymentRequirements, SettleResponse } from "@x402/core/types";
+import { type ChainClient, type ChainTx, matchesPayment } from "./chain.ts";
 import { type Db, immediate, isUniqueViolation } from "./db.ts";
 import { HEADER_PAYMENT_REQUIRED, HEADER_PAYMENT_RESPONSE, type InspectedPayment, type PaymentGateway } from "./payments.ts";
 import { type Clock, fail, type HttpResult, type Logger, newId, newSecret, ok, sha256 } from "./util.ts";
@@ -31,6 +32,8 @@ export interface ServiceConfig {
   renewSafetySec: number;
   quoteSec: number;
   explorerTxUrl: (txId: string) => string;
+  /** After facilitator success, how long to wait for the tx to be visible on-chain. */
+  chainConfirm: { attempts: number; delayMs: number };
 }
 
 type Row = Record<string, any>;
@@ -106,6 +109,7 @@ export class RentalService {
     private readonly cfg: ServiceConfig,
     private readonly now: Clock,
     private readonly log: Logger,
+    private readonly chain: ChainClient,
   ) {
     this.catalog = new Map(resources.map((r) => [r.resourceId, r]));
   }
@@ -207,6 +211,8 @@ export class RentalService {
 
   // ---------------------------------------------------------------- catalogue
   private occupancy(resourceId: string) {
+    // Non-exclusive resources are never "occupied" by another rental.
+    if (!this.catalog.get(resourceId)?.exclusive) return { available: true, occupiedUntil: null as number | null };
     const rows = this.db
       .prepare(`SELECT * FROM rentals WHERE resource_id = ? AND state IN (${OCCUPYING_STATES.map(() => "?").join(",")})`)
       .all(resourceId, ...OCCUPYING_STATES) as Row[];
@@ -336,7 +342,7 @@ export class RentalService {
     url: string,
     claim: (p: InspectedPayment) => HttpResult | null,
     onDuplicate: (existing: Row, txId: string) => HttpResult,
-    onConfirmed: (payment: Row, settle: SettleResponse) => HttpResult,
+    onConfirmed: (payment: Row) => HttpResult,
   ): Promise<HttpResult> {
     const reqs = await this.gateway.requirements(target.amount);
     const required = async (status: number, code: string) => {
@@ -382,8 +388,8 @@ export class RentalService {
         this.db
           .prepare(
             `INSERT INTO payment_events (payment_id, tx_id, rental_id, renewal_id, kind, payer, pay_to, asa_id, amount, network,
-               first_valid, last_valid, status, payment_payload, created_at, updated_at)
-             VALUES (?,?,?,?,?,?,?,?,?,?,?,?,'settling',?,?,?)`,
+               first_valid, last_valid, status, created_at, updated_at)
+             VALUES (?,?,?,?,?,?,?,?,?,?,?,?,'settling',?,?)`,
           )
           .run(
             newId("pay"),
@@ -398,7 +404,6 @@ export class RentalService {
             this.gateway.cfg.network,
             p.firstValid,
             p.lastValid,
-            JSON.stringify(payload),
             now,
             now,
           );
@@ -416,25 +421,73 @@ export class RentalService {
     }
     if (claimResult !== "won") return claimResult as HttpResult;
 
-    // Only the claim winner reaches this point.
+    // Only the claim winner reaches this point. settle is called exactly once, never retried.
     this.inflight.add(p.txId);
-    let outcome: Awaited<ReturnType<PaymentGateway["settle"]>>;
     try {
       this.trace("payment.settle_start", { rentalId: target.rentalId, txId: p.txId });
-      outcome = await this.gateway.settle(payload as PaymentPayload, req as PaymentRequirements, p.txId);
+      const outcome = await this.gateway.settle(payload as PaymentPayload, req as PaymentRequirements, p.txId);
+      if (outcome.outcome === "unresolved") {
+        immediate(this.db, () => this.markUnresolved(p.txId, outcome.reason));
+        return ok(202, { state: "UNKNOWN", txId: p.txId, message: "settlement outcome unknown; reconciling by txid. Do not re-sign." });
+      }
+      // Facilitator evidence is recorded separately; the rental clock comes from the chain.
+      immediate(this.db, () => this.recordFacilitatorSuccess(p.txId, outcome.response));
+      const chained = await this.awaitChainEvidence(p.txId);
+      if (chained.kind === "confirmed") {
+        return immediate(this.db, () => onConfirmed(this.confirmFromChain(p.txId, chained.tx)));
+      }
+      immediate(this.db, () => this.markUnresolved(p.txId, chained.reason));
+      return ok(202, {
+        state: "UNKNOWN",
+        txId: p.txId,
+        message: "facilitator reported success; waiting for on-chain confirmation. Do not re-sign.",
+      });
     } finally {
       this.inflight.delete(p.txId);
     }
-    if (outcome.outcome === "unresolved") {
-      immediate(this.db, () => this.markUnresolved(p.txId, outcome.reason));
-      return ok(202, { state: "UNKNOWN", txId: p.txId, message: "settlement outcome unknown; reconciling by txid. Do not re-sign." });
+  }
+
+  private recordFacilitatorSuccess(txId: string, res: SettleResponse) {
+    this.db
+      .prepare("UPDATE payment_events SET settle_response = ?, facilitator_settled_at = ?, updated_at = ? WHERE tx_id = ?")
+      .run(JSON.stringify(res), this.now(), this.now(), txId);
+    this.trace("payment.facilitator_success", { txId });
+  }
+
+  /** Bounded wait for the exact transaction on the verified network. Never resubmits. */
+  private async awaitChainEvidence(txId: string): Promise<{ kind: "confirmed"; tx: ChainTx } | { kind: "unresolved"; reason: string }> {
+    const p = this.paymentByTx(txId) as Row;
+    let last = "chain_unavailable";
+    for (let i = 0; i < Math.max(1, this.cfg.chainConfirm.attempts); i++) {
+      if (i > 0 && this.cfg.chainConfirm.delayMs > 0) await new Promise((r) => setTimeout(r, this.cfg.chainConfirm.delayMs));
+      const res = await this.chain.lookup(txId);
+      if (res.status === "found") {
+        if (matchesPayment(res.tx, p)) return { kind: "confirmed", tx: res.tx };
+        this.log.warn("evidence.discrepancy", { txId, reason: "chain_details_mismatch_after_facilitator_success" });
+        return { kind: "unresolved", reason: "chain_mismatch" };
+      }
+      last = res.status === "error" ? `chain_error:${res.reason}` : `awaiting_chain_confirmation:${res.status}`;
     }
-    const settledAt = this.now();
-    const settle = outcome.response;
-    return immediate(this.db, () => {
-      const payment = this.confirm(p.txId, settledAt, "facilitator", null);
-      return onConfirmed(payment, settle);
-    });
+    return { kind: "unresolved", reason: last.slice(0, 200) };
+  }
+
+  /**
+   * Apply verified on-chain evidence: the block timestamp is the canonical settlement time
+   * for both the direct path and reconciliation. Runs inside a transaction.
+   */
+  confirmFromChain(txId: string, tx: ChainTx): Row {
+    this.confirm(txId, tx.roundTime, "chain", tx.confirmedRound);
+    this.db.prepare("UPDATE payment_events SET chain_verified_at = ? WHERE tx_id = ?").run(this.now(), txId);
+    return this.paymentByTx(txId) as Row;
+  }
+
+  /** PAYMENT-RESPONSE for a settled payment: the facilitator's stored response, replayed exactly. */
+  private paymentResponseHeaders(p: Row | undefined): Record<string, string> | undefined {
+    if (!p || !["confirmed", "refund_due", "refunded"].includes(p.status)) return undefined;
+    const res: SettleResponse = p.settle_response
+      ? JSON.parse(p.settle_response)
+      : { success: true, transaction: p.tx_id, network: p.network, payer: p.payer }; // chain-only confirmation
+    return { [HEADER_PAYMENT_RESPONSE]: this.gateway.paymentResponseHeader(res) };
   }
 
   // ---------------------------------------------------------------- lifecycle transitions (shared with reconciler)
@@ -548,7 +601,7 @@ export class RentalService {
   }
 
   // ---------------------------------------------------------------- activation
-  private activeResponse(r: Row, settle?: SettleResponse): HttpResult {
+  private activeResponse(r: Row): HttpResult {
     const token = this.issueTokenIfAbsent(r);
     const payment = this.liveActivation(r.rental_id);
     const body: Record<string, unknown> = {
@@ -557,7 +610,7 @@ export class RentalService {
       payment: payment ? this.paymentSummary(payment) : null,
     };
     if (token) body.accessToken = token;
-    return ok(200, body, settle ? { [HEADER_PAYMENT_RESPONSE]: this.gateway.paymentResponseHeader(settle) } : undefined);
+    return ok(200, body, this.paymentResponseHeaders(payment));
   }
 
   /** Response for a rental that is not payable right now (or a repeat of a known payment). */
@@ -619,14 +672,14 @@ export class RentalService {
         if (existing.status === "failed") return fail(409, "TX_FAILED", "this transaction is proven absent; a new signature is required");
         return this.activationState(this.rentalRow(rentalId) as Row, existing.tx_id);
       },
-      (payment, settle) => {
+      (payment) => {
         const r = this.rentalRow(rentalId) as Row;
-        if (payment.status === "confirmed" && r.state === "ACTIVE") return this.activeResponse(r, settle);
+        if (payment.status === "confirmed" && r.state === "ACTIVE") return this.activeResponse(r);
         return {
           ...fail(410, "HOLD_EXPIRED", "payment confirmed after the hold expired; refund due", {
             refund: { status: "due", txId: payment.tx_id },
           }),
-          headers: { [HEADER_PAYMENT_RESPONSE]: this.gateway.paymentResponseHeader(settle) },
+          headers: this.paymentResponseHeaders(payment),
         };
       },
     );
@@ -708,7 +761,7 @@ export class RentalService {
     };
   }
 
-  private renewalResult(rn: Row, settle?: SettleResponse): HttpResult {
+  private renewalResult(rn: Row): HttpResult {
     const p = rn.payment_tx_id ? this.paymentByTx(rn.payment_tx_id) : undefined;
     return ok(
       200,
@@ -716,7 +769,7 @@ export class RentalService {
         renewal: { renewalId: rn.renewal_id, state: rn.state, previousUntil: rn.previous_until, newUntil: rn.new_until },
         payment: p ? this.paymentSummary(p) : null,
       },
-      settle ? { [HEADER_PAYMENT_RESPONSE]: this.gateway.paymentResponseHeader(settle) } : undefined,
+      this.paymentResponseHeaders(p),
     );
   }
 
@@ -782,14 +835,14 @@ export class RentalService {
         const rn = this.renewalRow(renewalId) as Row;
         return this.renewalState(rn, this.rentalRow(rentalId) as Row, existing.tx_id) ?? fail(409, "RENEWAL_PAYMENT_EXISTS");
       },
-      (payment, settle) => {
+      (payment) => {
         const rn = this.renewalRow(renewalId) as Row;
-        if (payment.status === "confirmed" && rn.state === "APPLIED") return this.renewalResult(rn, settle);
+        if (payment.status === "confirmed" && rn.state === "APPLIED") return this.renewalResult(rn);
         return {
           ...fail(409, "NOT_ACTIVE", "renewal confirmed after the rental stopped; refund due", {
             refund: { status: "due", txId: payment.tx_id },
           }),
-          headers: { [HEADER_PAYMENT_RESPONSE]: this.gateway.paymentResponseHeader(settle) },
+          headers: this.paymentResponseHeaders(payment),
         };
       },
     );
@@ -859,6 +912,7 @@ export class RentalService {
         confirmedRound: p.confirmed_round,
         settledAt: p.settled_at,
         evidenceSource: p.evidence_source,
+        facilitatorSettledAt: p.facilitator_settled_at,
         chainVerifiedAt: p.chain_verified_at,
         explorerUrl: this.cfg.explorerTxUrl(p.tx_id),
       };

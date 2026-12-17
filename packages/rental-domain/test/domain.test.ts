@@ -98,7 +98,8 @@ describe("access validity", () => {
 describe("payment decisions", () => {
   test("activation: clock starts at settlement; late settlement is refund_due", () => {
     assert.deepEqual(decideActivation({ holdUntil: 100, durationSec: 300 }, 90), { outcome: "activate", exclusiveUntil: 390 });
-    assert.deepEqual(decideActivation({ holdUntil: 100, durationSec: 300 }, 100), { outcome: "activate", exclusiveUntil: 400 });
+    assert.deepEqual(decideActivation({ holdUntil: 100, durationSec: 300 }, 99), { outcome: "activate", exclusiveUntil: 399 });
+    assert.deepEqual(decideActivation({ holdUntil: 100, durationSec: 300 }, 100), { outcome: "refund_due" }); // exactly at holdUntil
     assert.deepEqual(decideActivation({ holdUntil: 100, durationSec: 300 }, 101), { outcome: "refund_due" });
   });
   test("renewal extends from current expiry; refund_due if not active or expired", () => {

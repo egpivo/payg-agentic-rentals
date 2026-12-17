@@ -71,7 +71,7 @@ CREATE TABLE IF NOT EXISTS payment_events (
   evidence_source  TEXT CHECK (evidence_source IN ('facilitator','chain')),
   chain_verified_at INTEGER,
   failure_reason   TEXT,
-  payment_payload  TEXT NOT NULL,                  -- signed payload, kept for audit; contains no secrets
+  payment_payload  TEXT NOT NULL DEFAULT '',       -- v1 only; no longer populated (v2)
   created_at       INTEGER NOT NULL,
   updated_at       INTEGER NOT NULL
 );
@@ -114,7 +114,27 @@ export function openDb(path: string): Db {
   db.exec("PRAGMA busy_timeout = 5000");
   db.exec("PRAGMA foreign_keys = ON");
   db.exec(SCHEMA);
+  migrate(db);
   return db;
+}
+
+/**
+ * Forward-only migrations keyed by PRAGMA user_version (v1 = the base SCHEMA above).
+ * v2 (Task 004.1): keep the facilitator's settle response for idempotent PAYMENT-RESPONSE
+ * replay, record when the facilitator reported success (separate from chain evidence),
+ * and stop retaining signed payment payloads (blanked; column kept for compatibility).
+ */
+function migrate(db: Db) {
+  const version = (db.prepare("PRAGMA user_version").get() as { user_version: number }).user_version;
+  if (version < 2) {
+    immediate(db, () => {
+      const cols = new Set((db.prepare("PRAGMA table_info(payment_events)").all() as { name: string }[]).map((c) => c.name));
+      if (!cols.has("settle_response")) db.exec("ALTER TABLE payment_events ADD COLUMN settle_response TEXT");
+      if (!cols.has("facilitator_settled_at")) db.exec("ALTER TABLE payment_events ADD COLUMN facilitator_settled_at INTEGER");
+      db.exec("UPDATE payment_events SET payment_payload = '' WHERE payment_payload <> ''");
+      db.exec("PRAGMA user_version = 2");
+    });
+  }
 }
 
 /** Run fn inside BEGIN IMMEDIATE; commit on success, roll back on any throw. */

@@ -7,7 +7,7 @@
 //   ALGOD_URL / INDEXER_URL  default algonode TestNet
 import { serve } from "@hono/node-server";
 import { ALGORAND_TESTNET, USDC_TESTNET_ASA } from "@payg/rental-domain";
-import { isValidAlgorandAddress } from "@x402/avm";
+import { ALGORAND_TESTNET_GENESIS_HASH, isValidAlgorandAddress } from "@x402/avm";
 import { HTTPFacilitatorClient } from "@x402/core/server";
 import { createApp } from "./app.ts";
 import { defaultCatalog } from "./catalog.ts";
@@ -36,6 +36,12 @@ const gateway = new PaymentGateway(facilitator, {
   payTo,
   maxTimeoutSeconds: 60,
 });
+// Pinned to TestNet by genesis hash; lookups from any other network fail closed.
+const chain = new AlgorandChainClient(
+  env.ALGOD_URL ?? "https://testnet-api.algonode.cloud",
+  env.INDEXER_URL ?? "https://testnet-idx.algonode.cloud",
+  ALGORAND_TESTNET_GENESIS_HASH,
+);
 const service = new RentalService(
   db,
   gateway,
@@ -45,14 +51,19 @@ const service = new RentalService(
     renewSafetySec: 45,
     quoteSec: 60,
     explorerTxUrl: (tx) => `https://lora.algokit.io/testnet/transaction/${tx}`,
+    chainConfirm: { attempts: 5, delayMs: 1000 },
   },
   systemClock,
   log,
+  chain,
 );
-const chain = new AlgorandChainClient(
-  env.ALGOD_URL ?? "https://testnet-api.algonode.cloud",
-  env.INDEXER_URL ?? "https://testnet-idx.algonode.cloud",
-);
+void chain
+  .verifyIdentity()
+  .then((id) =>
+    id.ok
+      ? log.info("chain.identity_verified", { nodeRound: id.nodeRound, indexerRound: id.indexerRound })
+      : log.warn("chain.identity_failed", { reason: id.reason }),
+  );
 const reconciler = new Reconciler(db, service, chain, systemClock, log);
 setInterval(() => void reconciler.runOnce().catch((e) => log.warn("reconcile.error", { error: String(e) })), 10_000);
 void reconciler.runOnce();

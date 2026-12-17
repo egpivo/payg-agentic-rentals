@@ -54,7 +54,9 @@ describe("activation", () => {
     assert.deepEqual(h.facilitator.settleCalls, [r.txId]);
     const v = await view(h, r.rentalId, r.key);
     assert.equal(v.payments[0].status, "confirmed");
-    assert.equal(v.payments[0].evidenceSource, "facilitator");
+    assert.equal(v.payments[0].evidenceSource, "chain"); // block timestamp is canonical
+    assert.ok(v.payments[0].facilitatorSettledAt); // facilitator evidence kept separately
+    assert.ok(v.payments[0].chainVerifiedAt);
     assert.deepEqual(v.attestation, { source: "provider", onChain: false });
   });
 

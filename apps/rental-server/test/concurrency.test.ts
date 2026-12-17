@@ -26,7 +26,7 @@ describe("concurrency", () => {
     assert.equal([a, b].find((x) => x.res.status === 409)!.body.error, "OCCUPIED");
   });
 
-  test("1b. two server processes on one database: exactly one reservation", async () => {
+  test("1b. two service instances in one process sharing one SQLite file: exactly one reservation", async () => {
     const h1 = makeHarness();
     const h2 = makeHarness({ dbPath: h1.dbPath, clock: h1.clock, provider: h1.provider });
     const [a, b] = await Promise.all([reserve(h1, newKey().address, "agent-a"), reserve(h2, newKey().address, "agent-b")]);
