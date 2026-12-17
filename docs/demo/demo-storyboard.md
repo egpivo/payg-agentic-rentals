@@ -5,7 +5,7 @@ Target length: ≤ 3 min video. Network: Algorand TestNet. Prices are illustrati
 ## Setup
 - Device `dev-scope-01`: "Bench Oscilloscope (simulated)", exclusive, operations `measure` and `self_test`. The `measure` result is deterministic: `seed = hash(rentalId, sequence)`, giving reproducible waveform statistics.
 - Pricing: 300 s → 0.05 USDC (`amount "50000"`); hold 90 s; refundPolicy `none`.
-- Agent A: Claude Code with the rental-mcp plugin and session account A (funded with 1 USDC + a little ALGO for fees, because facilitator fee sponsorship on TestNet is *pending validation*). Agent B: a second runtime (Codex, or a second Claude Code profile) with session account B.
+- Agent A: Claude Code with the rental-mcp plugin and session account A (funded with 1 USDC + a little ALGO as a buffer; Phase 0 observed the facilitator paying all fees on TestNet). Agent B: a second runtime (Codex, or a second Claude Code profile) with session account B.
 - Screen layout: left = Agent A terminal · right = Agent B terminal · bottom strip = provider event log + device panel (`busy`, current operation count) · a pop-over with the explorer on each txid.
 - Demo durations are short (300 s) so expiry and release are visible.
 - No raw renterKey or accessToken is ever shown on screen or in the logs: the terminals show `accessTokenRef` and hash prefixes only.

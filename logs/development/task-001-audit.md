@@ -104,3 +104,31 @@ These are doc corrections only; the architecture and narrative were not rewritte
 5. A transaction may be re-signed only once `lastValid` has passed and the chain confirms it is absent. This applies to both activation and renewal.
 
 ADR P24 was added. Architectural revisions are now closed; the next step is the Phase 0 spike.
+
+---
+
+# Phase 0 — x402 TestNet spike (2026-12-16 → 2026-12-17)
+
+**Scope.** A scratch spike outside the repo, with pinned `@x402/*@2.34.0` and hono 4.13.x. TestNet only.
+
+**Accounts.** Three accounts were generated locally, with keys kept in a `0600` file outside the repo and never printed. Owner-authorized transactions:
+- three USDC opt-ins, each 0 USDC;
+- two 0.01 USDC payments from agent A to the provider, 0.02 USDC in total.
+
+No other transfers, no MainNet, no retries.
+
+**Findings** (details in `docs/research/phase0-results.md`):
+1. The middleware upfront flow does not call facilitator verify. Hook aborts can only return 402.
+2. The manual and middleware paths both passed with real settlement:
+   - T1 `C6E4NKYI…WQIQ`, round 70301768;
+   - T2 `BUXIT55L…HS3A`, round 70301773.
+3. Fee sponsorship is verified on-chain. Fee payer is `ZMFK2OI7…RA22AA`; the agent's `axfer` fee was 0.
+4. Two individual latency measurements, end to end: 5.0 s and 6.3 s.
+
+**Decisions.**
+- P25: manual facilitator settlement is primary; middleware is reference only, and middleware-first is superseded.
+- P26: GoPlausible fee sponsorship is verified.
+- The owner's policy values and Agent B runtime are recorded.
+- The Phase 1 implementation requirements are documented in phase0-results §6.
+
+**Next.** Phase 1 implementation awaits owner approval.

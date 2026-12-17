@@ -59,7 +59,7 @@ flowchart LR
 
 ## 4. Payment layer: execution order (Task 003.1)
 
-> **Status: target order, NOT implementation-ready.** This order is normative. *How* it maps onto `@x402/hono@2.34.0` (an `upfront` flow, a before/after-settle hook, or neither) is **unverified until the Phase 0 spike** runs against the pinned package. Until then, every mechanism statement below is *pending validation*.
+> **Status: order normative; mechanism verified in Phase 0** (manual facilitator settlement, see below). Phase 1 requirements: `docs/research/phase0-results.md` §6.
 
 Agent side, before any request is paid:
 1. **Authorization** (agent policy): caps, allowlist, asset, network, fuse. Journal: `authorized`.
@@ -72,9 +72,9 @@ Provider side, for `POST /rentals/{id}/activate` and `POST /renewals/{id}/pay`, 
 6. **Activation / extension** (provider, one DB transaction, re-checks state): `SETTLING → ACTIVE` with `exclusiveUntil = settledAt + d`, or renewal `SETTLING → APPLIED` with `newUntil = computeExpiry(…)`. Only now are the accessToken issued and the response's success body built. If the hold/rental was lost in between → `refund_due`.
 7. **Reconciliation** (provider job + agent on retry/restart): any `SETTLING`/`UNKNOWN` record is resolved by looking up its txid on algod/indexer. Confirmed in time → step 6. Confirmed late → `refund_due`. Failed **only** when both hold: (a) the current round is past the transaction's `lastValid`, so it can never be included, and (b) a lookup of the txid on algod/indexer confirms it is absent. Only then may the agent sign a new transaction for that rental/renewal. A timeout, a 5xx, a 202, or "not found yet" before `lastValid` never allows re-signing.
 
-Mechanism (decided by Phase 0):
-- **Preferred:** the x402 middleware's settle-first configuration with a hook that can run step 4 between verify and settle. *Pending validation.*
-- **Documented fallback (manual facilitator settlement):** the route is *not* wrapped by the paywall middleware. Our handler reads the `PAYMENT-SIGNATURE` header, calls the facilitator's `verify` (step 3), runs step 4, calls the facilitator's `settle` (step 5), then step 6, and writes the `PAYMENT-RESPONSE` header itself, using `@x402/core` types and the `HTTPFacilitatorClient`. This keeps the exact order above regardless of middleware behaviour. It is chosen if the spike cannot place step 4 before settle or step 6 after it.
+Mechanism (decided by Phase 0, owner-approved 2026-12-17; see `docs/research/phase0-results.md`):
+- **Primary: manual facilitator settlement.** The route is *not* wrapped by the paywall middleware. Our handler returns `402` + `PAYMENT-REQUIRED`, reads `PAYMENT-SIGNATURE`, calls the facilitator's `verify` (step 3), runs step 4 (atomic txid claim → `SETTLING`), calls `settle` (step 5), then step 6, and writes `PAYMENT-RESPONSE`, using `@x402/core` HTTP helpers and `HTTPFacilitatorClient`. Verified on TestNet (Phase 0, transfer 2).
+- **Reference only: middleware upfront + `onBeforeSettle`.** Works (Phase 0, transfer 1), but upfront skips facilitator verify, hook aborts can only return 402, and hooks lack request-scoped rental context. ~~Preferred mechanism~~ — **superseded**.
 - **Rejected:** the SDK's default "authorization" ordering, where the handler runs before settlement (verified in source, Task 001).
 
 Steps 5 and 6 are **not atomic**. Safety comes from: the reservation lock before payment (losers never pay), step 4, `UNIQUE(txId)`, the clock starting at settlement, and step 7. Residual risk: paid but not activated (a narrow window), which is detected and refunded.

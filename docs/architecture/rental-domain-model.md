@@ -112,6 +112,8 @@ stateDiagram-v2
   ACTIVE --> ENDED: release (endReason=released)
   ACTIVE --> ENDED: now ≥ exclusiveUntil (endReason=expired, lazy)
 ```
+`UNKNOWN` is the SETTLING family with outcome unknown (Phase 0 requirement 3): it is entered only from SETTLING and left only by reconciliation by txid.
+
 **Occupying states:** `HELD (now < holdUntil)`, `SETTLING`, `UNKNOWN`, `ACTIVE (now < exclusiveUntil)`. `UNKNOWN` keeps occupying until resolved, because releasing early risks a double rental.
 
 ### Renewal

@@ -6,7 +6,7 @@ Task 003.1: the owner approved the overall architecture and narrative; items bel
 | ID | Decision | Status | Source |
 |---|---|---|---|
 | P1 | Reservation-first lifecycle; losers are refused before payment | **Accepted** (Task 003.1 approval) | ADR-001 |
-| P2 | Settle before granting, order verify → pre-settlement validation → settle → activation → reconciliation (`system-architecture.md` §4); never grant in a handler that runs before settlement; manual facilitator settlement is the documented fallback | **Accepted** (order); mechanism *pending Phase 0*, not implementation-ready | ADR-002; `@x402/hono` ordering |
+| P2 | Settle before granting, order verify → pre-settlement validation → settle → activation → reconciliation (`system-architecture.md` §4); never grant in a handler that runs before settlement; manual facilitator settlement is the documented fallback | **Accepted** (order); mechanism decided by P25 | ADR-002; `@x402/hono` ordering |
 | P3 | Provider DB is authoritative for rental state; no on-chain RentalRegistry in the MVP; payment evidence on-chain, rental state provider-attested | **Accepted** (owner: on-chain enforcement = P2) | ADR-003, owner Task 002 context |
 | P4 | Bind payment ↔ rental with the rentalId in the x402 resource path, `UNIQUE(txId)`, declared payer = `axfer.sender` | Proposed | ADR-004, agent-payment-flow §6 |
 | P5 | TestNet, USDC ASA 10458941, `@x402/*@2.34.0` pinned, GoPlausible hosted facilitator (self-host as fallback) | Proposed | ADR-005/007 |
@@ -29,14 +29,17 @@ Task 003.1: the owner approved the overall architecture and narrative; items bel
 | P22 | Evidence: payments on-chain, rental state provider-attested; no claim of trustless on-chain rental verification | **Accepted** (Task 003.1) | system-architecture §5 |
 | P23 | Narrative uses only verified chain claims (no-fork finality once confirmed, ~3 s blocks); fee sponsorship and measured confirmation time are *pending validation* | **Accepted** (Task 003.1) | narrative |
 | P24 | Task 003.2 clarifications: release is idempotent (repeat returns the stored ENDED result, no side effects); a lost accessToken cannot be reissued in the MVP (known limitation, surfaced as `NO_ACCESS_TOKEN`); the `0600` secrets file is permission-restricted, not encrypted; re-signing only after `lastValid` has passed **and** chain absence is confirmed | **Accepted** (Task 003.2) | system-architecture §3–4, interaction §1–2 |
+| P25 | **Manual facilitator settlement is the primary payment mechanism** for activation and renewal; middleware upfront + `onBeforeSettle` is a reference implementation only. Phase 1 requirements: atomic txid claim before settle, no double settle under concurrency, unknown stays SETTLING, full x402 headers, never re-sign unresolved payments, traces separate from on-chain evidence | **Accepted** (Phase 0, 2026-12-17) | `docs/research/phase0-results.md` |
+| P26 | GoPlausible facilitator on TestNet; fee sponsorship **verified on-chain** (fee payer `ZMFK2OI7…RA22AA`, agent `axfer` fee 0) | **Accepted** (Phase 0) | phase0-results §1 |
+| — | Middleware-first mechanism ("upfront flow or after-settle hook", P2 / Task 001 ADR-002 / Phase 0 preferred) | **Superseded** by P25 | |
 | — | Task 001 "GPU equipment" MVP | **Superseded** by P14 | |
 | — | Task 002 "5 tools" | **Superseded** by P8 | |
 
 ## Open questions and blockers (owner)
 1. ~~P8~~ resolved: `operate_device` is the 8th tool (Task 003.1).
-2. **Funds/accounts:** create and fund TestNet accounts locally: provider (opt in to USDC), agent A, agent B. Is there a USDC testnet faucet source? (owner)
-3. **Facilitator:** is the hosted GoPlausible facilitator acceptable for the demo? Does it sponsor fees on TestNet? (verify in Phase 0)
-4. **Policy values:** perTxCap, sessionCap, autoApproveLimit for the demo.
-5. **Agent B runtime:** Codex or a second Claude Code profile?
+2. ~~Funds/accounts~~ resolved (Phase 0): three TestNet accounts generated locally, opted in to USDC, agent A funded from the Circle faucet.
+3. ~~Facilitator~~ resolved: GoPlausible hosted; fee sponsorship verified on TestNet (P26).
+4. ~~Policy values~~ resolved (owner): perTxCap 0.05, sessionCap 0.20, autoApproveLimit 0.05 USDC.
+5. ~~Agent B runtime~~ resolved (owner): second Claude Code profile with independent credentials, journal and session state.
 6. **Submission:** confirm the track (Agentic Commerce) and the regional event on DoraHacks; deadline 2026-12-31 18:29 UTC per the platform.
-7. **Technical blocker to verify first:** the per-route `upfront` flow or after-settle hook in `@x402/hono@2.34.0` (the source has `PAYMENT_FLOWS`; configuration is unverified). Fallback: manual facilitator settlement (verify → validate → settle → activate in our own handler), `system-architecture.md` §4. Must also confirm whether a hook can run pre-settlement validation between verify and settle.
+7. ~~Technical blocker~~ resolved (Phase 0): manual facilitator settlement (P25).
