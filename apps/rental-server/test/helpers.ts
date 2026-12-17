@@ -1,6 +1,6 @@
 // Test harness: real SQLite file, mock facilitator, mock chain, local mock algod (suggested
 // params only) so the stock @x402 client builds real signed transactions offline.
-import { generateKeyPairSync } from "node:crypto";
+import { generateKeyPairSync, randomBytes } from "node:crypto";
 import { mkdtempSync } from "node:fs";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -228,12 +228,20 @@ export const json = (body: unknown, headers: Record<string, string> = {}): Reque
 });
 
 let keyCounter = 0;
-export async function reserve(h: Harness, payer: string, agentRef = "agent-a") {
+/** Client-side renterKey: 32 CSPRNG bytes, base64url (what the agent MCP will generate). */
+export const newRenterKey = () => randomBytes(32).toString("base64url");
+
+export async function reserve(h: Harness, payer: string, agentRef = "agent-a", renterKey = newRenterKey()) {
   const res = await h.request(
     "/rentals",
-    json({ resourceId: "dev-scope-01", durationSec: 300, payer, idempotencyKey: `k${++keyCounter}` }, { "X-Agent-Ref": agentRef }),
+    json(
+      { resourceId: "dev-scope-01", durationSec: 300, payer, idempotencyKey: `k${++keyCounter}` },
+      { "X-Agent-Ref": agentRef, "X-Renter-Key": renterKey },
+    ),
   );
-  return { res, body: (await res.json()) as any };
+  const body = (await res.json()) as any;
+  // The server never returns the key; the client already holds it.
+  return { res, body: res.status === 201 || res.status === 200 ? { ...body, renterKey } : body, serverBody: body };
 }
 
 /**

@@ -195,3 +195,17 @@ Payment routes use manual facilitator settlement. The transaction-ID claim uses 
 - No new states, no migration.
 
 **Verification.** The race and stale-backend regression tests were run against the pre-fix code and failed there (reproduced), then pass with the fix.
+
+---
+
+# Task 005.1 — reservation credential recovery (2026-12-17)
+
+**Root cause.** `reserve()` generated the renterKey on the server and returned it only in the first 201. An idempotent retry could not return it (only its hash is stored), so a lost response left the client with no usable credential.
+
+**Change.** The client now generates the renterKey (32 random bytes, base64url) and persists it with the idempotencyKey before sending `POST /rentals` with `X-Renter-Key`.
+- The provider validates the format and stores only SHA-256, in the existing `renter_key_hash` column (no migration).
+- The key is never returned or logged.
+- A retry must present the same key; a different key or different arguments give 409 `CONFLICT`.
+- A key already bound to another reservation also gives 409 `CONFLICT` (`renter_key_hash` is UNIQUE).
+
+**Scope.** No MCP, no payment lifecycle change, no transactions, no facilitator calls, no deployment.

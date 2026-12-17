@@ -43,7 +43,9 @@ export function createApp({ service, introspectSecret, log }: AppOptions) {
 
   app.get("/resources", (c) => send(c, service.listResources()));
   app.get("/resources/:resourceId", (c) => send(c, service.getResource(c.req.param("resourceId"))));
-  app.post("/rentals", async (c) => send(c, service.reserve(await body(c), agentRefOf(c.req.header("X-Agent-Ref")))));
+  app.post("/rentals", async (c) =>
+    send(c, service.reserve(await body(c), agentRefOf(c.req.header("X-Agent-Ref")), c.req.header("X-Renter-Key"))),
+  );
   app.post("/rentals/:rentalId/activate", async (c) =>
     send(
       c,

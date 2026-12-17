@@ -97,6 +97,13 @@ interface PayTarget {
   description: string;
 }
 
+/** 32 bytes, canonical base64url without padding (43 chars). */
+export function isValidRenterKey(k: string): boolean {
+  if (!/^[A-Za-z0-9_-]{43}$/.test(k)) return false;
+  const bytes = Buffer.from(k, "base64url");
+  return bytes.length === 32 && bytes.toString("base64url") === k;
+}
+
 export class RentalService {
   /** txids whose settle call is in flight in THIS process (the reconciler skips them). */
   readonly inflight = new Set<string>();
@@ -249,7 +256,20 @@ export class RentalService {
   }
 
   // ---------------------------------------------------------------- reserve
-  reserve(input: { resourceId?: unknown; durationSec?: unknown; payer?: unknown; idempotencyKey?: unknown }, agentRef: string): HttpResult {
+  /**
+   * Reserve with a client-generated renterKey (Task 005.1): 32 random bytes, base64url (43 chars,
+   * no padding), sent in X-Renter-Key. Only SHA-256(renterKey) is stored; the key is never
+   * returned or logged. An idempotent retry must present the same key (proof of possession).
+   */
+  reserve(
+    input: { resourceId?: unknown; durationSec?: unknown; payer?: unknown; idempotencyKey?: unknown },
+    agentRef: string,
+    renterKey: string | undefined,
+  ): HttpResult {
+    if (!renterKey) return fail(401, "UNAUTHORIZED", "X-Renter-Key required (client-generated, 32 random bytes, base64url)");
+    if (!isValidRenterKey(renterKey))
+      return fail(400, "INVALID_RENTER_KEY", "X-Renter-Key must be 32 random bytes, base64url without padding");
+    const renterKeyHash = sha256(renterKey);
     const { resourceId, durationSec, payer, idempotencyKey } = input;
     if (
       typeof resourceId !== "string" ||
@@ -278,9 +298,14 @@ export class RentalService {
           | Row
           | undefined;
         if (prior) {
+          if (prior.renter_key_hash !== renterKeyHash) return fail(409, "CONFLICT", "idempotencyKey reused with a different renterKey");
           if (prior.request_hash !== requestHash) return fail(409, "CONFLICT", "idempotencyKey reused with different arguments");
           const cur = this.refreshRental(prior);
           return ok(200, { ...this.reserveBody(cur, resource), duplicateOf: cur.rental_id });
+        }
+        // One renterKey per reservation (renter_key_hash is UNIQUE).
+        if (this.db.prepare("SELECT 1 FROM rentals WHERE renter_key_hash = ?").get(renterKeyHash)) {
+          return fail(409, "CONFLICT", "renterKey already used for another reservation; generate a new one per reservation");
         }
         // Lazily end stale occupants, then check I1.
         const occupants = this.db
@@ -295,7 +320,6 @@ export class RentalService {
           }
         }
         const rentalId = newId("rnt");
-        const renterKey = newSecret("rk");
         const now = this.now();
         this.db
           .prepare(
@@ -312,7 +336,7 @@ export class RentalService {
             durationSec,
             amount.toString(),
             now + resource.holdSec,
-            sha256(renterKey),
+            renterKeyHash,
             idempotencyKey,
             requestHash,
             now,
@@ -320,7 +344,7 @@ export class RentalService {
           );
         this.trace("rental.held", { rentalId }, { resourceId, durationSec, payer });
         const row = this.rentalRow(rentalId) as Row;
-        return ok(201, { ...this.reserveBody(row, resource), renterKey });
+        return ok(201, this.reserveBody(row, resource));
       });
     } catch (e) {
       if (isUniqueViolation(e)) return fail(409, "OCCUPIED", "resource is held by another rental");

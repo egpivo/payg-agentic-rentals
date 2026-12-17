@@ -57,4 +57,6 @@ Known limitations (Phase 1):
 
 ## Status
 - Architecture approved (Tasks 003–003.2). Phase 0 verified x402 on TestNet (`docs/research/phase0-results.md`).
-- Phase 1 (provider-side rental server) implemented on `feat/phase1-rental-server`, awaiting review. Agent-side MCP is a later phase.
+- Phase 1 (provider-side rental server): implemented and merged into `main` (PR #1).
+- Task 005.1: client-generated renterKey, so a reservation can be recovered after a lost response.
+- Phase 2 (agent-side MCP): not yet implemented.
