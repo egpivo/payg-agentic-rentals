@@ -4,12 +4,19 @@
 // Network identity (Task 004.1): evidence is only returned from endpoints proven to serve
 // the expected network, by genesis hash:
 //   algod   GET /v2/transactions/params  → "genesis-hash" (required field), "last-round"
-//   indexer GET /health                  → "round" (no network identity in this response)
+//   indexer GET /health                  → "round", "is-migrating", "db-available" (no network identity)
 //   indexer GET /v2/blocks/{round}       → "genesis-hash" (required field of Block)
 // Field names are taken from the algod/indexer models shipped in the pinned
-// @algorandfoundation/algokit-utils (transaction-parameters-response, indexer block).
-// Rounds are read BEFORE the transaction lookup, so a not-found answer is evidence about a
-// ledger that had already reached those rounds.
+// @algorandfoundation/algokit-utils (transaction-parameters-response, health-check, indexer block).
+//
+// Transaction evidence (Task 004.2): one observation, the indexer transaction search
+//   indexer GET /v2/transactions?txid={txid} → "current-round", "transactions" (TransactionsResponse)
+// An empty list is absence evidence only together with the "current-round" of THAT SAME response:
+// it is the round at which that backend computed the empty result. No separately fetched round
+// (health, earlier call, cache) is used for the indexer side of an absence decision.
+// Limitation: the search response carries no network identity for an empty result, so the
+// genesis check is still a separate request and could, behind a load balancer, reach another
+// backend. Identity is checked on every lookup and fails closed, but that risk is not eliminated.
 
 export interface ChainTx {
   txId: string;
@@ -75,6 +82,8 @@ export class AlgorandChainClient implements ChainClient {
       if (health.status !== 200) return { ok: false, reason: `indexer_health_${health.status}` };
       const indexerRound = health.body?.round;
       if (!isInt(indexerRound)) return { ok: false, reason: "indexer_round_missing" };
+      if (health.body?.["is-migrating"] !== false) return { ok: false, reason: "indexer_migrating_or_unknown" };
+      if (health.body?.["db-available"] !== true) return { ok: false, reason: "indexer_db_unavailable_or_unknown" };
 
       const block = await this.get(`${this.indexerUrl}/v2/blocks/${indexerRound}`);
       if (block.status !== 200) return { ok: false, reason: `indexer_identity_unavailable_${block.status}` };
@@ -92,9 +101,15 @@ export class AlgorandChainClient implements ChainClient {
     const id = await this.verifyIdentity();
     if (!id.ok) return { status: "error", reason: `network_identity:${id.reason}` };
     try {
-      const idx = await this.get(`${this.indexerUrl}/v2/transactions/${encodeURIComponent(txId)}`);
-      if (idx.status === 200) {
-        const t = idx.body?.transaction;
+      const idx = await this.get(`${this.indexerUrl}/v2/transactions?txid=${encodeURIComponent(txId)}`);
+      if (idx.status !== 200) return { status: "error", reason: `indexer_search_${idx.status}` };
+      const currentRound = idx.body?.["current-round"];
+      const txs = idx.body?.transactions;
+      if (!isInt(currentRound)) return { status: "error", reason: "indexer_current_round_missing" };
+      if (!Array.isArray(txs)) return { status: "error", reason: "indexer_transactions_missing" };
+      if (txs.length > 1) return { status: "error", reason: "indexer_multiple_results" };
+      if (txs.length === 1) {
+        const t = txs[0];
         const axfer = t?.["asset-transfer-transaction"];
         if (
           !t ||
@@ -127,12 +142,13 @@ export class AlgorandChainClient implements ChainClient {
           },
         };
       }
-      if (idx.status !== 404) return { status: "error", reason: `indexer_${idx.status}` };
 
+      // Explicitly empty list at currentRound. Ask algod whether it still knows the tx.
       const pending = await this.get(`${this.algodUrl}/v2/transactions/pending/${encodeURIComponent(txId)}`);
       if (pending.status === 200) return { status: "pending" };
       if (pending.status !== 404) return { status: "error", reason: `algod_pending_${pending.status}` };
-      return { status: "not_found", nodeRound: id.nodeRound, indexerRound: id.indexerRound };
+      // indexerRound is the round of the very response that returned the empty list.
+      return { status: "not_found", nodeRound: id.nodeRound, indexerRound: currentRound };
     } catch (e) {
       return { status: "error", reason: (e as Error).message.slice(0, 200) };
     }

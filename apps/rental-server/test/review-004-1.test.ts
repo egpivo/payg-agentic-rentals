@@ -58,12 +58,12 @@ function network(o: {
       status: o.algodStatus ?? 200,
       body: { ...(o.algodGenesis === undefined ? {} : { "genesis-hash": o.algodGenesis }), "last-round": o.algodRound ?? 2000 },
     },
-    "idx.test/health": { status: o.healthStatus ?? 200, body: { round: indexerRound } },
+    "idx.test/health": { status: o.healthStatus ?? 200, body: { round: indexerRound, "is-migrating": false, "db-available": true } },
     [`idx.test/v2/blocks/${indexerRound}`]: {
       status: o.blockStatus ?? 200,
       body: { round: indexerRound, ...(o.blockGenesis === undefined ? {} : { "genesis-hash": o.blockGenesis }) },
     },
-    "idx.test/v2/transactions/*": o.tx ?? { status: 404, body: { message: "no transaction found" } },
+    "idx.test/v2/transactions": o.tx ?? { status: 200, body: { "current-round": indexerRound, transactions: [] } },
     "algod.test/v2/transactions/pending/*": o.pending ?? { status: 404, body: { message: "not found" } },
   };
   const s = stubFetch(routes);
@@ -80,7 +80,7 @@ describe("P1 network identity before absence evidence", () => {
       "algod.test/v2/transactions/params",
       "idx.test/health",
       "idx.test/v2/blocks/2000",
-      "idx.test/v2/transactions/TXA",
+      "idx.test/v2/transactions",
     ]);
   });
 
@@ -109,15 +109,18 @@ describe("P1 network identity before absence evidence", () => {
     const tx = {
       status: 200,
       body: {
-        transaction: {
-          id: "TXA",
-          "tx-type": "axfer",
-          "confirmed-round": 1,
-          "round-time": 1,
-          sender: "S",
-          "genesis-hash": ALGORAND_MAINNET_GENESIS_HASH,
-          "asset-transfer-transaction": { receiver: "R", "asset-id": 10458941, amount: 1 },
-        },
+        "current-round": 2000,
+        transactions: [
+          {
+            id: "TXA",
+            "tx-type": "axfer",
+            "confirmed-round": 1,
+            "round-time": 1,
+            sender: "S",
+            "genesis-hash": ALGORAND_MAINNET_GENESIS_HASH,
+            "asset-transfer-transaction": { receiver: "R", "asset-id": 10458941, amount: 1 },
+          },
+        ],
       },
     };
     const r = await network({ ...TESTNET_OK, tx }).client.lookup("TXA");
