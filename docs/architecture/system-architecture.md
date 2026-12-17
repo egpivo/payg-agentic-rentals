@@ -17,7 +17,7 @@ flowchart LR
     end
   end
   subgraph Provider[Provider side]
-    RS[rental-server  NEW\nHono + @x402/hono]
+    RS[rental-server  NEW\nHono + @x402/core HTTP helpers\nmanual verify → claim → settle\nHTTPFacilitatorClient]
     Dom[rental-domain  NEW\nport of RentalBase/AccessLib]
     DB[(SQLite)]
     Rec[reconciler]
@@ -27,7 +27,7 @@ flowchart LR
   T -->|Bearer token| Dev
   Dev -->|introspect| RS
   RS --> Dom --> DB
-  RS -->|verify/settle| Fac[x402 facilitator\nGoPlausible hosted]
+  RS -->|1. verify\n2. settle (after txid claim)| Fac[x402 facilitator\nGoPlausible hosted]
   Fac --> Algo[(Algorand TestNet\nUSDC ASA 10458941)]
   V --> Algo
   Rec --> Algo
@@ -92,14 +92,16 @@ We do **not** claim on-chain rental state, and we do not claim that a third part
 ## 6. Repository layout (implementation target)
 ```
 packages/rental-domain/     entities, state machines, computeExpiry, invariants (pure TS + property tests)
-apps/rental-server/         Hono, routes (§1 of interaction doc), x402 config, hooks, SQLite, reconciler
+apps/rental-server/         Hono, routes (§1 of interaction doc), manual x402 settlement, SQLite, reconciler
 apps/device-sim/            device control API, introspection client
 packages/rental-mcp/        MCP server, tools, policy, journal, signer, chain checker
 plugins/claude-code/        plugin manifest + skills/rent-equipment/SKILL.md
 plugins/codex/              plugin.json + mcp.json (P1)
 scripts/demo/               two-agent demo runner, evidence printer
 ```
-Stack: TypeScript, Node ≥ 20, `@x402/{core,fetch,avm,hono}@2.34.0` pinned, `algokit-utils` pinned exactly, `@modelcontextprotocol/sdk`, SQLite (`node:sqlite` or better-sqlite3). No Algorand smart contract in the MVP.
+Stack: TypeScript, Node ≥ 22, SQLite (`node:sqlite`). No Algorand smart contract in the MVP.
+- **Provider side (Phase 1):** `hono@4`, `@hono/node-server`, `@x402/core@2.34.0` (HTTP header helpers, `x402ResourceServer` for requirement building, `HTTPFacilitatorClient`), `@x402/avm@2.34.0` (server scheme registration, transaction decoding). The provider does **not** use `@x402/hono` middleware on its payment routes; that remains a Phase 0 reference only.
+- **Agent side (later phases):** `@x402/fetch@2.34.0` + `@x402/avm@2.34.0` client scheme, `@modelcontextprotocol/sdk`. `@x402/fetch` is used provider-side only as a dev dependency for interoperability tests.
 
 ## 7. Resource-agnostic by construction
 The only device-specific code is `apps/device-sim`. The domain, server and MCP treat `type`, `operations` and `pricing` as data. A space, a GPU slot or a digital seat is just another catalogue entry plus a control adapter.
