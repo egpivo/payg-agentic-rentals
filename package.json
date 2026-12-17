@@ -1,0 +1,28 @@
+{
+  "name": "payg-agentic-rentals",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.13"
+  },
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "lint": "biome check .",
+    "format": "biome format --write .",
+    "build": "tsc -p tsconfig.build.json",
+    "test": "node --no-warnings=ExperimentalWarning --import tsx --test --test-concurrency=1 \"packages/*/test/**/*.test.ts\" \"apps/*/test/**/*.test.ts\"",
+    "start:server": "node --no-warnings=ExperimentalWarning --import tsx apps/rental-server/src/main.ts",
+    "start:device": "node --no-warnings=ExperimentalWarning --import tsx apps/device-sim/src/main.ts"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.6.11",
+    "@types/node": "22.20.8",
+    "@x402/fetch": "2.34.0",
+    "tsx": "4.23.16",
+    "typescript": "5.9.3"
+  }
+}

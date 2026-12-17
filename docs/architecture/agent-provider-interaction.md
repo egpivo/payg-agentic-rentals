@@ -30,6 +30,24 @@ x402 route config (provider): `{scheme:"exact", network: ALGORAND_TESTNET_CAIP2,
 
 Provider pre-settlement validation (step 4, runs after verify and before settle): the target rental/renewal is in the payable state; `now < holdUntil − SAFETY` (activation) or `now < quoteUntil ∧ exclusiveUntil − now ≥ RENEW_SAFETY` (renewal); decoded `axfer.sender == rental.payer`; txid not already in `PaymentEvent`.
 
+### 1.1 Implementation notes (Phase 1)
+Error bodies are `{error: CODE, message, ...details}`. Codes added by the implementation (no documented code was removed or changed):
+
+| Route | Status / code | When |
+|---|---|---|
+| any rental route | 401 `UNAUTHORIZED` / 404 `NOT_FOUND` | missing renterKey / wrong key or unknown id (identical body) |
+| `POST /rentals` | 422 `INVALID_PAYER`, 400 `BAD_REQUEST` | payer is not a valid Algorand address / missing fields |
+| activate, renewal pay | 402 `WRONG_ASSET` · `WRONG_AMOUNT` · `WRONG_RECEIVER` · `INVALID_NETWORK` · `INVALID_PAYLOAD` · `UNSIGNED_PAYMENT` · `NO_MATCHING_REQUIREMENTS` · `VERIFY_FAILED` | signed transaction or facilitator verification fails; always with a fresh `PAYMENT-REQUIRED`; nothing is claimed or settled |
+| activate | 409 `PAYMENT_IN_PROGRESS` · `ALREADY_ACTIVE` · `NOT_PAYABLE` | a different payment while one is unresolved / after activation / rental ended |
+| activate, renewal pay | 409 `TX_ALREADY_USED` · `TX_FAILED` | txid bound to another target / txid proven absent (sign a new one) |
+| release | 409 `RENEWAL_IN_PROGRESS` | a renewal payment is SETTLING/UNKNOWN; retry after it is resolved (Task 004.2) |
+| activate, renewal pay | 202 `{state: "SETTLING"\|"UNKNOWN", txId}` | outcome unresolved; resolved only by reconciliation |
+| activate | 410 `HOLD_EXPIRED` + `refund: {status:"due", txId}` | payment confirmed after the hold expired |
+| renewal pay | 409 `NOT_ACTIVE` + `refund: {status:"due", txId}` | renewal confirmed after the rental stopped |
+| renewal quote | 409 `RENEWAL_IN_PROGRESS` | an earlier renewal payment is unresolved |
+| activate (no payment header) on an ACTIVE rental | 200 | returns the rental; the access token is delivered here once if it was not delivered yet (e.g. after reconciliation) |
+| device operations | body `{operation}` (`op` accepted); 422 `UNSUPPORTED_OPERATION`; 503 `INTROSPECTION_UNAVAILABLE` (fails closed) | |
+
 ## 2. MCP tools (agent-side, stdio)
 Envelope: `{ok:true, data, duplicateOf?} | {ok:false, code, message, retryable, details?}`.
 Capabilities: `rental_readonly` = {list_resources, get_resource, get_rental}; `rental_session` = all eight. Payment tools: activate_rental, renew_rental.

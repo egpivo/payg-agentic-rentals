@@ -132,3 +132,66 @@ No other transfers, no MainNet, no retries.
 - The Phase 1 implementation requirements are documented in phase0-results §6.
 
 **Next.** Phase 1 implementation awaits owner approval.
+
+---
+
+# Task 004 — Phase 1 rental server (2026-12-17)
+
+Branch `feat/phase1-rental-server` (base `a0ac050`).
+
+**Docs pass.** Corrected the narrative, system architecture (provider = Hono + `@x402/core` helpers + `HTTPFacilitatorClient`), ADRs P2/P5/P9/P13/P23 and the storyboard's Agent B. Task 001/002 historical docs (`architecture-proposal`, `plugin-convergence`, `architecture-decisions`, `rental-payment-lifecycle`) still mention middleware-first; they are left unchanged as history and are superseded by the consolidated ADR (P25).
+
+**Implementation.**
+- `packages/rental-domain`.
+- `apps/rental-server` (Hono 4.13.27, `@x402/core|avm@2.34.0`, `node:sqlite`).
+- `apps/device-sim`.
+
+Payment routes use manual facilitator settlement. The transaction-ID claim uses `BEGIN IMMEDIATE`, `UNIQUE(tx_id)` and partial unique indexes (one occupying rental per exclusive resource, one live payment per rental/renewal, one open renewal per rental). The reconciler never calls settle.
+
+**Verification.**
+- 72 tests, all passing: domain, payment, concurrency, interop with stock `@x402/fetch`, lifecycle, device.
+- `typecheck`, `lint` (Biome), `build` and `git diff --check` all clean.
+- `npm audit`: 0 vulnerabilities (`@hono/node-server` was moved to 2.1.13 to clear an advisory against 1.x).
+
+**No network actions.** No TestNet/MainNet transactions and no real facilitator calls. `~/.payg-phase0/testnet.env` was not read.
+
+**Phase 0 spike.** The spike directory was inspected read-only and not modified.
+
+---
+
+# Task 004.1 — adversarial review corrections (2026-12-17)
+
+**Scope.** Corrections on PR #1 (`feat/phase1-rental-server`), still Draft. No deployment, no TestNet/MainNet transactions, no real facilitator calls; `~/.payg-phase0/testnet.env` was not read.
+
+**Changes.**
+- P1: algod and indexer network identity (genesis hash) verified before chain evidence is used; fails closed.
+- P1: `settledAt` is the verified block timestamp. Facilitator success is stored separately and does not activate on its own; 202 while chain evidence is pending; the reconciler completes without a second settle; disagreements are logged as `evidence.discrepancy` and stay unresolved.
+- P2: activation boundary `settledAt >= holdUntil` → refund due.
+- P2: `PAYMENT-RESPONSE` persisted (schema v2 migration: `settle_response`, `facilitator_settled_at`; stored payment payloads blanked) and replayed on idempotent retries.
+- P2: backfill checks the full identity, including txid.
+- P2: renewal `TX_FAILED` covered by tests.
+- P2: non-exclusive resources no longer block availability.
+- `@payg/rental-domain` declared as a dependency of the server; CI workflow added.
+- The in-process concurrency test was renamed; a multi-process test is a documented limitation.
+
+**Docs.** The domain model activation guard now reads `settledAt < holdUntil`; system architecture §5 gained the chain evidence rules; README lists the limitations. Task 001/002 history docs are unchanged.
+
+---
+
+# Task 004.2 — final payment and renewal safety (2026-12-17)
+
+**Scope.** The two remaining P1 blockers in PR #1, which stays Draft. No deployment, no TestNet/MainNet transactions, no real facilitator calls; `~/.payg-phase0/testnet.env` was not read. All tests use mocks.
+
+**P1-A: consistent absence evidence.**
+- The transaction lookup is now `GET /v2/transactions?txid=` (verified against `TransactionsResponse` in the pinned algokit-utils: `current-round`, `transactions`, wire query key `txid`).
+- An empty result counts as absence only at that same response's `current-round`, with both rounds strictly above `lastValid`.
+- Indexer health must report `is-migrating: false` and `db-available: true`.
+- The identity check remains a separate request (documented limitation).
+
+**P1-B: pending renewal vs lazy expiry.**
+- An ACTIVE rental with a SETTLING/UNKNOWN renewal is not ended lazily: it stays occupied and its token is not revoked, but device access is denied after the old expiry.
+- Once the renewal resolves, it is applied (block time before expiry) or the deferred expiry happens (refund due, or definitive failure).
+- Release returns 409 `RENEWAL_IN_PROGRESS` while a renewal is unresolved.
+- No new states, no migration.
+
+**Verification.** The race and stale-backend regression tests were run against the pre-fix code and failed there (reproduced), then pass with the fix.

@@ -17,7 +17,7 @@ flowchart LR
     end
   end
   subgraph Provider[Provider side]
-    RS[rental-server  NEW\nHono + @x402/hono]
+    RS[rental-server  NEW\nHono + @x402/core HTTP helpers\nmanual verify → claim → settle\nHTTPFacilitatorClient]
     Dom[rental-domain  NEW\nport of RentalBase/AccessLib]
     DB[(SQLite)]
     Rec[reconciler]
@@ -27,7 +27,7 @@ flowchart LR
   T -->|Bearer token| Dev
   Dev -->|introspect| RS
   RS --> Dom --> DB
-  RS -->|verify/settle| Fac[x402 facilitator\nGoPlausible hosted]
+  RS -->|1. verify\n2. settle (after txid claim)| Fac[x402 facilitator\nGoPlausible hosted]
   Fac --> Algo[(Algorand TestNet\nUSDC ASA 10458941)]
   V --> Algo
   Rec --> Algo
@@ -87,19 +87,29 @@ Steps 5 and 6 are **not atomic**. Safety comes from: the reservation lock before
 | Activation time, exclusiveUntil, renewal, release | **Provider-attested** | provider API; device logs |
 | Exclusivity was enforced | **Behavioural**: the device refuses non-renters (demo) | demo + tests |
 
+**Chain evidence rules (Task 004.1).**
+- *Network identity first.* Before any chain answer is used, the server checks that algod (`/v2/transactions/params` `genesis-hash`) and the indexer (`/v2/blocks/{health round}` `genesis-hash`) both report the TestNet genesis hash. Indexer health must also report `is-migrating: false` and `db-available: true`. Any doubt (wrong hash, missing field, non-200, unreachable, migrating) fails closed: the answer is treated as an error, never as absence.
+- *Absence is one observation (Task 004.2).* The transaction is looked up with `GET /v2/transactions?txid={txid}`. Its `transactions` list and `current-round` come from the same response, so an empty list is judged at the round at which that backend computed it. Definitive absence needs: HTTP 200, an integer `current-round`, an explicitly empty `transactions` array, verified identity, algod not holding the tx in its pool, algod `last-round > lastValid` and that `current-round > lastValid` (strict). A missing or malformed field, more than one result, an HTTP error or a timeout is an error. A round `≤ lastValid` is not definitive. The payment stays `unknown` and the resource stays occupied. Limitation: an empty search result carries no genesis hash, so the identity check is still a separate request; behind a load balancer it could reach another backend. That risk is reduced, not eliminated.
+- *Block time is canonical.* `settledAt` is the `round-time` of the confirmed, verified transaction, in both the request path and the reconciler. A facilitator success is stored separately (`settle_response`, `facilitator_settled_at`) and is not enough to activate. If chain evidence is not available yet, the request answers 202, the payment stays `unknown`, the resource stays occupied, and the reconciler finishes it without calling settle again.
+- *Disagreement is surfaced, not resolved.* If the facilitator reported success but the verified chain says otherwise (absent after `lastValid`, or a field mismatch), the payment stays unresolved and an `evidence.discrepancy` entry is logged.
+- *Full identity match.* A chain transaction counts only if txid, sender, receiver, asset and amount all match, in every path (including backfill).
+- *Idempotent replay.* The stored `PAYMENT-RESPONSE` is returned again on successful idempotent retries of activation and renewal. Signed payment payloads are not retained.
+
 We do **not** claim on-chain rental state, and we do not claim that a third party can verify *who held the device when* without trusting the provider. A verifier can check on-chain that the payments happened; the binding of a payment to a rental and the rental's times are the provider's record (Task 003.1). Optional later: a `RentalRegistry` app, or provider-signed attestations (ed25519 with the `payTo` key). Neither is needed for the MVP.
 
 ## 6. Repository layout (implementation target)
 ```
 packages/rental-domain/     entities, state machines, computeExpiry, invariants (pure TS + property tests)
-apps/rental-server/         Hono, routes (§1 of interaction doc), x402 config, hooks, SQLite, reconciler
+apps/rental-server/         Hono, routes (§1 of interaction doc), manual x402 settlement, SQLite, reconciler
 apps/device-sim/            device control API, introspection client
 packages/rental-mcp/        MCP server, tools, policy, journal, signer, chain checker
 plugins/claude-code/        plugin manifest + skills/rent-equipment/SKILL.md
 plugins/codex/              plugin.json + mcp.json (P1)
 scripts/demo/               two-agent demo runner, evidence printer
 ```
-Stack: TypeScript, Node ≥ 20, `@x402/{core,fetch,avm,hono}@2.34.0` pinned, `algokit-utils` pinned exactly, `@modelcontextprotocol/sdk`, SQLite (`node:sqlite` or better-sqlite3). No Algorand smart contract in the MVP.
+Stack: TypeScript, Node ≥ 22, SQLite (`node:sqlite`). No Algorand smart contract in the MVP.
+- **Provider side (Phase 1):** `hono@4`, `@hono/node-server`, `@x402/core@2.34.0` (HTTP header helpers, `x402ResourceServer` for requirement building, `HTTPFacilitatorClient`), `@x402/avm@2.34.0` (server scheme registration, transaction decoding). The provider does **not** use `@x402/hono` middleware on its payment routes; that remains a Phase 0 reference only.
+- **Agent side (later phases):** `@x402/fetch@2.34.0` + `@x402/avm@2.34.0` client scheme, `@modelcontextprotocol/sdk`. `@x402/fetch` is used provider-side only as a dev dependency for interoperability tests.
 
 ## 7. Resource-agnostic by construction
 The only device-specific code is `apps/device-sim`. The domain, server and MCP treat `type`, `operations` and `pricing` as data. A space, a GPU slot or a digital seat is just another catalogue entry plus a control adapter.

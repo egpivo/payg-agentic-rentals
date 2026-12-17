@@ -102,7 +102,7 @@ stateDiagram-v2
   [*] --> HELD: reserve (resource free)
   HELD --> SETTLING: activate, verify ok
   HELD --> EXPIRED: now ≥ holdUntil
-  SETTLING --> ACTIVE: settled ∧ holdUntil ≥ settledAt
+  SETTLING --> ACTIVE: settled ∧ settledAt < holdUntil
   SETTLING --> HELD: settle failed, txid definitively absent
   SETTLING --> UNKNOWN: confirmation timeout
   SETTLING --> EXPIRED: settled after hold lost → PaymentEvent.refund_due
@@ -110,21 +110,21 @@ stateDiagram-v2
   UNKNOWN --> EXPIRED: reconcile: absent after lastValid, or confirmed late (refund_due)
   ACTIVE --> ACTIVE: renewal applied (exclusiveUntil extended)
   ACTIVE --> ENDED: release (endReason=released)
-  ACTIVE --> ENDED: now ≥ exclusiveUntil (endReason=expired, lazy)
+  ACTIVE --> ENDED: now ≥ exclusiveUntil ∧ no renewal SETTLING/UNKNOWN (endReason=expired, lazy)
 ```
 `UNKNOWN` is the SETTLING family with outcome unknown (Phase 0 requirement 3): it is entered only from SETTLING and left only by reconciliation by txid.
 
-**Occupying states:** `HELD (now < holdUntil)`, `SETTLING`, `UNKNOWN`, `ACTIVE (now < exclusiveUntil)`. `UNKNOWN` keeps occupying until resolved, because releasing early risks a double rental.
+**Occupying states:** `HELD (now < holdUntil)`, `SETTLING`, `UNKNOWN`, `ACTIVE (now < exclusiveUntil, or a renewal is SETTLING/UNKNOWN)`. `UNKNOWN` keeps occupying until resolved, because releasing early risks a double rental.
 
 ### Renewal
-`QUOTED → SETTLING → APPLIED`, with `SETTLING → UNKNOWN` on confirmation timeout (resolved only by reconciling `paymentTxId`, never by a new signature) and `SETTLING/UNKNOWN → QUOTED` only when the txid is definitively absent. A quote that expires before payment becomes `EXPIRED`. Settlement confirmed but the rental no longer `ACTIVE` gives `REFUND_DUE` (a race with expiry or release). Renewal is refused at quote **and** at pre-settle if `exclusiveUntil − now < RENEW_SAFETY_SEC` (default 45 s ≥ confirmation budget).
+`QUOTED → SETTLING → APPLIED`, with `SETTLING → UNKNOWN` on confirmation timeout (resolved only by reconciling `paymentTxId`, never by a new signature) and `SETTLING/UNKNOWN → QUOTED` only when the txid is definitively absent. A quote that expires before payment becomes `EXPIRED`. Settlement confirmed but the rental no longer `ACTIVE` gives `REFUND_DUE` (a race with expiry or release). **Pending renewal vs expiry (Task 004.2).** While a renewal is `SETTLING`/`UNKNOWN`, the rental is not ended lazily at `exclusiveUntil`: it stays `ACTIVE`, keeps occupying the resource and its token is not revoked, because the payment may have been confirmed on-chain before the expiry. Device access is **not** extended: the token is invalid once `now ≥ exclusiveUntil`. When the renewal resolves: block time `< exclusiveUntil` → `APPLIED` and the same token is valid again until `newUntil`; block time `≥ exclusiveUntil` → `REFUND_DUE`; definitively absent → back to `QUOTED`/`EXPIRED`. In the last two cases the deferred expiry applies at once (`ENDED`, `endedAt = exclusiveUntil`, token revoked, resource free). Release during an unresolved renewal returns 409 `RENEWAL_IN_PROGRESS` and changes nothing. Renewal is refused at quote **and** at pre-settle if `exclusiveUntil − now < RENEW_SAFETY_SEC` (default 45 s ≥ confirmation budget).
 
 ### Access token
 Valid ⇔ `revokedAt = null ∧ rental.state = ACTIVE ∧ now < rental.exclusiveUntil`. It is checked **live** on every device operation (introspection), so release and expiry take effect immediately.
 
 ## 5. Rules
 - `computeExpiry(cur, now, d) = (cur > now ? cur : now) + d`, with `d > 0`.
-- Activation: `exclusiveUntil = settledAt + durationSec`. The clock starts at settlement, not at reservation.
+- Activation: `exclusiveUntil = settledAt + durationSec`. The clock starts at settlement, not at reservation. `settledAt` is the confirmed block timestamp (`round-time`) of the verified on-chain transaction, never the facilitator response time (Task 004.1). `settledAt >= holdUntil` → `refund_due`.
 - Renewal: `newUntil = computeExpiry(exclusiveUntil, settledAt, durationSec)`. This always extends and never shortens.
 - Release: `state = ENDED`, `endedAt = now`, all tokens revoked, the resource is free immediately. No refund (`refundPolicy: "none"`). Idempotent: a repeated release on an ENDED rental returns the stored result and changes nothing.
 - Reserve is refused (`OCCUPIED`) if any occupying rental exists for an exclusive resource, **including one held by the same agent** (use renew instead).
