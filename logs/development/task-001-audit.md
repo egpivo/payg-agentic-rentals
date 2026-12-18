@@ -209,3 +209,64 @@ Payment routes use manual facilitator settlement. The transaction-ID claim uses 
 - A key already bound to another reservation also gives 409 `CONFLICT` (`renter_key_hash` is UNIQUE).
 
 **Scope.** No MCP, no payment lifecycle change, no transactions, no facilitator calls, no deployment.
+
+---
+
+# Task 005.2 — local MCP client foundation (2026-12-18)
+
+**Scope.** A new workspace, `apps/rental-mcp`, implementing a stdio MCP server (`@modelcontextprotocol/sdk` 1.32.3, `zod` 4.6.7) with `list_resources`, `get_resource`, `get_rental` and the opt-in `reserve_resource`. There is no signing, no payment, no facilitator, no on-chain call and no deployment; `testnet.env` was not read.
+
+**Implementation.**
+- Typed provider client: zod-validated responses, timeouts, no redirects, sanitized errors.
+- Stable `agentRef` per secrets home.
+- A fresh renterKey and idempotencyKey per reservation, persisted with the request before sending.
+- Pending records are resent with the original request and credentials (next identical call, or startup recovery); a definitive refusal closes them, and `CONFLICT` is surfaced and never regenerated.
+- Secrets store: dir 0700, file 0600, refuses looser permissions, atomic writes, in-process queue plus cross-process lock file.
+- Read-only by default.
+- HTTPS required for non-loopback providers.
+- A stderr logger that redacts all known renterKeys.
+
+**Tests.**
+- Stdio initialization and discovery against a real provider over loopback.
+- Lost response, then restart and recovery, using a proxy that drops the response after commit.
+- Concurrent store access from 4 OS processes.
+- Persistence failure blocks the request.
+- Redirect refusal, timeout and sanitization.
+- No credential leakage.
+
+---
+
+# Task 005.2.1 — MCP reservation recovery and trust-boundary hardening (2026-12-18)
+
+**Scope.** Reservation recovery and local persistence on PR #3 only. No signing, payment, deployment or chain calls.
+
+**Changes.**
+- **Provider binding.** The store (version 2) and each record are bound to the normalized provider URL. A mismatch, or an unbound version 1 store, is refused before any authenticated request or recovery; the MCP exits with code 3. There is no migration.
+- **End-to-end idempotency.**
+  - `reserve_resource` takes a caller-supplied `requestId`; the same requestId with the same arguments resolves to the same reservation (a stored result is replayed), and different arguments give `CONFLICT`.
+  - The `delivered` flag is removed.
+- **Locking.** The lock file records `{pid, host, token}`; only its owner removes it. There is no time-based takeover: a lock whose owner is gone fails closed with `SECRETS_LOCK_STALE`, with manual recovery documented in the README.
+- **Outcomes.**
+  - Only provider-shaped JSON refusals with known codes are definitive; any other 4xx stays pending.
+  - Transitions are monotonic: `reserved` is terminal, and a later success beats an earlier refusal.
+- **Other corrections.**
+  - The file owner is checked as well as the directory owner.
+  - Every load registers the stored keys with the redactor.
+  - A failed directory fsync is an error, unless the filesystem does not support it.
+
+**Tests.** The seven required regression scenarios are covered: provider A credentials never reach B (in-process and stdio), a lost MCP response after completion followed by a restart on a non-exclusive resource, `CONFLICT` on changed arguments, stale and concurrent lock contention across processes, a delayed timeout or refusal after confirmation, unexpected 4xx answers after a lost response, and redaction of keys written by another process.
+
+---
+
+# Task 005.2.2 — directory fsync durability (2026-12-18)
+
+**Finding.** The set of fsync errors treated as "unsupported" included `ENOTSUP`, `EISDIR`, `EPERM` and `EBADF`, which can be real failures.
+
+**Change** (`apps/rental-mcp/src/secrets-store.ts` only).
+- `DIR_FSYNC_UNSUPPORTED = {EINVAL}`. On both Linux and macOS, fsync(2) documents `EINVAL` as "the file type does not support synchronization".
+- `EISDIR` cannot come from a read-only directory open. `ENOTSUP` is documented only for macOS `F_FULLFSYNC`, which Node does not use. `EPERM`, `EBADF`, `EIO` and other errors are real failures.
+- Every other error, including failure to open the directory, is `SECRETS_IO`.
+- Supported platforms are Linux and macOS; other platforms are refused, because POSIX permission checks are required.
+- The atomic write, rename and permission checks are unchanged.
+
+**Verification.** A real directory fsync succeeds on Darwin 27.2 (local) and on the Linux CI runner (test "real directory fsync succeeds on this platform"). Injected `EINVAL` is tolerated; 11 other codes, and an error with no code, fail closed.

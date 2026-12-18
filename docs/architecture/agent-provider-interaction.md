@@ -51,6 +51,28 @@ Error bodies are `{error: CODE, message, ...details}`. Codes added by the implem
 
 ## 2. MCP tools (agent-side, stdio)
 Envelope: `{ok:true, data, duplicateOf?} | {ok:false, code, message, retryable, details?}`.
+
+**Implemented in Task 005.2 (`apps/rental-mcp`):** `list_resources`, `get_resource`, `get_rental` and `reserve_resource`. Capability `readonly` (default) exposes the three read tools. `reserve` must be enabled explicitly (`PAYG_MCP_CAPABILITY=reserve` + `PAYG_PAYER_ADDRESS`) and adds `reserve_resource`; it places a HOLD only, with no payment and no signing.
+- `reserve_resource` input: `{requestId, resourceId, durationSec}`. **`requestId` is supplied by the caller and is the end-to-end idempotency key (Task 005.2.1).**
+  - The same requestId with the same arguments always resolves to the same reservation, including after success, a lost MCP response or a restart: a stored result is replayed without a new request.
+  - The same requestId with different arguments gives `CONFLICT`, and nothing is sent.
+  - A new reservation needs a new requestId.
+- `reserve_resource` data: `{requestId, rentalId, state, amount, payTo, asset, holdUntil, replayed}`. `replayed: true` means the result comes from an earlier attempt with this requestId.
+- Outcomes:
+  - A refusal counts as definitive only when it is a JSON body in the provider's `{error: CODE}` shape with a known refusal code (`OCCUPIED`, `UNAVAILABLE`, `INVALID_*`, `NOT_FOUND`, `BAD_REQUEST`).
+  - Any other 4xx, for example from a proxy or load balancer, leaves the request pending with its credentials.
+  - `reserved` is terminal: a delayed timeout or refusal never regresses it.
+- Local error codes:
+  - `READ_ONLY`: reservation is disabled.
+  - `PERSISTENCE_FAILED`: the credentials could not be stored, so nothing was sent.
+  - `PROVIDER_MISMATCH`: the secrets store is bound to another provider URL, or predates binding. Nothing is sent, and the MCP refuses to start.
+  - `CONFLICT`: the requestId was reused with different arguments, or the provider reports a key mismatch; needs manual review.
+  - `RESERVATION_PENDING` (retryable): outcome unknown; call again with the same requestId, which resends the same request with the same credentials.
+  - `NO_CREDENTIAL`: `get_rental` for a rental this MCP did not reserve.
+  - `REDIRECT_REFUSED`: the provider answered with a redirect, which is never followed.
+  - `UPSTREAM_TIMEOUT` / `UPSTREAM_UNAVAILABLE` / `INVALID_UPSTREAM_RESPONSE`: network failure or a response that failed validation.
+  - Provider codes (`OCCUPIED`, `CONFLICT`, `NOT_FOUND`, …) are passed through with a short message only.
+- The policy pre-check (per-tx cap, session budget) and the journal belong to the payment tools and are not part of this task.
 Capabilities: `rental_readonly` = {list_resources, get_resource, get_rental}; `rental_session` = all eight. Payment tools: activate_rental, renew_rental.
 
 | # | Tool | Input | Output (`data`) | Side effects | Idempotency | Payment | Errors |
