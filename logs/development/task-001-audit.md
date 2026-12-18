@@ -209,3 +209,27 @@ Payment routes use manual facilitator settlement. The transaction-ID claim uses 
 - A key already bound to another reservation also gives 409 `CONFLICT` (`renter_key_hash` is UNIQUE).
 
 **Scope.** No MCP, no payment lifecycle change, no transactions, no facilitator calls, no deployment.
+
+---
+
+# Task 005.2 — local MCP client foundation (2026-12-18)
+
+**Scope.** A new workspace, `apps/rental-mcp`, implementing a stdio MCP server (`@modelcontextprotocol/sdk` 1.32.3, `zod` 4.6.7) with `list_resources`, `get_resource`, `get_rental` and the opt-in `reserve_resource`. There is no signing, no payment, no facilitator, no on-chain call and no deployment; `testnet.env` was not read.
+
+**Implementation.**
+- Typed provider client: zod-validated responses, timeouts, no redirects, sanitized errors.
+- Stable `agentRef` per secrets home.
+- A fresh renterKey and idempotencyKey per reservation, persisted with the request before sending.
+- Pending records are resent with the original request and credentials (next identical call, or startup recovery); a definitive refusal closes them, and `CONFLICT` is surfaced and never regenerated.
+- Secrets store: dir 0700, file 0600, refuses looser permissions, atomic writes, in-process queue plus cross-process lock file.
+- Read-only by default.
+- HTTPS required for non-loopback providers.
+- A stderr logger that redacts all known renterKeys.
+
+**Tests.**
+- Stdio initialization and discovery against a real provider over loopback.
+- Lost response, then restart and recovery, using a proxy that drops the response after commit.
+- Concurrent store access from 4 OS processes.
+- Persistence failure blocks the request.
+- Redirect refusal, timeout and sanitization.
+- No credential leakage.
