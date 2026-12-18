@@ -9,6 +9,7 @@
 //   rejected     rejected                      ▼
 //                                          rejected (only on definitive evidence)
 //
+// `authorized` carries a signingClaim while a signer may be running (see coordinator.ts).
 // confirmed and rejected are terminal. Once `signed`, the record keeps its txId and signed
 // bytes for ever and is never signed again.
 import { z } from "zod";
@@ -44,6 +45,16 @@ export const PaymentRecord = z.strictObject({
       decidedAt: z.number().int(),
     })
     .nullable(),
+  /**
+   * Durable, cross-process signing claim (Task 005.3.1). Taken atomically with the authorization
+   * under the journal lock; only its owner may call the signing backend. Cleared only when the
+   * signed bytes are persisted, when the payment is rejected, or when the guard refused BEFORE the
+   * backend was called. A claim left by a crashed process is never taken over automatically.
+   */
+  signingClaim: z
+    .strictObject({ claimId: z.string(), pid: z.number().int(), host: z.string(), claimedAt: z.number().int(), policyHash: z.string() })
+    .nullable()
+    .default(null),
   signature: z.strictObject({ txId: z.string(), signedTxnB64: z.string(), signerId: z.string(), signedAt: z.number().int() }).nullable(),
   submission: z.strictObject({
     attempts: z.number().int(),

@@ -1,6 +1,6 @@
 // Task 005.3: payment authorization & signing foundation. Mocks only.
 import assert from "node:assert/strict";
-import { chmodSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, test } from "node:test";
 import { deferred } from "../../rental-server/test/helpers.ts";
@@ -24,6 +24,7 @@ import type { ReservationRecord } from "../src/secrets-store.ts";
 import { tempHome } from "./helpers.ts";
 import {
   ASA,
+  HookedPolicySource,
   intent,
   MockSubmitter,
   makeCoordinator,
@@ -449,6 +450,7 @@ describe("journal and coordinator", () => {
         intentHash: intentHash(intent()),
         state: "proposed",
         authorization: null,
+        signingClaim: null,
         signature: null,
         submission: { attempts: 0, lastAttemptAt: null, lastResult: null },
         outcome: null,
@@ -481,6 +483,7 @@ describe("journal and coordinator", () => {
         intentHash: intentHash(i),
         state: "authorized",
         authorization: { decision: "allow", reasons: [], policyHash: "0".repeat(64), decidedAt: NOW },
+        signingClaim: null,
         signature: null,
         submission: { attempts: 0, lastAttemptAt: null, lastResult: null },
         outcome: null,
@@ -532,5 +535,212 @@ describe("journal and coordinator", () => {
     for (const secret of [signed, seed.toString("base64"), seed.toString("hex")]) {
       for (const t of [...outputs, lines.join("\n")]) assert.ok(!t.includes(secret), "secret leaked");
     }
+  });
+});
+
+describe("Task 005.3.1: policy snapshot consistency", () => {
+  test("policy modified after the coordinator loaded it but before signing → authorization void, backend not called; retry re-evaluates limits", async () => {
+    const src = new HookedPolicySource(policy());
+    const gate = deferred<void>();
+    const loaded = deferred<void>();
+    src.hooks.set(1, {
+      phase: "after",
+      run: async () => {
+        loaded.resolve();
+        await gate.promise; // barrier: the coordinator holds the OLD snapshot here
+      },
+    });
+    const home = tempHome();
+    const { coordinator, backend } = makeCoordinator({ home, policySource: src });
+    const p = coordinator.pay(intent());
+    await loaded.promise;
+    src.current = policy({ maxPerSession: "40000" }); // owner tightens the policy
+    gate.resolve();
+    await assert.rejects(p, payErr("POLICY_CHANGED"));
+    assert.equal((backend as MockSigningBackend).calls.length, 0);
+    const rec = journalOf(home).payments[0];
+    assert.equal(rec.state, "authorized");
+    assert.equal(rec.signingClaim, null, "claim released: the backend provably was not called");
+    // retry: a NEW authorization against the new snapshot, spend limits re-evaluated → denied
+    await assert.rejects(coordinator.pay(intent()), payErr("POLICY_DENIED"));
+    assert.match(journalOf(home).payments[0].authorization.reasons.join(), /OVER_SESSION_LIMIT/);
+    assert.equal((backend as MockSigningBackend).calls.length, 0);
+  });
+
+  test("policy modified between authorization and signer verification → refused; retry signs under the NEW policy hash", async () => {
+    const src = new HookedPolicySource(policy());
+    const home = tempHome();
+    const changed = policy({ maxPerTx: "90000" }); // still allows the payment
+    src.hooks.set(2, {
+      phase: "before",
+      run: () => {
+        // the authorization and claim are durable at this point
+        const r = journalOf(home).payments[0];
+        assert.equal(r.state, "authorized");
+        assert.ok(r.signingClaim);
+        src.current = changed;
+      },
+    });
+    const { coordinator, backend } = makeCoordinator({ home, policySource: src });
+    await assert.rejects(coordinator.pay(intent()), payErr("POLICY_CHANGED"));
+    assert.equal((backend as MockSigningBackend).calls.length, 0);
+    const st = await coordinator.pay(intent());
+    assert.equal(st.state, "confirmed");
+    const rec = journalOf(home).payments[0];
+    assert.equal(rec.authorization.policyHash, policyHash(changed));
+    assert.equal((backend as MockSigningBackend).calls.length, 1);
+    assert.ok(rec.history.some((h: { note: string | null }) => h.note === "authorization void: policy changed"));
+  });
+
+  test("a stale snapshot cannot authorize: snapshots are frozen and the authorization expires quickly", async () => {
+    const { loadPolicySnapshot, AUTHORIZATION_TTL_SEC } = await import("../src/payments/index.ts");
+    const snap = await loadPolicySnapshot(new StaticPolicySource(policy()));
+    assert.throws(() => {
+      (snap.policy as { maxPerTx: string }).maxPerTx = "999999999";
+    });
+    assert.throws(() => {
+      (snap.policy as { allowedRecipients: string[] }).allowedRecipients.push(OTHER);
+    });
+    assert.equal(snap.hash, policyHash(policy()));
+    // an authorization issued now is useless to a signer AUTHORIZATION_TTL_SEC later
+    const authority = new PaymentAuthority();
+    const i = intent({ expiresAt: NOW + 3600 });
+    const auth = authority.issue({
+      paymentId: i.paymentId,
+      intentHash: intentHash(i),
+      policyHash: policyHash(policy()),
+      decidedAt: NOW,
+      expiresAt: NOW + AUTHORIZATION_TTL_SEC,
+    });
+    const later = new GuardedSigner(
+      new MockSigningBackend(),
+      new StaticPolicySource(policy()),
+      authority.verifier(),
+      () => NOW + AUTHORIZATION_TTL_SEC,
+    );
+    await assert.rejects(later.sign(i, auth), (e: unknown) => e instanceof SignerError && e.code === "INTENT_EXPIRED");
+  });
+});
+
+describe("Task 005.3.1: expired intents and existing payments", () => {
+  test("same paymentId retried after expiry recovers the ORIGINAL signed bytes (unknown → confirmed), never re-signs", async () => {
+    const home = tempHome();
+    let now = NOW;
+    const sub = new MockSubmitter();
+    sub.queue.push(async () => {
+      throw timeout();
+    });
+    const { coordinator, backend } = makeCoordinator({ home, submitter: sub, now: () => now });
+    await assert.rejects(coordinator.pay(intent()), payErr("PAYMENT_UNKNOWN"));
+    const before = journalOf(home).payments[0];
+    now = NOW + 10_000; // long after expiry
+    const st = await coordinator.pay(intent());
+    assert.equal(st.state, "confirmed");
+    assert.equal((backend as MockSigningBackend).calls.length, 1);
+    assert.deepEqual(sub.submits, [before.signature.txId, before.signature.txId], "same txId both times");
+    assert.equal(journalOf(home).payments[0].signature.signedTxnB64, before.signature.signedTxnB64);
+    // a confirmed payment retried after expiry just reports its status
+    assert.equal((await coordinator.pay(intent())).state, "confirmed");
+    assert.equal(journalOf(home).payments.length, 1);
+  });
+
+  test("existing signed (persisted, never submitted) payment is recovered after expiry without another signature", async () => {
+    const home = tempHome();
+    let now = NOW;
+    const sub = new MockSubmitter();
+    const a = makeCoordinator({ home, submitter: sub, now: () => now });
+    // persist `signed` then fail the `submitted` write: bytes on disk, nothing sent
+    let writes = 0;
+    const orig = a.journal.update.bind(a.journal);
+    a.journal.update = (fn) => {
+      writes++;
+      if (writes === 4) return Promise.reject(Object.assign(new Error("EIO"), { code: "EIO" }));
+      return orig(fn);
+    };
+    await assert.rejects(a.coordinator.pay(intent()), payErr("PERSISTENCE_FAILED"));
+    assert.equal(journalOf(home).payments[0].state, "signed");
+    assert.equal(sub.submits.length, 0);
+    now = NOW + 10_000;
+    const b = makeCoordinator({ home, submitter: sub, now: () => now });
+    assert.equal((await b.coordinator.pay(intent())).state, "confirmed");
+    assert.equal((b.backend as MockSigningBackend).calls.length, 0, "restarted process did not sign");
+    assert.equal((a.backend as MockSigningBackend).calls.length, 1);
+  });
+
+  test("expired unsigned intent is rejected: new ones are never recorded; existing unsigned ones become rejected", async () => {
+    const home = tempHome();
+    const { coordinator, backend } = makeCoordinator({ home, now: () => NOW + 10_000 });
+    await assert.rejects(coordinator.pay(intent()), payErr("INTENT_EXPIRED"));
+    assert.equal(existsSync(join(home, "payments.json")) ? journalOf(home).payments.length : 0, 0);
+
+    // an authorized-but-unsigned (unclaimed) payment that expires is rejected, not signed
+    const h2 = tempHome();
+    let now = NOW;
+    const src = new HookedPolicySource(policy());
+    src.hooks.set(2, {
+      phase: "before",
+      run: () => {
+        src.current = policy({ maxPerTx: "90000" });
+      },
+    });
+    const c = makeCoordinator({ home: h2, policySource: src, now: () => now });
+    await assert.rejects(c.coordinator.pay(intent()), payErr("POLICY_CHANGED"));
+    now = NOW + 10_000;
+    await assert.rejects(c.coordinator.pay(intent()), payErr("INTENT_EXPIRED"));
+    const r = journalOf(h2).payments[0];
+    assert.equal(r.state, "rejected");
+    assert.equal(r.outcome.code, "INTENT_EXPIRED");
+    assert.equal((c.backend as MockSigningBackend).calls.length + (backend as MockSigningBackend).calls.length, 0);
+  });
+
+  test("altered intent is still rejected after expiry: different parameters → DUPLICATE_PAYMENT_ID; tampered journal → INTENT_ALTERED", async () => {
+    const home = tempHome();
+    let now = NOW;
+    const sub = new MockSubmitter();
+    sub.queue.push(async () => {
+      throw timeout();
+    });
+    const { coordinator, backend } = makeCoordinator({ home, submitter: sub, now: () => now });
+    await assert.rejects(coordinator.pay(intent()), payErr("PAYMENT_UNKNOWN"));
+    now = NOW + 10_000;
+    await assert.rejects(coordinator.pay(intent({ amount: "50001" })), payErr("DUPLICATE_PAYMENT_ID"));
+    await assert.rejects(coordinator.pay(intent({ recipient: OTHER })), payErr("DUPLICATE_PAYMENT_ID"));
+    // tamper with the stored intent of a second, still-unsigned payment
+    const j = journalOf(home);
+    const i2 = intent({ paymentId: "pay-000000002", expiresAt: NOW + 20_000 });
+    j.payments.push({
+      ...j.payments[0],
+      paymentId: i2.paymentId,
+      intent: { ...i2, amount: "1" },
+      intentHash: intentHash(i2),
+      state: "proposed",
+      authorization: null,
+      signingClaim: null,
+      signature: null,
+      outcome: null,
+    });
+    writeFileSync(join(home, "payments.json"), JSON.stringify(j));
+    await assert.rejects(coordinator.pay({ ...i2, amount: "1" }), payErr("DUPLICATE_PAYMENT_ID"));
+    await assert.rejects(coordinator.pay(i2), payErr("INTENT_ALTERED"));
+    assert.equal((backend as MockSigningBackend).calls.length, 1);
+  });
+
+  test("persistence failure after signing leaves the claim: retries never re-sign until the owner resolves it", async () => {
+    const home = tempHome();
+    const { coordinator, backend, submitter, journal } = makeCoordinator({ home });
+    // the `signed` write (3rd journal update) fails before anything reaches the disk
+    let writes = 0;
+    const orig = journal.update.bind(journal);
+    journal.update = (fn) => (++writes === 3 ? Promise.reject(Object.assign(new Error("EIO"), { code: "EIO" })) : orig(fn));
+    await assert.rejects(coordinator.pay(intent()), payErr("PERSISTENCE_FAILED"));
+    await assert.rejects(coordinator.pay(intent()), payErr("SIGNING_CLAIM_UNRESOLVED"));
+    assert.equal((backend as MockSigningBackend).calls.length, 1);
+    await assert.rejects(coordinator.resolveSigningClaim("pay-000000001", {} as never), payErr("RESOLUTION_NOT_CONFIRMED"));
+    const st = await coordinator.resolveSigningClaim("pay-000000001", { ownerConfirmsNoSignatureExists: true });
+    assert.equal(st.state, "rejected");
+    assert.equal(st.reason, "SIGNING_ABANDONED");
+    assert.equal((await coordinator.pay(intent())).state, "rejected");
+    assert.equal((backend as MockSigningBackend).calls.length, 1);
+    assert.equal((submitter as MockSubmitter).submits.length, 0);
   });
 });

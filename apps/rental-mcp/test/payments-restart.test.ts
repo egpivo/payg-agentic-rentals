@@ -4,11 +4,12 @@ import { spawn } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, test } from "node:test";
+import { deferred } from "../../rental-server/test/helpers.ts";
 import { ROOT, tempHome } from "./helpers.ts";
 
 const worker = join(ROOT, "apps/rental-mcp/test/fixtures/payment-worker.ts");
 
-function run(mode: string, home: string, opts: { killOn?: string } = {}) {
+function run(mode: string, home: string, opts: { killOn?: string; onSigning?: (c: ReturnType<typeof spawn>) => void } = {}) {
   const ledger = join(home, "..", "ledger.json");
   const signLog = join(home, "..", "signs.log");
   return new Promise<{ code: number | null; signal: string | null; out: string }>((res) => {
@@ -18,7 +19,12 @@ function run(mode: string, home: string, opts: { killOn?: string } = {}) {
     let out = "";
     c.stdout.on("data", (d) => {
       out += d;
-      if (opts.killOn && out.includes(opts.killOn)) c.kill("SIGKILL"); // crash mid-submission
+      if (opts.killOn && out.startsWith(opts.killOn)) c.kill("SIGKILL"); // crash mid-submission / mid-signing
+      if (opts.onSigning && out.startsWith("SIGNING\n")) {
+        const cb = opts.onSigning;
+        opts.onSigning = undefined;
+        cb(c);
+      }
     });
     c.on("exit", (code, signal) => res({ code, signal, out }));
   });
@@ -90,5 +96,57 @@ describe("payment recovery across real process restarts", () => {
     await run("pay-timeout", home);
     assert.equal(f.signs().length, 1);
     assert.equal(f.journal().payments[0].state, "confirmed");
+  });
+
+  test("two OS processes race to sign the same paymentId: exactly one claims and signs", async () => {
+    const home = tempHome();
+    const f = files(home);
+    let winner: ReturnType<typeof spawn> | null = null;
+    const signing = deferred<void>();
+    const onSigning = (c: ReturnType<typeof spawn>) => {
+      winner ??= c;
+      signing.resolve();
+    };
+    const a = run("pay-gated", home, { onSigning });
+    const b = run("pay-gated", home, { onSigning });
+    await signing.promise; // one process holds the claim and is blocked inside the backend
+    const loser = await Promise.race([a, b]); // the other must finish WITHOUT signing
+    assert.equal(JSON.parse(loser.out.replace(/^SIGNING\n/, "")).code, "SIGNING_IN_PROGRESS");
+    assert.equal(f.journal().payments[0].state, "authorized");
+    assert.ok(f.journal().payments[0].signingClaim);
+    (winner as unknown as ReturnType<typeof spawn>).stdin?.end("go\n"); // release the barrier
+    const done = await Promise.all([a, b]);
+    const outs = done.map((r) => r.out.replace(/^SIGNING\n/, ""));
+    assert.ok(
+      outs.some((o) => JSON.parse(o).state === "confirmed"),
+      outs.join(" | "),
+    );
+    assert.equal(f.signs().length, 1, "only the claim owner invoked the backend");
+    assert.equal(f.journal().payments[0].signingClaim, null);
+    assert.equal(f.ledger().length, 1);
+  });
+
+  test("process killed while signing → claim is never taken over; owner resolution required; never re-signed", async () => {
+    const home = tempHome();
+    const f = files(home);
+    const killed = await run("pay-gated", home, { killOn: "SIGNING" });
+    assert.equal(killed.signal, "SIGKILL");
+    const rec = f.journal().payments[0];
+    assert.equal(rec.state, "authorized");
+    assert.ok(rec.signingClaim, "the durable claim survives the crash");
+
+    const retry = await run("pay-timeout", home);
+    assert.equal(JSON.parse(retry.out).code, "SIGNING_CLAIM_UNRESOLVED");
+    const rec2 = await run("recover", home);
+    assert.deepEqual(JSON.parse(rec2.out), [], "recovery does not touch unsigned claims");
+    assert.equal(f.signs().length, 1, "no second signing attempt");
+
+    const resolved = await run("resolve", home);
+    assert.equal(JSON.parse(resolved.out).state, "rejected");
+    assert.equal(f.journal().payments[0].outcome.code, "SIGNING_ABANDONED");
+    const after = await run("pay-timeout", home);
+    assert.equal(JSON.parse(after.out).state, "rejected", "the same paymentId is never re-signed");
+    assert.equal(f.signs().length, 1);
+    assert.deepEqual(f.ledger(), []);
   });
 });

@@ -4,6 +4,20 @@
 //                 spend) → authorized → GuardedSigner → journal(signed: txId + bytes) →
 //                 journal(submitted) → submitter.submit → confirmed | unknown | rejected
 //
+// Cross-process signing (Task 005.3.1)
+// - Authorization and a durable signingClaim {claimId, pid, host} are written in ONE locked
+//   journal update: the AUTHORIZATION LINEARIZATION POINT. Spend limits are evaluated there,
+//   against an immutable policy snapshot whose hash is bound into the authorization.
+// - Only the claim owner calls the signer. Any other caller (another process, or this process
+//   after its flight ended) gets SIGNING_IN_PROGRESS / SIGNING_CLAIM_UNRESOLVED and signs nothing.
+// - A claim is never taken over automatically (a dead PID or a timeout does not prove that a
+//   signer stopped): it is released only by persisting the signed bytes, by a guard refusal that
+//   provably happened before the backend was called, by rejection, or by the owner via
+//   resolveSigningClaim().
+// - The signer re-reads the current policy just before the backend call; if its hash differs
+//   from the authorized one, the authorization is void, the claim is released (the backend was
+//   not called) and the next attempt re-authorizes with spend limits re-evaluated.
+//
 // Invariants
 // - Nothing is signed without a fresh authorization from PaymentAuthority, and nothing is
 //   submitted unless the signed bytes and txId are durably in the journal first.
@@ -12,12 +26,14 @@
 //   look up the same txId. A lost response leaves it `unknown`, not failed.
 // - Transitions are monotonic (see journal.ts); a late result never regresses a terminal state.
 // - Signed bytes never leave the core: public views expose only non-secret fields.
+import { randomUUID } from "node:crypto";
+import { hostname } from "node:os";
 import type { Logger, Redactor } from "../log.ts";
 import { StoreError } from "../protected-file.ts";
 import { assertBinding, IntentError, intentHash, type PaymentIntent, validateIntent } from "./intent.ts";
 import { type JournalData, PaymentJournal, type PaymentRecord } from "./journal.ts";
-import { evaluatePolicy, type PaymentAuthority, type PolicySource, policyHash, utcDay } from "./policy.ts";
-import { type GuardedSigner, SignerError } from "./signer.ts";
+import { evaluatePolicy, loadPolicySnapshot, type PaymentAuthority, type PolicySource, utcDay } from "./policy.ts";
+import { type GuardedSigner, PRE_BACKEND_CODES, SignerError } from "./signer.ts";
 import type { PaymentSubmitter, SubmitRequest, SubmitResult } from "./submitter.ts";
 
 export class PaymentError extends Error {
@@ -55,6 +71,19 @@ export const publicStatus = (r: PaymentRecord): PaymentStatus => ({
   txId: r.signature?.txId ?? null,
   reason: r.outcome?.code ?? (r.authorization?.decision === "deny" ? r.authorization.reasons.join(",") : null),
 });
+
+/** An authorization is short-lived: it must be used by the signer right away. */
+export const AUTHORIZATION_TTL_SEC = 60;
+
+const HOST = hostname();
+const pidAlive = (pid: number) => {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (e) {
+    return (e as NodeJS.ErrnoException).code === "EPERM";
+  }
+};
 
 const COUNTED = new Set(["authorized", "signed", "submitted", "unknown", "confirmed"]);
 
@@ -102,7 +131,7 @@ export class PaymentCoordinator {
   pay(raw: PaymentIntent): Promise<PaymentStatus> {
     let intent: PaymentIntent;
     try {
-      intent = validateIntent(raw, this.d.nowSec());
+      intent = validateIntent(raw, Number.NEGATIVE_INFINITY); // schema only: expiry is decided in run()
       assertBinding(intent, this.d.binding);
     } catch (e) {
       const code = e instanceof IntentError ? e.code : "INTENT_INVALID";
@@ -134,9 +163,11 @@ export class PaymentCoordinator {
     const now = this.d.nowSec();
     const hash = intentHash(intent);
     // 1. propose (or find): one paymentId ↔ one intent hash
+    const expired = !(now < intent.expiresAt);
     const rec = (await this.journal((d) => {
       const found = d.payments.find((p) => p.paymentId === intent.paymentId);
       if (found) return found;
+      if (expired) return null; // a new, expired intent is never recorded
       const fresh: PaymentRecord = {
         paymentId: intent.paymentId,
         providerUrl: this.d.binding.providerUrl,
@@ -145,6 +176,7 @@ export class PaymentCoordinator {
         intentHash: hash,
         state: "proposed",
         authorization: null,
+        signingClaim: null,
         signature: null,
         submission: { attempts: 0, lastAttemptAt: null, lastResult: null },
         outcome: null,
@@ -154,7 +186,10 @@ export class PaymentCoordinator {
       };
       d.payments.push(fresh);
       return fresh;
-    })) as PaymentRecord;
+    })) as PaymentRecord | null;
+    if (!rec) throw new PaymentError("INTENT_EXPIRED", "payment intent has expired", false, intent.paymentId);
+    // Existing payments are matched (paymentId + intent hash) BEFORE expiry is considered, so a
+    // signed payment can always be recovered with its original bytes.
     if (rec.intentHash !== hash) {
       throw new PaymentError("DUPLICATE_PAYMENT_ID", "paymentId was already used with different parameters", false, intent.paymentId);
     }
@@ -172,12 +207,62 @@ export class PaymentCoordinator {
       case "unknown":
         return this.resolveSigned(rec, "submit"); // never re-sign
       default:
+        if (rec.signingClaim) throw this.claimError(rec);
+        if (expired) {
+          await this.terminal(rec.paymentId, "rejected", "INTENT_EXPIRED");
+          throw new PaymentError("INTENT_EXPIRED", "payment intent expired before it was signed", false, rec.paymentId);
+        }
         return this.authorizeSignSubmit(rec);
     }
   }
 
+  private claimError(rec: PaymentRecord): PaymentError {
+    const c = rec.signingClaim as NonNullable<PaymentRecord["signingClaim"]>;
+    // Fail closed either way; the code only tells the owner whether a signer may still be running.
+    const orphaned = c.host === HOST && (c.pid === process.pid || !pidAlive(c.pid));
+    return orphaned
+      ? new PaymentError(
+          "SIGNING_CLAIM_UNRESOLVED",
+          "an earlier signing attempt did not finish; explicit owner resolution is required",
+          false,
+          rec.paymentId,
+        )
+      : new PaymentError("SIGNING_IN_PROGRESS", "another process is signing this payment", true, rec.paymentId);
+  }
+
+  /**
+   * OWNER-ONLY explicit resolution of an unfinished signing claim (never exposed as an MCP tool).
+   * The owner asserts that no signed transaction for this payment exists or will be used; the
+   * payment becomes `rejected` (SIGNING_ABANDONED). It is never re-signed: a replacement payment
+   * needs a new paymentId chosen by the owner.
+   */
+  async resolveSigningClaim(paymentId: string, ack: { ownerConfirmsNoSignatureExists: true }): Promise<PaymentStatus> {
+    if (ack?.ownerConfirmsNoSignatureExists !== true)
+      throw new PaymentError("RESOLUTION_NOT_CONFIRMED", "explicit confirmation required", false, paymentId);
+    if (this.inflight.has(paymentId))
+      throw new PaymentError("SIGNING_IN_PROGRESS", "this process is signing this payment", true, paymentId);
+    const now = this.d.nowSec();
+    const rec = (await this.journal((d) => {
+      const r = d.payments.find((p) => p.paymentId === paymentId);
+      if (!r) return null;
+      if (r.state === "authorized" && r.signingClaim && !r.signature) {
+        PaymentJournal.transition(
+          r,
+          "rejected",
+          now,
+          { signingClaim: null, outcome: { code: "SIGNING_ABANDONED", evidence: null, at: now } },
+          "owner resolution",
+        );
+      }
+      return r;
+    })) as PaymentRecord | null;
+    if (!rec) throw new PaymentError("UNKNOWN_PAYMENT", "no such payment", false, paymentId);
+    this.d.log.warn("payment.claim_resolved", { paymentId, state: rec.state });
+    return publicStatus(rec);
+  }
+
   private async authorizeSignSubmit(rec: PaymentRecord): Promise<PaymentStatus> {
-    const policy = await this.d.policy.load().catch((e) => {
+    const snap = await loadPolicySnapshot(this.d.policy).catch((e) => {
       throw new PaymentError(
         "POLICY_UNREADABLE",
         e instanceof StoreError ? `policy unreadable (${e.code})` : "policy unreadable",
@@ -186,10 +271,12 @@ export class PaymentCoordinator {
       );
     });
     const now = this.d.nowSec();
-    // 2. authorize under the journal lock, so concurrent payments see each other's spend
+    const claimId = randomUUID();
+    // 2. AUTHORIZATION LINEARIZATION POINT: one locked journal update evaluates the frozen policy
+    //    snapshot with cumulative spend, records the decision and takes the signing claim.
     const decision = await this.journal((d) => {
       const r = d.payments.find((p) => p.paymentId === rec.paymentId) as PaymentRecord;
-      if (r.state !== "proposed" && r.state !== "authorized") return { record: r, auth: null };
+      if ((r.state !== "proposed" && r.state !== "authorized") || r.signingClaim) return { record: r, auth: null };
       let session = 0n;
       let day = 0n;
       const today = utcDay(now);
@@ -199,67 +286,93 @@ export class PaymentCoordinator {
         if (p.sessionId === this.d.sessionId) session += amt;
         if (utcDay(p.authorization.decidedAt) === today) day += amt;
       }
-      const ev = evaluatePolicy(policy, r.intent, { session, day });
+      const ev = evaluatePolicy(snap.policy, r.intent, { session, day });
       if (!ev.allowed) {
         PaymentJournal.transition(r, "rejected", now, {
-          authorization: { decision: "deny", reasons: ev.violations, policyHash: policy ? policyHash(policy) : null, decidedAt: now },
+          authorization: { decision: "deny", reasons: ev.violations, policyHash: snap.hash, decidedAt: now },
           outcome: { code: "POLICY_DENIED", evidence: ev.violations.join(","), at: now },
         });
         return { record: r, auth: null };
       }
-      const ph = policyHash(policy as NonNullable<typeof policy>);
+      const ph = snap.hash as string;
       PaymentJournal.transition(r, "authorized", now, {
         authorization: { decision: "allow", reasons: [], policyHash: ph, decidedAt: now },
+        signingClaim: { claimId, pid: process.pid, host: HOST, claimedAt: now, policyHash: ph },
       });
       const auth = this.d.authority.issue({
         paymentId: r.paymentId,
         intentHash: r.intentHash,
         policyHash: ph,
         decidedAt: now,
-        expiresAt: r.intent.expiresAt,
+        expiresAt: Math.min(r.intent.expiresAt, now + AUTHORIZATION_TTL_SEC),
       });
       return { record: r, auth };
     });
     if (!decision.auth) {
-      if (decision.record.state === "rejected") {
-        this.d.log.warn("payment.denied", { paymentId: rec.paymentId, reasons: decision.record.authorization?.reasons ?? [] });
+      const r = decision.record;
+      if (r.state === "rejected" && r.outcome?.code === "POLICY_DENIED") {
+        this.d.log.warn("payment.denied", { paymentId: rec.paymentId, reasons: r.authorization?.reasons ?? [] });
         throw new PaymentError(
           "POLICY_DENIED",
-          `payment denied by policy: ${(decision.record.authorization?.reasons ?? []).join(",")}`,
+          `payment denied by policy: ${(r.authorization?.reasons ?? []).join(",")}`,
           false,
           rec.paymentId,
         );
       }
-      return this.run(decision.record.intent); // moved on concurrently (e.g. signed elsewhere)
+      if (r.state === "authorized" && r.signingClaim) throw this.claimError(r); // claimed elsewhere
+      return this.run(r.intent); // moved on concurrently (e.g. signed elsewhere)
     }
     this.d.log.info("payment.authorized", { paymentId: rec.paymentId });
 
-    // 3. sign (the signer re-validates everything independently)
+    // 3. sign as the claim owner (the signer re-validates everything independently)
     let signed: Awaited<ReturnType<GuardedSigner["sign"]>>;
     try {
       signed = await this.d.signer.sign(decision.record.intent, decision.auth);
     } catch (e) {
       const code = e instanceof SignerError ? e.code : "SIGNER_FAILED";
-      await this.terminal(rec.paymentId, "rejected", code).catch(() => {});
-      this.d.log.warn("payment.sign_refused", { paymentId: rec.paymentId, code });
+      const preBackend = e instanceof SignerError && PRE_BACKEND_CODES.has(e.code);
+      if (code === "SIGNER_POLICY_CHANGED") {
+        // The backend was not called: void the authorization, release the claim, and let the
+        // next attempt re-authorize against the new policy (spend limits re-evaluated).
+        await this.journal((d) => {
+          const r = d.payments.find((p) => p.paymentId === rec.paymentId) as PaymentRecord;
+          if (r.state === "authorized" && r.signingClaim?.claimId === claimId) {
+            PaymentJournal.transition(r, "authorized", this.d.nowSec(), { signingClaim: null }, "authorization void: policy changed");
+          }
+        }).catch(() => {});
+        this.d.log.warn("payment.policy_changed", { paymentId: rec.paymentId });
+        throw new PaymentError("POLICY_CHANGED", "the policy changed before signing; retry to re-authorize", true, rec.paymentId);
+      }
+      // Any other refusal, or a backend failure: rejected for good (never re-signed under this
+      // paymentId). If the backend was called we cannot prove it produced nothing, so it stays
+      // rejected rather than being retried.
+      await this.terminal(rec.paymentId, "rejected", code, claimId).catch(() => {});
+      this.d.log.warn("payment.sign_refused", { paymentId: rec.paymentId, code, backendCalled: !preBackend });
       throw new PaymentError(code, "signing refused or failed; no payment was made", false, rec.paymentId);
     }
     this.d.redactor.add(signed.signedTxnB64);
 
-    // 4. persist signed bytes + txId BEFORE any submission
+    // 4. persist signed bytes + txId BEFORE any submission; releases the claim
     let persisted: PaymentRecord;
     try {
       persisted = (await this.journal((d) => {
         const r = d.payments.find((p) => p.paymentId === rec.paymentId) as PaymentRecord;
-        PaymentJournal.transition(r, "signed", this.d.nowSec(), { signature: { ...signed, signedAt: this.d.nowSec() } });
+        if (r.signingClaim?.claimId !== claimId)
+          throw new PaymentError("SIGNING_CLAIM_LOST", "signing claim no longer held", false, rec.paymentId);
+        PaymentJournal.transition(r, "signed", this.d.nowSec(), {
+          signingClaim: null,
+          signature: { ...signed, signedAt: this.d.nowSec() },
+        });
         return r;
       })) as PaymentRecord;
     } catch (e) {
+      // The claim stays in the journal: no process may sign again until the owner resolves it.
       this.d.log.warn("payment.persist_failed", { paymentId: rec.paymentId, stage: "signed" });
+      if (e instanceof PaymentError && e.code === "SIGNING_CLAIM_LOST") throw e;
       throw new PaymentError(
         "PERSISTENCE_FAILED",
-        "signed payment could not be recorded; it was NOT submitted",
-        e instanceof StoreError && e.code === "SECRETS_LOCK_TIMEOUT",
+        "signed payment could not be recorded; it was NOT submitted and requires owner resolution",
+        false,
         rec.paymentId,
       );
     }
@@ -343,12 +456,13 @@ export class PaymentCoordinator {
     return st;
   }
 
-  private async terminal(paymentId: string, to: "rejected", code: string) {
+  /** Reject an unsigned payment. A claimed one only by its claim owner (claimId). */
+  private async terminal(paymentId: string, to: "rejected", code: string, claimId?: string) {
     const now = this.d.nowSec();
     await this.journal((d) => {
       const r = d.payments.find((p) => p.paymentId === paymentId);
-      if (r && (r.state === "proposed" || r.state === "authorized")) {
-        PaymentJournal.transition(r, to, now, { outcome: { code, evidence: null, at: now } });
+      if (r && (r.state === "proposed" || r.state === "authorized") && (!r.signingClaim || r.signingClaim.claimId === claimId)) {
+        PaymentJournal.transition(r, to, now, { signingClaim: null, outcome: { code, evidence: null, at: now } });
       }
     });
   }

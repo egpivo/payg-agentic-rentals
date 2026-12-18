@@ -128,3 +128,22 @@ export function makeCoordinator(opts: {
   });
   return { coordinator, journal, authority, signer, backend, submitter, lines, redactor };
 }
+
+/**
+ * A policy the test can change at precise points: `hooks[n]` runs during the n-th load, with
+ * `phase` "before" (the change is seen by this load) or "after" (this load already read the old
+ * policy). Load 1 = coordinator authorization, load 2 = signer verification.
+ */
+export class HookedPolicySource implements PolicySource {
+  loads = 0;
+  hooks = new Map<number, { phase: "before" | "after"; run: () => Promise<void> | void }>();
+  constructor(public current: SpendingPolicy) {}
+  async load() {
+    const n = ++this.loads;
+    const h = this.hooks.get(n);
+    if (h?.phase === "before") await h.run();
+    const snapshot = structuredClone(this.current);
+    if (h?.phase === "after") await h.run();
+    return snapshot;
+  }
+}

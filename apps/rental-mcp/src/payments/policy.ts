@@ -98,6 +98,26 @@ export function evaluatePolicy(
   return v.length === 0 ? { allowed: true } : { allowed: false, violations: v };
 }
 
+/** An immutable policy snapshot and the hash it was evaluated under. */
+export interface PolicySnapshot {
+  readonly policy: Readonly<SpendingPolicy> | null;
+  readonly hash: string | null;
+}
+const deepFreeze = <T>(o: T): T => {
+  if (o && typeof o === "object") {
+    for (const v of Object.values(o)) deepFreeze(v);
+    Object.freeze(o);
+  }
+  return o;
+};
+/** Load once, deep-copy, freeze, hash: every decision is made against this exact object. */
+export async function loadPolicySnapshot(src: PolicySource): Promise<PolicySnapshot> {
+  const p = await src.load();
+  if (p === null) return Object.freeze({ policy: null, hash: null });
+  const frozen = deepFreeze(SpendingPolicy.parse(structuredClone(p)));
+  return Object.freeze({ policy: frozen, hash: policyHash(frozen) });
+}
+
 export const utcDay = (sec: number) => new Date(sec * 1000).toISOString().slice(0, 10);
 
 /** A positive authorization decision, bound to one intent hash and one policy hash. */

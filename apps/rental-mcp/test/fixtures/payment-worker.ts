@@ -4,6 +4,11 @@
 //   pay-lost    submit reaches the ledger, then times out (response lost); exits normally
 //   pay-timeout submit times out before reaching the ledger; exits normally
 //   recover     recoverAll(); prints the statuses as JSON
+//   pay-gated   the backend prints SIGNING and blocks until a line arrives on stdin (a
+//               deterministic barrier controlled by the parent), then signs
+//   resolve     owner resolution of an unfinished signing claim
+
+import { once } from "node:events";
 import { appendFileSync } from "node:fs";
 import { MockSigningBackend, type PaymentIntent } from "../../src/payments/index.ts";
 import { intent, MockSubmitter, makeCoordinator, NOW } from "../payment-fixtures.ts";
@@ -13,6 +18,11 @@ const [mode, home, ledgerFile, signLog] = process.argv.slice(2);
 class LoggedBackend extends MockSigningBackend {
   override async sign(i: PaymentIntent) {
     appendFileSync(signLog, `${process.pid} ${i.paymentId}\n`);
+    if (mode === "pay-gated") {
+      process.stdout.write("SIGNING\n");
+      await once(process.stdin, "data");
+      process.stdin.destroy(); // do not keep the event loop alive
+    }
     return super.sign(i);
   }
 }
@@ -36,7 +46,12 @@ if (mode === "pay-crash") {
 }
 const { coordinator } = makeCoordinator({ home, backend: new LoggedBackend(Buffer.alloc(32, 1)), submitter: sub, now: () => NOW });
 
-if (mode === "recover") {
+if (mode === "resolve") {
+  const out = await coordinator
+    .resolveSigningClaim(intent().paymentId, { ownerConfirmsNoSignatureExists: true })
+    .catch((e) => ({ code: e.code }));
+  process.stdout.write(JSON.stringify(out));
+} else if (mode === "recover") {
   const out = await coordinator.recoverAll().catch((e) => ({ code: e.code }));
   process.stdout.write(JSON.stringify(out));
 } else {

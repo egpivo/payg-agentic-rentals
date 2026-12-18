@@ -10,7 +10,7 @@
 import { createHash, createHmac, randomBytes } from "node:crypto";
 import { canonicalJson } from "./canonical.ts";
 import { IntentError, intentHash, type PaymentIntent, validateIntent } from "./intent.ts";
-import { type Authorization, type PolicySource, policyHash, staticViolations } from "./policy.ts";
+import { type Authorization, loadPolicySnapshot, type PolicySource, staticViolations } from "./policy.ts";
 
 export interface SignedPayment {
   txId: string;
@@ -34,6 +34,17 @@ export type SignerErrorCode =
   | "INTENT_ALTERED"
   | "INTENT_EXPIRED"
   | "INTENT_INVALID";
+
+/** Codes the guard raises BEFORE the backend is invoked (provably nothing was signed). */
+export const PRE_BACKEND_CODES: ReadonlySet<SignerErrorCode> = new Set([
+  "SIGNER_UNAVAILABLE",
+  "SIGNER_UNAUTHORIZED",
+  "SIGNER_POLICY_CHANGED",
+  "SIGNER_POLICY_DENIED",
+  "INTENT_ALTERED",
+  "INTENT_EXPIRED",
+  "INTENT_INVALID",
+]);
 
 export class SignerError extends Error {
   constructor(
@@ -66,11 +77,13 @@ export class GuardedSigner {
       throw new SignerError("INTENT_ALTERED", "intent differs from the authorized intent");
     }
     if (!(this.nowSec() < authorization.expiresAt)) throw new SignerError("INTENT_EXPIRED", "authorization has expired");
-    const p = await this.policy.load().catch(() => null);
-    if (!p || policyHash(p) !== authorization.policyHash) {
+    // Linearization point of signature validity: this re-read of the CURRENT policy, immediately
+    // before the backend call. A policy edited after this read applies to later payments only.
+    const snap = await loadPolicySnapshot(this.policy).catch(() => null);
+    if (!snap?.policy || snap.hash !== authorization.policyHash) {
       throw new SignerError("SIGNER_POLICY_CHANGED", "the policy changed since authorization");
     }
-    if (staticViolations(p, valid).length > 0) throw new SignerError("SIGNER_POLICY_DENIED", "policy denies this intent");
+    if (staticViolations(snap.policy, valid).length > 0) throw new SignerError("SIGNER_POLICY_DENIED", "policy denies this intent");
 
     let out: SignedPayment;
     try {
