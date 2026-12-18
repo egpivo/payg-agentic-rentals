@@ -340,3 +340,28 @@ The full suite passes 242/242 in 3 consecutive runs. There was no production sig
 - 2 real-process tests: SIGKILL after the backend completed, followed by two concurrent processes refused; and an ambiguous outcome in one process, after which a later process cannot sign.
 
 There are no sleeps. Mocks only.
+
+## Task 005.3.3: owner resolution race hardening (2026-12-18)
+
+**Problem.** `resolveSigningClaim` only checked the in-process flight map, so another process could release a claim while its holder was still signing.
+
+**Fix.**
+- The resolution decision now runs inside one locked journal update.
+- Same host: refused with `CLAIM_OWNER_ALIVE` while the holder PID is alive, or while this process's own flight is running.
+- Cross host: never inferred; `remoteSignerConfirmedStopped` is required (`REMOTE_EVIDENCE_REQUIRED`).
+- Mandatory input: `ownerConfirmsNoSignatureExists: true`, an evidence reference, and a disposition.
+  - `abandon` → `SIGNING_ABANDONED`.
+  - `reauthorize` → the claim and the authorization are cleared, and the next `pay()` needs a fresh authorization.
+- Concurrent resolvers serialize; the losers get `NO_UNRESOLVED_CLAIM`.
+- There is still no automatic takeover, and `pay()` / `recover()` cannot bypass a claim.
+- The evidence required before confirming is documented in `payment-authorization.md` §6a.2.
+
+**Tests.** 7 new tests, with no sleeps; the existing resolution tests were updated to the new input.
+- 1 real-process test:
+  1. A holds the claim behind a stdin barrier.
+  2. B's resolutions are refused while A is alive.
+  3. A is killed.
+  4. A third process cannot sign; resolution without confirmation is refused.
+  5. Two concurrent resolvers run: exactly one wins.
+  6. Fresh authorization, then exactly one signature produced and one ledger transaction.
+- 6 in-process tests: cross-host claims; an `outcome_unknown` claim with a live holder; the own process mid-flight; 9 incorrect confirmations; concurrent resolvers followed by concurrent `pay()` with no duplicate signing; `abandon` is never re-signed.
