@@ -365,3 +365,30 @@ There are no sleeps. Mocks only.
   5. Two concurrent resolvers run: exactly one wins.
   6. Fresh authorization, then exactly one signature produced and one ledger transaction.
 - 6 in-process tests: cross-host claims; an `outcome_unknown` claim with a live holder; the own process mid-flight; 9 incorrect confirmations; concurrent resolvers followed by concurrent `pay()` with no duplicate signing; `abandon` is never re-signed.
+
+## Task 005.3.4: signing claim resolution safety review (2026-12-18)
+
+**Problem.** `reauthorize` accepted the owner's attestation alone, even when an earlier signature might still be valid.
+
+**Fix.**
+- New `SignerAudit` and `ChainEvidence` interfaces (`evidence.ts`, fail closed: a missing source, a throw or garbage all mean `unknown`).
+- `reauthorize` now requires an unexpired intent and signer verdict `no_signature`; chain absence is never accepted for it.
+- New `void_expired` disposition: requires `now > intent.expiresAt + VOID_GRACE_SEC` and chain `absent_final`. The chain is never asked inside the window. It rejects with `VOID_EXPIRED_ABSENT` and `replacementPermitted`; a replacement needs a new paymentId from the owner.
+- `abandon` is unchanged as the conservative path; its owner statement is now `ownerAcknowledgesSignatureMayExist`.
+- Signed, submitted and unknown payments remain unresolvable and are recovered with their original bytes.
+- The append-only `claimResolutions` log records the claim, the verdicts, the evidence reference and the resolver.
+- No rental lifecycle code was touched.
+
+**Tests.** 10 new in-process tests:
+- signature produced, response lost;
+- not yet submitted;
+- submitted but unconfirmed;
+- inside the validity window (the chain is not consulted);
+- absent after definitive expiry, plus unknown and present chain answers;
+- signer confirms `no_signature`;
+- no or broken signer audit;
+- concurrent reauthorization with a barrier, followed by concurrent `pay()`;
+- reauthorization followed by recovery;
+- abandoned payments are never re-signed.
+
+The real-process resolution test now also checks the recorded `signerVerdict`. There are no sleeps. Mocks only.

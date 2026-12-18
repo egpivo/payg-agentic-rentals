@@ -128,32 +128,64 @@ Once `SigningBackend.sign()` has been invoked, a throw does **not** prove that n
 
 **Contract for a production backend:** throw `DefinitiveSigningFailure` only when the refusal happened before any key use. If in doubt, throw anything else.
 
-## 6a.2 Owner resolution (Task 005.3.3)
+## 6a.2 Owner resolution (Tasks 005.3.3, 005.3.4)
 `PaymentCoordinator.resolveSigningClaim(paymentId, ClaimResolution)` is an owner-only API. It is not an MCP tool and is never called automatically. `pay()` and `recover()` can never bypass an unresolved claim.
 
-**Input**
-- `ownerConfirmsNoSignatureExists: true`, exactly;
-- `evidence`: a reference of at least 8 characters, recorded in history and in the outcome;
-- `disposition`: `"abandon"` or `"reauthorize"`;
-- `remoteSignerConfirmedStopped: true`, for claims held on another host only.
+### Which situations can be resolved at all
+| Situation | Journal | What happens |
+|---|---|---|
+| No signature was ever produced | `authorized` + claim | Resolvable; `reauthorize` only with signer-audit proof |
+| A signature may exist but was never persisted (crash, lost response, malformed result) | `authorized` + claim (`signing` / `outcome_unknown`) | Resolvable; `reauthorize` refused unless the signer proves `no_signature`; replacement only through `void_expired` |
+| Signature persisted, not yet submitted | `signed` | **Not resolvable** (`NO_UNRESOLVED_CLAIM`); `pay()` / `recover()` submit the original bytes |
+| Submitted, not yet confirmed | `submitted` / `unknown` | **Not resolvable**; recovered by txId with the original bytes |
+| Definitively expired and absent | `authorized` + claim, after the window | `void_expired` |
 
-**Checks, all inside ONE locked journal update**, so concurrent resolvers in any process serialize:
+### Resolution state machine
+```
+                       authorized + signingClaim  (unsigned)
+                                    │
+   preconditions (all dispositions; re-checked inside the journal lock):
+     same host → holder PID dead and not mid-flight   else CLAIM_OWNER_ALIVE
+     other host → remoteSignerConfirmedStopped        else REMOTE_EVIDENCE_REQUIRED
+     the same claimId is still unresolved             else NO_UNRESOLVED_CLAIM
+                                    │
+     ┌──────────────────────────────┼──────────────────────────────────┐
+  abandon                      reauthorize                        void_expired
+  (no further evidence)        intent unexpired                   now > intent.expiresAt + VOID_GRACE_SEC
+                               AND SignerAudit = no_signature     AND ChainEvidence = absent_final
+     │                              │                                  │
+  rejected                     authorized (no claim,              rejected
+  SIGNING_ABANDONED            no authorization) → next pay()     VOID_EXPIRED_ABSENT
+  replacement: NOT permitted   needs a FRESH authorization +      replacement: permitted with a NEW
+                               new claim; signs once              paymentId created by the owner
+```
 
-| Condition | Result |
-|---|---|
-| Missing or incorrect confirmation, evidence or disposition | `RESOLUTION_NOT_CONFIRMED`; nothing changes |
-| No claimed, unsigned payment (already resolved, signed or terminal) | `NO_UNRESOLVED_CLAIM`; this is what losing concurrent resolvers get |
-| Same host, recorded PID alive (or this process is still inside its signing flight) | `CLAIM_OWNER_ALIVE`; remote evidence does not override this. A reused PID also refuses: fail closed, so the owner waits |
-| Other host without `remoteSignerConfirmedStopped` | `REMOTE_EVIDENCE_REQUIRED`. Liveness on another host is **never inferred** |
-| Otherwise, `abandon` | `rejected` (`SIGNING_ABANDONED`); this paymentId is never signed again |
-| Otherwise, `reauthorize` | `authorized` with **no claim and no authorization**. The next `pay()` takes a fresh authorization (current policy, spend limits re-evaluated) and a new claim at the linearization point, then signs once |
+### Evidence required for each path
+| Disposition | Owner statement | Verified by code | Refusals |
+|---|---|---|---|
+| `abandon` | `ownerAcknowledgesSignatureMayExist: true` and an evidence reference | Only the preconditions; it removes the ability to sign and asserts nothing about the chain | — |
+| `reauthorize` | `ownerConfirmsNoSignatureExists: true` and an evidence reference | Intent unexpired **and** `SignerAudit.verdict = "no_signature"`, meaning the signer guarantees it never produced and never will produce a signature for this intent | `REAUTHORIZE_INTENT_EXPIRED`; `REAUTHORIZE_EVIDENCE_INSUFFICIENT` for `signature_exists`, `unknown`, a missing audit source, or a throw or garbage answer |
+| `void_expired` | `ownerConfirmsChainChecked: true` and an evidence reference | `now > intent.expiresAt + VOID_GRACE_SEC` (120 s) **and** `ChainEvidence.verdict = "absent_final"` | `VALIDITY_WINDOW_OPEN` (the chain is not even asked); `CHAIN_ABSENCE_UNPROVEN`; `PAYMENT_ON_CHAIN` (reconcile, do not resolve) |
 
-**Evidence the owner must have before confirming**, at least one of:
-- **Signer side:** the signing service's or HSM's audit log shows no completed signature for this payment's intent hash or txId, and the signer instance has been stopped or revoked so it cannot complete one later.
-- **Chain side:** no transaction from the payer to the recipient for this amount and asset exists in the validity window; and, for `reauthorize`, the old window (`lastValid`) has passed, or no signature exists at all.
-- **Cross-host claims additionally:** the remote host or process holding the claim is confirmed stopped (`remoteSignerConfirmedStopped`). This code cannot verify that; it relies on the owner's statement.
+**Chain absence is never evidence for `reauthorize`.** Inside the window, absence is only temporary, and a signature that exists could still land. After the window, `void_expired` works because any signature produced for the intent can no longer be valid. That relies on the **backend validity contract**: a transaction signed for an intent must have its validity end (`lastValid`) no later than `intent.expiresAt`.
 
-**Limitation.** All of this is the owner's attestation. With `outcome_unknown`, a signature **may** exist; if one later surfaces after `reauthorize`, two payments could both be valid. Prefer `abandon` unless the signer's audit log proves that no signature exists.
+`void_expired` is the only path that marks `replacementPermitted`. Even then, the same paymentId is never signed again: a replacement is a new paymentId with a new quote, created explicitly by the owner.
+
+### Concurrency and audit trail
+- Evidence is gathered first, outside the lock. Then one locked update re-checks the preconditions and that the **same claimId** is still unresolved, before changing state. Concurrent resolvers in any process serialize: exactly one succeeds, and the others get `NO_UNRESOLVED_CLAIM`.
+- After `reauthorize`, concurrent `pay()` calls race for the new claim at the authorization linearization point, so only one signs.
+- Every resolution is appended to the record's `claimResolutions`, which is never rewritten. Each entry holds:
+  - the resolved claim (claimId, PID, host, status);
+  - the disposition, the evidence reference, `signerVerdict` and `chainVerdict`;
+  - `replacementPermitted`;
+  - the resolver's PID and host, and the time.
+
+  `history` keeps the "signing outcome unknown" and "owner resolution" notes alongside it.
+
+### Remaining limitations
+- `SignerAudit` and `ChainEvidence` are interfaces with test mocks only. Their production implementations must honor the contracts above: `no_signature` only with a guarantee, `absent_final` only from a final view past `validUntil`.
+- The validity contract (`lastValid ≤ intent.expiresAt`) is not enforced on the bytes here, because the mock signer produces no Algorand transaction. A production signer must enforce it, and a production `GuardedSigner` should verify it against the decoded transaction.
+- Cross-host liveness still relies on the owner's `remoteSignerConfirmedStopped`. A reused PID refuses resolution (fail closed).
 
 ## 6b. Policy snapshot consistency (Task 005.3.1)
 - **Snapshots.** `loadPolicySnapshot()` loads the policy once, deep-copies it, parses it, deep-freezes it and hashes it. The decision is made against that frozen object, and its hash is bound into the authorization and the claim.
