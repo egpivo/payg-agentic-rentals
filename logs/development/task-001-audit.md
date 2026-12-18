@@ -233,3 +233,25 @@ Payment routes use manual facilitator settlement. The transaction-ID claim uses 
 - Persistence failure blocks the request.
 - Redirect refusal, timeout and sanitization.
 - No credential leakage.
+
+---
+
+# Task 005.2.1 — MCP reservation recovery and trust-boundary hardening (2026-12-18)
+
+**Scope.** Reservation recovery and local persistence on PR #3 only. No signing, payment, deployment or chain calls.
+
+**Changes.**
+- **Provider binding.** The store (version 2) and each record are bound to the normalized provider URL. A mismatch, or an unbound version 1 store, is refused before any authenticated request or recovery; the MCP exits with code 3. There is no migration.
+- **End-to-end idempotency.**
+  - `reserve_resource` takes a caller-supplied `requestId`; the same requestId with the same arguments resolves to the same reservation (a stored result is replayed), and different arguments give `CONFLICT`.
+  - The `delivered` flag is removed.
+- **Locking.** The lock file records `{pid, host, token}`; only its owner removes it. There is no time-based takeover: a lock whose owner is gone fails closed with `SECRETS_LOCK_STALE`, with manual recovery documented in the README.
+- **Outcomes.**
+  - Only provider-shaped JSON refusals with known codes are definitive; any other 4xx stays pending.
+  - Transitions are monotonic: `reserved` is terminal, and a later success beats an earlier refusal.
+- **Other corrections.**
+  - The file owner is checked as well as the directory owner.
+  - Every load registers the stored keys with the redactor.
+  - A failed directory fsync is an error, unless the filesystem does not support it.
+
+**Tests.** The seven required regression scenarios are covered: provider A credentials never reach B (in-process and stdio), a lost MCP response after completion followed by a restart on a non-exclusive resource, `CONFLICT` on changed arguments, stale and concurrent lock contention across processes, a delayed timeout or refusal after confirmation, unexpected 4xx answers after a lost response, and redaction of keys written by another process.
