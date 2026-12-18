@@ -14,7 +14,11 @@ Code: `apps/rental-mcp/src/payments/`. Normative context: `system-architecture.m
   - a submitter interface.
 - **The production submitter is not implemented.** It would POST the signed payload as `PAYMENT-SIGNATURE` to `/rentals/{id}/activate` and translate 200/202/4xx into `confirmed`/`pending`/`rejected`. It reuses the provider's existing idempotency and adds no settlement logic.
 - **Intent fields come from existing records.** The reservation record supplies `rentalId`, `amount`, `payTo`, `asset` and `holdUntil`; the provider's x402 `PAYMENT-REQUIRED` requirements supply the quote. No new provider API is needed.
-- **Rule that may need an owner decision:** the existing rule "re-sign only after `lastValid` has passed **and** chain absence is confirmed" (P24) is stricter than anything here. This foundation **never** re-signs a signed payment. A future "replace an expired payment" flow would need a new paymentId, an explicit decision, and chain-absence evidence.
+- **P24 decision (Task 005.3.1): this implementation never re-signs.**
+  - P24 allows re-signing only after `lastValid` has passed **and** chain absence is confirmed. None of that is implemented.
+  - A payment that is signed, submitted or unknown is only ever resolved with its original bytes and txId.
+  - When a payment becomes unresolved or expires, no new paymentId is created automatically, and no replacement payment is made.
+  - Replacement-payment behavior requires an explicit owner decision (a new ADR) before anyone implements it.
 
 ## 2. Trust boundaries
 ```
@@ -95,6 +99,46 @@ stateDiagram-v2
 - **Never re-signed.** A signed payment is never signed again, in this process or any other.
 - **Concurrency.** Calls for one paymentId share a single flight within a process. Across processes, the journal lock serializes state changes, and duplicate resubmissions carry the same txId, which the submitter must treat idempotently.
 - **Tests.** Child-process tests crash a process mid-submission, restart it, and run two concurrent recoveries: the result is one signature and one transaction.
+
+## 6a. Cross-process signing exclusivity (Task 005.3.1)
+- **The claim.** In one locked journal update, the payment is authorized and a durable `signingClaim {claimId, pid, host, claimedAt, policyHash}` is written. Only the process that wrote that `claimId` calls the signer. The in-process single-flight map is now only an optimization.
+- **Other callers sign nothing.** Another process, or this process after its own attempt ended, gets a sanitized error:
+  - `SIGNING_IN_PROGRESS` (retryable): the claim holder may still be running;
+  - `SIGNING_CLAIM_UNRESOLVED`: the holder is gone (a dead PID on this host, or this very process).
+- **No automatic takeover.** A dead PID or an elapsed timeout does not prove the signer stopped: a remote backend may still finish. The claim is released only:
+  1. atomically with persisting the signed bytes (`signed`); from then on every process uses exactly those bytes;
+  2. by a guard refusal raised **before** the backend call (`PRE_BACKEND_CODES`), which provably signed nothing;
+  3. by rejection: a guard refusal, or a backend failure; after a backend failure the payment is never retried under that paymentId;
+  4. by the owner through `PaymentCoordinator.resolveSigningClaim(paymentId, { ownerConfirmsNoSignatureExists: true })`. The payment becomes `rejected` (`SIGNING_ABANDONED`). This is an owner API, never an MCP tool.
+- **Persistence failure after signing.** The claim stays, the in-memory bytes are discarded unsent, and the payment is fail-closed until the owner resolves it.
+
+## 6b. Policy snapshot consistency (Task 005.3.1)
+- **Snapshots.** `loadPolicySnapshot()` loads the policy once, deep-copies it, parses it, deep-freezes it and hashes it. The decision is made against that frozen object, and its hash is bound into the authorization and the claim.
+- **Authorization linearization point.** The single locked journal update that:
+  - reads cumulative spend;
+  - evaluates the snapshot;
+  - writes `authorized` together with `signingClaim`;
+  - issues the HMAC authorization (`expiresAt = min(intent expiry, now + 60 s)`).
+- **Signature-validity linearization point.** The signer's own re-read of the **current** policy immediately before the backend call. A hash mismatch gives `SIGNER_POLICY_CHANGED`, and the coordinator then:
+  - voids the authorization (`authorized → authorized`, note "authorization void: policy changed");
+  - releases the claim;
+  - returns `POLICY_CHANGED` (retryable).
+
+  The next attempt is a new authorization against a new snapshot, with spend limits re-evaluated.
+- **What still applies.** A policy edit after the signer's re-read applies to later payments. A stale snapshot cannot authorize later, because the authorization lasts 60 s and is bound to the snapshot hash.
+
+## 6c. Expired intents (Task 005.3.1)
+`pay()` checks the schema and binding, then looks up the paymentId **before** looking at expiry:
+
+| Situation | Result |
+|---|---|
+| Existing payment, different intent hash | `DUPLICATE_PAYMENT_ID` |
+| Stored intent ≠ its stored hash | `INTENT_ALTERED` |
+| `signed` / `submitted` / `unknown` | Recover with the original bytes, even after expiry; never re-signed |
+| `confirmed` / `rejected` | Status only |
+| Unsigned, holds a signing claim | `SIGNING_IN_PROGRESS` / `SIGNING_CLAIM_UNRESOLVED` |
+| Unsigned and expired | Becomes `rejected` (`INTENT_EXPIRED`) |
+| New and expired | `INTENT_EXPIRED`, nothing recorded |
 
 ## 7. Future MCP integration (not implemented)
 A future `activate_rental({rentalId, paymentId})` tool, behind an explicit `pay` capability, would:

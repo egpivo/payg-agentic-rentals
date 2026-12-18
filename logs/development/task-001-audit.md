@@ -292,3 +292,31 @@ Payment routes use manual facilitator settlement. The transaction-ID claim uses 
 - altered journal, and re-authorization after a restart;
 - provider binding and leakage;
 - three real child-process restart scenarios: SIGKILL mid-submission followed by two concurrent recoveries, a lost response then lookup, and a timeout then resubmission of the same bytes.
+
+## Task 005.3.1: cross-process signing and authorization hardening (2026-12-18)
+
+**Cross-process signing.**
+- A durable `signingClaim` is taken atomically with the authorization, and only the claim owner signs.
+- Other processes get `SIGNING_IN_PROGRESS`; orphaned claims fail closed (`SIGNING_CLAIM_UNRESOLVED`) until the owner calls `resolveSigningClaim`.
+- Claims are released only by persisting the signed bytes, by a guard refusal before the backend call, by rejection, or by the owner.
+
+**Policy.**
+- Snapshots are frozen and hashed.
+- The authorization lasts 60 s.
+- A policy change seen by the signer voids the authorization and releases the claim; the retry re-authorizes and re-evaluates spend limits.
+- Linearization points are documented in `payment-authorization.md` §6b.
+
+**Expiry.** Existing payments are matched by paymentId and intent hash before expiry is checked. Signed, submitted and unknown payments recover with their original bytes. Unsigned expired intents are rejected; new expired intents are not recorded.
+
+**P24.** Documented that this implementation never re-signs and never creates a replacement paymentId; replacement needs an owner decision.
+
+**Tests.** 10 new tests:
+- 2 real OS-process tests: a race to sign controlled by a stdin barrier, and SIGKILL during signing followed by fail-closed behavior and owner resolution;
+- policy changed after loading, and between authorization and signer verification (deferred barrier and load hooks);
+- frozen snapshots and the authorization TTL;
+- recovery after expiry (unknown, and signed but unsent);
+- expired unsigned intents rejected;
+- altered intents after expiry;
+- a persistence failure leaving the claim in place.
+
+The full suite passes 242/242 in 3 consecutive runs. There was no production signer, no keys, no network, no facilitator and no deployment.
