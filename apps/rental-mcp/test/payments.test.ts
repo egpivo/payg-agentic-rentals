@@ -1,6 +1,7 @@
 // Task 005.3: payment authorization & signing foundation. Mocks only.
 import assert from "node:assert/strict";
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { hostname } from "node:os";
 import { join } from "node:path";
 import { describe, test } from "node:test";
 import { deferred } from "../../rental-server/test/helpers.ts";
@@ -737,7 +738,11 @@ describe("Task 005.3.1: expired intents and existing payments", () => {
     await assert.rejects(coordinator.pay(intent()), payErr("SIGNING_CLAIM_UNRESOLVED"));
     assert.equal((backend as MockSigningBackend).calls.length, 1);
     await assert.rejects(coordinator.resolveSigningClaim("pay-000000001", {} as never), payErr("RESOLUTION_NOT_CONFIRMED"));
-    const st = await coordinator.resolveSigningClaim("pay-000000001", { ownerConfirmsNoSignatureExists: true });
+    const st = await coordinator.resolveSigningClaim("pay-000000001", {
+      ownerConfirmsNoSignatureExists: true,
+      evidence: "signer-audit:0001",
+      disposition: "abandon",
+    });
     assert.equal(st.state, "rejected");
     assert.equal(st.reason, "SIGNING_ABANDONED");
     assert.equal((await coordinator.pay(intent())).state, "rejected");
@@ -817,7 +822,11 @@ describe("Task 005.3.2: ambiguous signing outcomes", () => {
       await assert.rejects(coordinator.resolveSigningClaim("pay-000000001", ack as never), payErr("RESOLUTION_NOT_CONFIRMED"));
     }
     assert.equal(journalOf(home).payments[0].signingClaim.status, "outcome_unknown", "unconfirmed resolution changes nothing");
-    const st = await coordinator.resolveSigningClaim("pay-000000001", { ownerConfirmsNoSignatureExists: true });
+    const st = await coordinator.resolveSigningClaim("pay-000000001", {
+      ownerConfirmsNoSignatureExists: true,
+      evidence: "signer-audit:0001",
+      disposition: "abandon",
+    });
     assert.equal(st.state, "rejected");
     assert.equal(st.reason, "SIGNING_ABANDONED");
     assert.equal((await coordinator.pay(intent())).state, "rejected");
@@ -835,5 +844,130 @@ describe("Task 005.3.2: ambiguous signing outcomes", () => {
     const text = lines.join("\n") + JSON.stringify(err) + err.message;
     assert.ok(!text.includes(real.signedTxnB64));
     assert.ok(!text.includes(real.txId));
+  });
+});
+
+describe("Task 005.3.3: owner resolution races", () => {
+  const ACK = { ownerConfirmsNoSignatureExists: true as const, evidence: "signer-audit:0042", disposition: "abandon" as const };
+  /** A journal with one claimed, unsigned payment held by `claim`. */
+  const seed = async (claim: { pid: number; host: string; status?: "signing" | "outcome_unknown" }) => {
+    const home = tempHome();
+    const c = makeCoordinator({ home });
+    const i = intent();
+    await c.journal.update((d) => {
+      d.payments.push({
+        paymentId: i.paymentId,
+        providerUrl: PROVIDER,
+        sessionId: "session-1",
+        intent: i,
+        intentHash: intentHash(i),
+        state: "authorized",
+        authorization: { decision: "allow", reasons: [], policyHash: policyHash(policy()), decidedAt: NOW },
+        signingClaim: { claimId: "c-1", claimedAt: NOW, policyHash: policyHash(policy()), status: "signing", ...claim },
+        signature: null,
+        submission: { attempts: 0, lastAttemptAt: null, lastResult: null },
+        outcome: null,
+        history: [{ state: "authorized", at: NOW, note: null }],
+        createdAt: NOW,
+        updatedAt: NOW,
+      });
+    });
+    return { home, ...c };
+  };
+
+  test("cross-host claim: liveness is never inferred; pay/recover cannot bypass; resolution needs remote-stop evidence", async () => {
+    const { home, coordinator, backend } = await seed({ pid: 1, host: "some-other-host.invalid" });
+    await assert.rejects(coordinator.pay(intent()), payErr("SIGNING_IN_PROGRESS"));
+    assert.deepEqual(await coordinator.recoverAll(), []);
+    await assert.rejects(coordinator.resolveSigningClaim("pay-000000001", ACK), payErr("REMOTE_EVIDENCE_REQUIRED"));
+    assert.ok(journalOf(home).payments[0].signingClaim, "claim untouched");
+    const st = await coordinator.resolveSigningClaim("pay-000000001", { ...ACK, remoteSignerConfirmedStopped: true });
+    assert.equal(st.reason, "SIGNING_ABANDONED");
+    assert.equal((backend as MockSigningBackend).calls.length, 0);
+  });
+
+  test("outcome_unknown claim whose holder is still alive on this host cannot be resolved by another process", async () => {
+    // process.ppid is a live process on this host other than us (the test runner's parent)
+    const { home, coordinator, backend } = await seed({ pid: process.ppid, host: hostname(), status: "outcome_unknown" });
+    await assert.rejects(coordinator.pay(intent()), payErr("SIGNING_CLAIM_UNRESOLVED"));
+    await assert.rejects(coordinator.resolveSigningClaim("pay-000000001", ACK), payErr("CLAIM_OWNER_ALIVE"));
+    await assert.rejects(
+      coordinator.resolveSigningClaim("pay-000000001", { ...ACK, remoteSignerConfirmedStopped: true }),
+      payErr("CLAIM_OWNER_ALIVE"),
+      "remote evidence does not override a live local holder",
+    );
+    assert.equal(journalOf(home).payments[0].signingClaim.status, "outcome_unknown");
+    assert.equal((backend as MockSigningBackend).calls.length, 0);
+  });
+
+  test("the claim holder's own process cannot resolve while its signing flight is still running", async () => {
+    const home = tempHome();
+    const gate = deferred<void>();
+    const entered = deferred<void>();
+    const backend = new MockSigningBackend();
+    const orig = backend.sign.bind(backend);
+    backend.sign = async (i) => {
+      entered.resolve();
+      await gate.promise;
+      return orig(i);
+    };
+    const { coordinator } = makeCoordinator({ home, backend });
+    const p = coordinator.pay(intent());
+    await entered.promise;
+    await assert.rejects(coordinator.resolveSigningClaim("pay-000000001", ACK), payErr("CLAIM_OWNER_ALIVE"));
+    gate.resolve();
+    assert.equal((await p).state, "confirmed");
+    await assert.rejects(coordinator.resolveSigningClaim("pay-000000001", ACK), payErr("NO_UNRESOLVED_CLAIM"));
+    assert.equal(backend.produced.length, 1);
+  });
+
+  test("incorrect owner confirmations are refused and change nothing", async () => {
+    const { home, coordinator } = await seed({ pid: 999_999_999, host: hostname() });
+    for (const bad of [
+      undefined,
+      {},
+      { ...ACK, ownerConfirmsNoSignatureExists: "true" },
+      { ...ACK, ownerConfirmsNoSignatureExists: false },
+      { ...ACK, evidence: undefined },
+      { ...ACK, evidence: "   " },
+      { ...ACK, evidence: "short" },
+      { ...ACK, disposition: undefined },
+      { ...ACK, disposition: "takeover" },
+    ]) {
+      await assert.rejects(coordinator.resolveSigningClaim("pay-000000001", bad as never), payErr("RESOLUTION_NOT_CONFIRMED"));
+    }
+    assert.equal(journalOf(home).payments[0].signingClaim.claimId, "c-1");
+  });
+
+  test("concurrent resolution attempts serialize: exactly one wins; reauthorize then signs once with a fresh authorization", async () => {
+    const { home, coordinator, backend } = await seed({ pid: 999_999_999, host: hostname(), status: "outcome_unknown" });
+    const other = makeCoordinator({ home });
+    const reauth = { ...ACK, disposition: "reauthorize" as const };
+    const results = await Promise.allSettled([
+      coordinator.resolveSigningClaim("pay-000000001", reauth),
+      other.coordinator.resolveSigningClaim("pay-000000001", reauth),
+      other.coordinator.resolveSigningClaim("pay-000000001", ACK),
+    ]);
+    assert.equal(results.filter((r) => r.status === "fulfilled").length, 1);
+    for (const r of results) if (r.status === "rejected") assert.ok(payErr("NO_UNRESOLVED_CLAIM")(r.reason));
+    const rec = journalOf(home).payments[0];
+    if (rec.state === "authorized") {
+      assert.equal(rec.authorization, null, "old authorization void");
+      // concurrent pay() from two coordinators: one fresh authorization + claim, one signature
+      const pays = await Promise.allSettled([coordinator.pay(intent()), other.coordinator.pay(intent())]);
+      assert.ok(pays.some((p) => p.status === "fulfilled" && p.value.state === "confirmed"));
+      const produced = (backend as MockSigningBackend).produced.length + (other.backend as MockSigningBackend).produced.length;
+      assert.equal(produced, 1, "no duplicate signing");
+      assert.equal(journalOf(home).payments[0].authorization.decidedAt, NOW);
+    } else {
+      assert.equal(rec.state, "rejected");
+    }
+  });
+
+  test("abandon disposition: the same paymentId is never signed again", async () => {
+    const { coordinator, backend } = await seed({ pid: 999_999_999, host: hostname() });
+    assert.equal((await coordinator.resolveSigningClaim("pay-000000001", ACK)).state, "rejected");
+    assert.equal((await coordinator.pay(intent())).state, "rejected");
+    assert.equal((backend as MockSigningBackend).calls.length, 0);
   });
 });

@@ -31,6 +31,12 @@ function run(mode: string, home: string, opts: { killOn?: string; onSigning?: (c
 }
 const files = (home: string) => ({
   journal: () => JSON.parse(readFileSync(join(home, "payments.json"), "utf8")),
+  produced: () =>
+    existsSync(join(home, "..", "signs.log.produced"))
+      ? readFileSync(join(home, "..", "signs.log.produced"), "utf8")
+          .trim()
+          .split("\n")
+      : [],
   signs: () =>
     existsSync(join(home, "..", "signs.log"))
       ? readFileSync(join(home, "..", "signs.log"), "utf8")
@@ -176,5 +182,52 @@ describe("payment recovery across real process restarts", () => {
     assert.equal(JSON.parse(b.out).code, "SIGNING_CLAIM_UNRESOLVED");
     assert.equal(f.signs().length, 1);
     assert.deepEqual(f.ledger(), []);
+  });
+
+  test("owner resolution races: refused while the claim holder is alive; after it dies only with confirmation; one resolver wins; then a fresh authorization signs once", async () => {
+    const home = tempHome();
+    const f = files(home);
+    // Process A takes the claim and blocks inside the backend (deterministic stdin barrier).
+    const holding = deferred<ReturnType<typeof spawn>>();
+    const a = run("pay-gated", home, { onSigning: (c) => holding.resolve(c) });
+    const procA = await holding.promise;
+    assert.ok(f.journal().payments[0].signingClaim);
+
+    // Process B tries to resolve while A is alive → refused, claim untouched.
+    assert.equal(JSON.parse((await run("resolve-reauth", home)).out).code, "CLAIM_OWNER_ALIVE");
+    assert.equal(JSON.parse((await run("resolve", home)).out).code, "CLAIM_OWNER_ALIVE");
+    assert.ok(f.journal().payments[0].signingClaim);
+
+    procA.kill("SIGKILL");
+    assert.equal((await a).signal, "SIGKILL");
+    assert.deepEqual(f.produced(), [], "A died before producing a signature");
+
+    // A third process cannot sign before resolution.
+    assert.equal(JSON.parse((await run("pay-timeout", home)).out).code, "SIGNING_CLAIM_UNRESOLVED");
+    assert.equal(JSON.parse((await run("recover", home)).out).length, 0);
+    // B without confirmation → refused.
+    assert.equal(JSON.parse((await run("resolve-noack", home)).out).code, "RESOLUTION_NOT_CONFIRMED");
+    assert.ok(f.journal().payments[0].signingClaim);
+
+    // Two concurrent resolvers with confirmation: exactly one wins.
+    const both = await Promise.all([run("resolve-reauth", home), run("resolve-reauth", home)]);
+    const outs = both.map((r) => JSON.parse(r.out));
+    assert.equal(outs.filter((o) => o.state === "authorized").length, 1, JSON.stringify(outs));
+    assert.equal(outs.filter((o) => o.code === "NO_UNRESOLVED_CLAIM").length, 1, JSON.stringify(outs));
+    const resolved = f.journal().payments[0];
+    assert.equal(resolved.signingClaim, null);
+    assert.equal(resolved.authorization, null, "the old authorization is void");
+    assert.match(resolved.history.at(-1).note, /owner resolution \(reauthorize\): signer-audit:0002/);
+
+    // Third process: fresh authorization + new claim → signs exactly once.
+    const c = JSON.parse((await run("pay-timeout", home)).out);
+    assert.equal(c.code, "PAYMENT_UNKNOWN"); // pay-timeout's submitter times out before the network
+    const after = f.journal().payments[0];
+    assert.equal(after.state, "unknown");
+    assert.ok(after.authorization?.decidedAt, "a fresh authorization was issued");
+    assert.equal(f.produced().length, 1, "exactly one signature ever produced");
+    assert.equal(JSON.parse((await run("recover", home)).out)[0].state, "confirmed");
+    assert.equal(f.produced().length, 1);
+    assert.deepEqual(f.ledger(), [after.signature.txId]);
   });
 });

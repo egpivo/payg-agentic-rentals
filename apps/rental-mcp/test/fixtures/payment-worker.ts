@@ -9,6 +9,8 @@
 //   pay-signed-crash  the backend completes the signature, prints SIGNED, then hangs (parent
 //               SIGKILLs it): the process dies after backend invocation, result never persisted
 //   pay-ambiguous     the backend completes the signature, then its response is lost (throws)
+//   resolve-noack     resolution without owner confirmation (must be refused)
+//   resolve-reauth    resolution with confirmation + evidence, disposition "reauthorize"
 //   resolve     owner resolution of an unfinished signing claim
 
 import { once } from "node:events";
@@ -27,6 +29,7 @@ class LoggedBackend extends MockSigningBackend {
       process.stdin.destroy(); // do not keep the event loop alive
     }
     const out = await super.sign(i);
+    appendFileSync(`${signLog}.produced`, `${process.pid} ${out.txId}\n`); // a signature now exists
     if (mode === "pay-signed-crash") {
       process.stdout.write("SIGNED\n");
       await new Promise(() => {}); // never returns; parent kills us
@@ -55,9 +58,20 @@ if (mode === "pay-crash") {
 }
 const { coordinator } = makeCoordinator({ home, backend: new LoggedBackend(Buffer.alloc(32, 1)), submitter: sub, now: () => NOW });
 
-if (mode === "resolve") {
+if (mode === "resolve-noack" || mode === "resolve-reauth") {
+  const ack =
+    mode === "resolve-noack"
+      ? { evidence: "signer-audit:0001", disposition: "reauthorize" }
+      : { ownerConfirmsNoSignatureExists: true, evidence: "signer-audit:0002", disposition: "reauthorize" };
+  const out = await coordinator.resolveSigningClaim(intent().paymentId, ack as never).catch((e) => ({ code: e.code }));
+  process.stdout.write(JSON.stringify(out));
+} else if (mode === "resolve") {
   const out = await coordinator
-    .resolveSigningClaim(intent().paymentId, { ownerConfirmsNoSignatureExists: true })
+    .resolveSigningClaim(intent().paymentId, {
+      ownerConfirmsNoSignatureExists: true,
+      evidence: "signer-audit:0001",
+      disposition: "abandon",
+    })
     .catch((e) => ({ code: e.code }));
   process.stdout.write(JSON.stringify(out));
 } else if (mode === "recover") {

@@ -106,6 +106,17 @@ export const registerJournalSecrets = (redactor: Redactor) => (d: JournalData) =
   for (const p of d.payments) if (p.signature) redactor.add(p.signature.signedTxnB64);
 };
 
+/** Owner-only resolution input (see resolveSigningClaim). */
+export interface ClaimResolution {
+  /** The owner asserts, from evidence outside this process, that no signature exists or will be used. */
+  ownerConfirmsNoSignatureExists: true;
+  /** Reference to that evidence (signer audit-log entry, chain query, ticket). Recorded in history. */
+  evidence: string;
+  disposition: "abandon" | "reauthorize";
+  /** Required for claims held on another host: the remote signer is confirmed stopped. */
+  remoteSignerConfirmedStopped?: true;
+}
+
 export class PaymentCoordinator {
   private readonly inflight = new Map<string, Promise<PaymentStatus>>();
 
@@ -231,35 +242,71 @@ export class PaymentCoordinator {
   }
 
   /**
-   * OWNER-ONLY explicit resolution of an unfinished or ambiguous signing claim (never exposed as
-   * an MCP tool). The owner asserts, from evidence outside this process (signer audit log, chain
-   * check), that no signed transaction for this payment exists or will be used; the
-   * payment becomes `rejected` (SIGNING_ABANDONED). It is never re-signed: a replacement payment
-   * needs a new paymentId chosen by the owner.
+   * OWNER-ONLY explicit resolution of an unfinished or ambiguous signing claim (Task 005.3.3).
+   * Never exposed as an MCP tool, never automatic. Safe across processes:
+   * - The whole decision runs inside ONE locked journal update, re-reading the claim there, so
+   *   concurrent resolvers serialize: exactly one succeeds, the others get NO_UNRESOLVED_CLAIM.
+   * - Same host: refused (CLAIM_OWNER_ALIVE) while the recorded PID is alive, or while this
+   *   process itself is still inside the signing flight. A reused PID also refuses (fail closed).
+   * - Other host: liveness can never be inferred; refused unless the owner additionally confirms,
+   *   from external evidence, that the remote signer has stopped (REMOTE_EVIDENCE_REQUIRED).
+   * - Requires ownerConfirmsNoSignatureExists: true and a non-empty evidence reference.
+   * disposition "abandon" → rejected (SIGNING_ABANDONED). "reauthorize" → back to an unclaimed,
+   * UNAUTHORIZED `authorized` record: the next pay() must obtain a fresh authorization (current
+   * policy, spend limits re-evaluated) and a new claim before anything is signed.
    */
-  async resolveSigningClaim(paymentId: string, ack: { ownerConfirmsNoSignatureExists: true }): Promise<PaymentStatus> {
-    if (ack?.ownerConfirmsNoSignatureExists !== true)
-      throw new PaymentError("RESOLUTION_NOT_CONFIRMED", "explicit confirmation required", false, paymentId);
-    if (this.inflight.has(paymentId))
-      throw new PaymentError("SIGNING_IN_PROGRESS", "this process is signing this payment", true, paymentId);
+  async resolveSigningClaim(paymentId: string, ack: ClaimResolution): Promise<PaymentStatus> {
+    if (
+      ack?.ownerConfirmsNoSignatureExists !== true ||
+      typeof ack.evidence !== "string" ||
+      ack.evidence.trim().length < 8 ||
+      (ack.disposition !== "abandon" && ack.disposition !== "reauthorize")
+    ) {
+      throw new PaymentError(
+        "RESOLUTION_NOT_CONFIRMED",
+        "explicit confirmation, an evidence reference and a disposition are required",
+        false,
+        paymentId,
+      );
+    }
     const now = this.d.nowSec();
-    const rec = (await this.journal((d) => {
+    const out = (await this.journal((d) => {
       const r = d.payments.find((p) => p.paymentId === paymentId);
-      if (!r) return null;
-      if (r.state === "authorized" && r.signingClaim && !r.signature) {
+      if (!r) return { error: "UNKNOWN_PAYMENT" as const };
+      const c = r.signingClaim;
+      if (r.state !== "authorized" || !c || r.signature) return { error: "NO_UNRESOLVED_CLAIM" as const };
+      if (c.host === HOST) {
+        const ownFlight = c.pid === process.pid && this.inflight.has(paymentId);
+        if (ownFlight || (c.pid !== process.pid && pidAlive(c.pid))) return { error: "CLAIM_OWNER_ALIVE" as const };
+      } else if (ack.remoteSignerConfirmedStopped !== true) {
+        return { error: "REMOTE_EVIDENCE_REQUIRED" as const };
+      }
+      const note = `owner resolution (${ack.disposition}): ${ack.evidence.trim().slice(0, 200)}`;
+      if (ack.disposition === "abandon") {
         PaymentJournal.transition(
           r,
           "rejected",
           now,
-          { signingClaim: null, outcome: { code: "SIGNING_ABANDONED", evidence: null, at: now } },
-          "owner resolution",
+          { signingClaim: null, outcome: { code: "SIGNING_ABANDONED", evidence: note, at: now } },
+          note,
         );
+      } else {
+        PaymentJournal.transition(r, "authorized", now, { signingClaim: null, authorization: null }, note);
       }
-      return r;
-    })) as PaymentRecord | null;
-    if (!rec) throw new PaymentError("UNKNOWN_PAYMENT", "no such payment", false, paymentId);
-    this.d.log.warn("payment.claim_resolved", { paymentId, state: rec.state });
-    return publicStatus(rec);
+      return { record: r };
+    })) as { error: string } | { record: PaymentRecord };
+    if ("error" in out) {
+      const msg: Record<string, string> = {
+        UNKNOWN_PAYMENT: "no such payment",
+        NO_UNRESOLVED_CLAIM: "the payment has no unresolved signing claim",
+        CLAIM_OWNER_ALIVE: "the process holding the signing claim is still alive; it may still sign",
+        REMOTE_EVIDENCE_REQUIRED: "the claim is held on another host; external evidence that its signer stopped is required",
+      };
+      this.d.log.warn("payment.claim_resolution_refused", { paymentId, code: out.error });
+      throw new PaymentError(out.error, msg[out.error] ?? "refused", out.error === "CLAIM_OWNER_ALIVE", paymentId);
+    }
+    this.d.log.warn("payment.claim_resolved", { paymentId, disposition: ack.disposition, state: out.record.state });
+    return publicStatus(out.record);
   }
 
   private async authorizeSignSubmit(rec: PaymentRecord): Promise<PaymentStatus> {
