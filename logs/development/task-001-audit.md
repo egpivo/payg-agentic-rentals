@@ -255,3 +255,18 @@ Payment routes use manual facilitator settlement. The transaction-ID claim uses 
   - A failed directory fsync is an error, unless the filesystem does not support it.
 
 **Tests.** The seven required regression scenarios are covered: provider A credentials never reach B (in-process and stdio), a lost MCP response after completion followed by a restart on a non-exclusive resource, `CONFLICT` on changed arguments, stale and concurrent lock contention across processes, a delayed timeout or refusal after confirmation, unexpected 4xx answers after a lost response, and redaction of keys written by another process.
+
+---
+
+# Task 005.2.2 — directory fsync durability (2026-12-18)
+
+**Finding.** The set of fsync errors treated as "unsupported" included `ENOTSUP`, `EISDIR`, `EPERM` and `EBADF`, which can be real failures.
+
+**Change** (`apps/rental-mcp/src/secrets-store.ts` only).
+- `DIR_FSYNC_UNSUPPORTED = {EINVAL}`. On both Linux and macOS, fsync(2) documents `EINVAL` as "the file type does not support synchronization".
+- `EISDIR` cannot come from a read-only directory open. `ENOTSUP` is documented only for macOS `F_FULLFSYNC`, which Node does not use. `EPERM`, `EBADF`, `EIO` and other errors are real failures.
+- Every other error, including failure to open the directory, is `SECRETS_IO`.
+- Supported platforms are Linux and macOS; other platforms are refused, because POSIX permission checks are required.
+- The atomic write, rename and permission checks are unchanged.
+
+**Verification.** A real directory fsync succeeds on Darwin 27.2 (local) and on the Linux CI runner (test "real directory fsync succeeds on this platform"). Injected `EINVAL` is tolerated; 11 other codes, and an error with no code, fail closed.

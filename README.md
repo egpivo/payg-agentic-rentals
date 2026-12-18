@@ -68,7 +68,7 @@ Known limitations (Phase 1):
 - While a renewal payment is unresolved past the old expiry, the resource stays occupied but the device is denied access until the renewal is confirmed.
 - Absence of a transaction is judged from a single indexer response (`/v2/transactions?txid=` with its own `current-round`), so a lagging backend cannot make a confirmed payment look absent. The network identity check (genesis hash) is still a separate request; an indexer behind a load balancer could answer it from a different backend. The check reduces, but cannot exclude, that risk.
 - No multi-process test: real child-process concurrency and restart tests are deferred.
-- MCP secrets file: permission-restricted, not encrypted. One secrets home per provider (`PAYG_RENTAL_HOME`).
+- MCP secrets file: permission-restricted, not encrypted. Linux and macOS only. One secrets home per provider (`PAYG_RENTAL_HOME`).
 - **Stale MCP lock:** if a rental MCP crashes while holding the store lock, every MCP using that home fails with `SECRETS_LOCK_STALE`, and there is no automatic takeover. Recovery: make sure no rental MCP is running (`ps aux | grep rental-mcp`), then delete `<PAYG_RENTAL_HOME>/secrets.lock`.
 - Activation waits a few seconds for chain confirmation; a slow indexer turns a paid request into 202 and the reconciler completes it.
 

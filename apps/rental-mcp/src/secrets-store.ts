@@ -83,6 +83,8 @@ export interface StoreOptions {
   lockTimeoutMs?: number;
   /** Called with every record set read from disk (e.g. to register secrets with a redactor). */
   onLoad?: (data: StoreData) => void;
+  /** Directory fsync implementation; injectable for tests. */
+  syncDir?: (dir: string) => Promise<void>;
 }
 
 const newAgentRef = () => `mcp-${randomBytes(16).toString("base64url")}`;
@@ -95,8 +97,35 @@ const pidAlive = (pid: number) => {
     return (e as NodeJS.ErrnoException).code === "EPERM"; // exists, owned by someone else
   }
 };
-// fsync on a directory is not supported everywhere; only these mean "unsupported", not "failed".
-const FSYNC_UNSUPPORTED = new Set(["EINVAL", "ENOTSUP", "EISDIR", "EPERM", "EBADF"]);
+/**
+ * Supported platforms: Linux and macOS (POSIX permissions and ownership are required by the
+ * checks above; Windows is refused).
+ *
+ * Directory fsync after rename, per platform (Task 005.2.2):
+ * - Linux fsync(2): EINVAL = "fd is bound to a special file which does not support
+ *   synchronization" (some filesystems for directories). This is the only code meaning
+ *   "unsupported". EBADF, EIO, ENOSPC, EDQUOT, EROFS, EPERM… are real failures.
+ * - macOS fsync(2): EINVAL = "fildes refers to a file type that does not support this
+ *   operation". EBADF and EIO are real failures. ENOTSUP is only documented for F_FULLFSYNC,
+ *   which Node does not use. A regular directory fsync succeeds (verified on Darwin 27 and on
+ *   the Linux CI runner by the test "real directory fsync").
+ * - EISDIR is returned when opening a directory for writing; this code opens it O_RDONLY, so it
+ *   cannot mean "unsupported" here. EPERM/EACCES are permission problems.
+ * So only EINVAL from fsync itself is tolerated; everything else, including failing to open the
+ * directory, is SECRETS_IO.
+ */
+export const DIR_FSYNC_UNSUPPORTED: ReadonlySet<string> = new Set(["EINVAL"]);
+const SUPPORTED_PLATFORMS = new Set(["linux", "darwin"]);
+
+/** Default: open the directory read-only and fsync it. */
+export async function fsyncDirectory(dir: string): Promise<void> {
+  const dh = await open(dir, FS.O_RDONLY);
+  try {
+    await dh.sync();
+  } finally {
+    await dh.close();
+  }
+}
 
 export class SecretsStore {
   readonly dir: string;
@@ -125,6 +154,9 @@ export class SecretsStore {
   }
 
   private async ensureDir() {
+    if (!SUPPORTED_PLATFORMS.has(process.platform)) {
+      throw new StoreError("SECRETS_INSECURE", `unsupported platform ${process.platform}: POSIX permissions are required`);
+    }
     try {
       await mkdir(this.dir, { recursive: true, mode: 0o700 });
       const st = await lstat(this.dir);
@@ -189,16 +221,13 @@ export class SecretsStore {
       await rm(tmp, { force: true }).catch(() => {});
       throw new StoreError("SECRETS_IO", "cannot write secrets file");
     }
-    // Persist the rename. Unsupported directory fsync is tolerated; any other failure is an error.
+    // Persist the rename. Only a verified "unsupported" code is tolerated (see
+    // DIR_FSYNC_UNSUPPORTED); anything else fails closed. The rename has already happened, so the
+    // new content may be visible; callers treat SECRETS_IO as "not persisted" and send nothing.
     try {
-      const dh = await open(this.dir, FS.O_RDONLY);
-      try {
-        await dh.sync();
-      } finally {
-        await dh.close();
-      }
+      await (this.opts.syncDir ?? fsyncDirectory)(this.dir);
     } catch (e) {
-      if (!FSYNC_UNSUPPORTED.has((e as NodeJS.ErrnoException).code ?? "")) {
+      if (!DIR_FSYNC_UNSUPPORTED.has((e as NodeJS.ErrnoException).code ?? "")) {
         throw new StoreError("SECRETS_IO", "cannot make the secrets write durable (directory fsync failed)");
       }
     }

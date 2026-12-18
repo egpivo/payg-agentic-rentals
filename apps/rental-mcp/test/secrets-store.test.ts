@@ -4,7 +4,7 @@ import { chmodSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSyn
 import { hostname } from "node:os";
 import { join } from "node:path";
 import { describe, test } from "node:test";
-import { SecretsStore, StoreError } from "../src/secrets-store.ts";
+import { DIR_FSYNC_UNSUPPORTED, fsyncDirectory, SecretsStore, StoreError } from "../src/secrets-store.ts";
 import { deadPid, ROOT, tempHome } from "./helpers.ts";
 
 const A = "http://127.0.0.1:1111";
@@ -206,5 +206,72 @@ describe("secrets store", () => {
       chmodSync(home2, 0o700);
     }
     assert.equal(readFileSync(join(home2, "secrets.json"), "utf8"), before);
+  });
+
+  describe("directory fsync (Task 005.2.2)", () => {
+    const failing = (code: string) => async () => {
+      throw Object.assign(new Error(code), { code });
+    };
+
+    test("real directory fsync succeeds on this platform", async () => {
+      assert.ok(["linux", "darwin"].includes(process.platform));
+      const home = tempHome();
+      await new SecretsStore(home, A).read(); // default implementation, end to end
+      await fsyncDirectory(home); // and directly: must not throw on macOS or the Linux CI runner
+    });
+
+    test("only EINVAL (verified 'unsupported') is tolerated", async () => {
+      assert.deepEqual([...DIR_FSYNC_UNSUPPORTED], ["EINVAL"]);
+      const home = tempHome();
+      const s = new SecretsStore(home, A, { syncDir: failing("EINVAL") });
+      await s.update((d) => void d.reservations.push(rec("kept", d.agentRef)));
+      assert.equal((await new SecretsStore(home, A).read()).reservations[0].requestId, "kept");
+    });
+
+    for (const code of ["EPERM", "EACCES", "EBADF", "EIO", "ENOSPC", "EDQUOT", "EROFS", "ENOTSUP", "EISDIR", "ENOENT", "EUNKNOWN"]) {
+      test(`${code} from directory fsync fails closed with SECRETS_IO`, async () => {
+        const s = new SecretsStore(tempHome(), A, { syncDir: failing(code) });
+        await assert.rejects(
+          s.update((d) => void d.reservations.push(rec("x", d.agentRef))),
+          isCode("SECRETS_IO"),
+        );
+      });
+    }
+
+    test("an error without a code fails closed", async () => {
+      const s = new SecretsStore(tempHome(), A, {
+        syncDir: async () => {
+          throw new Error("boom");
+        },
+      });
+      await assert.rejects(
+        s.update(() => {}),
+        isCode("SECRETS_IO"),
+      );
+    });
+
+    test("permissions are still enforced and the write stays atomic when fsync is tolerated", async () => {
+      const home = tempHome();
+      const s = new SecretsStore(home, A, { syncDir: failing("EINVAL") });
+      await s.update((d) => void d.reservations.push(rec("a", d.agentRef)));
+      assert.equal(statSync(home).mode & 0o777, 0o700);
+      assert.equal(statSync(join(home, "secrets.json")).mode & 0o777, 0o600);
+      assert.deepEqual(
+        readdirSync(home).filter((f) => f !== "secrets.json"),
+        [],
+      );
+      chmodSync(join(home, "secrets.json"), 0o640);
+      await assert.rejects(s.read(), isCode("SECRETS_INSECURE"));
+    });
+
+    test("unsupported platforms are refused", async () => {
+      const real = Object.getOwnPropertyDescriptor(process, "platform") as PropertyDescriptor;
+      Object.defineProperty(process, "platform", { value: "win32" });
+      try {
+        await assert.rejects(new SecretsStore(tempHome(), A).read(), isCode("SECRETS_INSECURE"));
+      } finally {
+        Object.defineProperty(process, "platform", real);
+      }
+    });
   });
 });
