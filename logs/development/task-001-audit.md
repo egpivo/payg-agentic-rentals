@@ -270,3 +270,25 @@ Payment routes use manual facilitator settlement. The transaction-ID claim uses 
 - The atomic write, rename and permission checks are unchanged.
 
 **Verification.** A real directory fsync succeeds on Darwin 27.2 (local) and on the Linux CI runner (test "real directory fsync succeeds on this platform"). Injected `EINVAL` is tolerated; 11 other codes, and an error with no code, fail closed.
+
+---
+
+# Task 005.3 — payment authorization and signing foundation (2026-12-18)
+
+**Baseline.** `main` at `5f39d4f` (PR #3 merged). Branch `feat/payment-authorization`.
+
+**Scope.** Agent-side payment core with mocks only: intent, policy, authority, guarded signer, journal, submitter interface and coordinator. There is no production signer, no MCP payment tool, no network, no facilitator and no deployment; `testnet.env` was not read and no key was accessed.
+
+**Commits.**
+- Refactor: `ProtectedJsonFile` extracted from `SecretsStore`, behavior-preserving; all existing tests pass unchanged.
+- Payment foundation and tests.
+- Documentation: `payment-authorization.md` and ADR P27 (Proposed).
+
+**Tests.** Added:
+- intent binding and mismatches;
+- every policy denial, including big-integer limits, inclusive limits and concurrent authorization;
+- signer refusals (no or forged authorization, altered intent, expired intent, changed policy, no backend, backend failure);
+- duplicate paymentId, persistence failure before submission, lost response, timeout, late results and duplicate recovery;
+- altered journal, and re-authorization after a restart;
+- provider binding and leakage;
+- three real child-process restart scenarios: SIGKILL mid-submission followed by two concurrent recoveries, a lost response then lookup, and a timeout then resubmission of the same bytes.
