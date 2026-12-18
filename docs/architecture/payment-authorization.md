@@ -108,9 +108,25 @@ stateDiagram-v2
 - **No automatic takeover.** A dead PID or an elapsed timeout does not prove the signer stopped: a remote backend may still finish. The claim is released only:
   1. atomically with persisting the signed bytes (`signed`); from then on every process uses exactly those bytes;
   2. by a guard refusal raised **before** the backend call (`PRE_BACKEND_CODES`), which provably signed nothing;
-  3. by rejection: a guard refusal, or a backend failure; after a backend failure the payment is never retried under that paymentId;
+  3. by rejection: a guard refusal, or a backend `DefinitiveSigningFailure`; an ambiguous backend outcome keeps the claim (§6a.1);
   4. by the owner through `PaymentCoordinator.resolveSigningClaim(paymentId, { ownerConfirmsNoSignatureExists: true })`. The payment becomes `rejected` (`SIGNING_ABANDONED`). This is an owner API, never an MCP tool.
 - **Persistence failure after signing.** The claim stays, the in-memory bytes are discarded unsent, and the payment is fail-closed until the owner resolves it.
+
+## 6a.1 Signing outcome classification (Task 005.3.2)
+Once `SigningBackend.sign()` has been invoked, a throw does **not** prove that nothing was signed: the signer may have timed out after completing, the connection may have dropped after the result existed, or the result may have been lost. The interface therefore classifies outcomes explicitly:
+
+| Outcome | How it is recognized | Result |
+|---|---|---|
+| **Pre-backend rejection** | Guard refusal (`PRE_BACKEND_CODES`); the backend was never called | Claim released. `POLICY_CHANGED` allows re-authorization; anything else rejects the payment |
+| **Definitive backend failure** | The backend throws `DefinitiveSigningFailure`: its contract guarantees no signature was or will be produced | `rejected` (`SIGNER_FAILED`), claim released |
+| **Ambiguous** | Any other throw or timeout, a lost response, a malformed or incomplete result, an unexpected error, or the process dying after invocation | Claim **kept** and marked `status: "outcome_unknown"`; `SIGNING_OUTCOME_UNKNOWN` (not retryable) |
+
+**After an ambiguous outcome:**
+- Every later `pay()`, from any process, gets `SIGNING_CLAIM_UNRESOLVED`, and `recover()` skips the payment. Signing is never retried.
+- Errors never claim that nothing was signed.
+- Only `resolveSigningClaim(..., { ownerConfirmsNoSignatureExists: true })` releases the claim, and it rejects the payment. The owner must base that confirmation on evidence outside this process, such as the signer's audit log or a chain check.
+
+**Contract for a production backend:** throw `DefinitiveSigningFailure` only when the refusal happened before any key use. If in doubt, throw anything else.
 
 ## 6b. Policy snapshot consistency (Task 005.3.1)
 - **Snapshots.** `loadPolicySnapshot()` loads the policy once, deep-copies it, parses it, deep-freezes it and hashes it. The decision is made against that frozen object, and its hash is bound into the authorization and the claim.

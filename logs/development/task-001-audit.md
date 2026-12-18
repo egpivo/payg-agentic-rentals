@@ -320,3 +320,23 @@ Payment routes use manual facilitator settlement. The transaction-ID claim uses 
 - a persistence failure leaving the claim in place.
 
 The full suite passes 242/242 in 3 consecutive runs. There was no production signer, no keys, no network, no facilitator and no deployment.
+
+## Task 005.3.2: ambiguous signing outcome hardening (2026-12-18)
+
+**Problem.** A backend error after `SigningBackend.sign()` was invoked used to reject the payment and release the claim, even though a signature might exist.
+
+**Fix.**
+- Added the `DefinitiveSigningFailure` contract: only that error, meaning no signature was or will be produced, releases the claim and rejects the payment.
+- Every other throw, timeout, lost response, malformed result or unexpected error is `SIGNER_OUTCOME_UNKNOWN`. The claim is kept as `outcome_unknown`, the call returns `SIGNING_OUTCOME_UNKNOWN` (not retryable), signing is never retried, and owner resolution is required.
+- Unchanged: persisting before submission, the claim kept on persistence failure, the safe release on a policy change, recovery with the original bytes, and no replacement paymentId.
+
+**Tests.** 8 new tests:
+- definitive failure before signing;
+- an ordinary error with no proof;
+- a response lost after signing;
+- four malformed results after signing;
+- owner resolution required, with three invalid acknowledgements refused;
+- no leakage;
+- 2 real-process tests: SIGKILL after the backend completed, followed by two concurrent processes refused; and an ambiguous outcome in one process, after which a later process cannot sign.
+
+There are no sleeps. Mocks only.
