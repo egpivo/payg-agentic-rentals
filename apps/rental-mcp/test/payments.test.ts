@@ -21,6 +21,7 @@ import {
   SignerError,
   StaticPolicySource,
   TRANSITIONS,
+  VOID_GRACE_SEC,
 } from "../src/payments/index.ts";
 import type { ReservationRecord } from "../src/secrets-store.ts";
 import { tempHome } from "./helpers.ts";
@@ -28,6 +29,8 @@ import {
   ASA,
   HookedPolicySource,
   intent,
+  type MockChainEvidence,
+  MockSignerAudit,
   MockSubmitter,
   makeCoordinator,
   NETWORK,
@@ -453,6 +456,7 @@ describe("journal and coordinator", () => {
         state: "proposed",
         authorization: null,
         signingClaim: null,
+        claimResolutions: [],
         signature: null,
         submission: { attempts: 0, lastAttemptAt: null, lastResult: null },
         outcome: null,
@@ -486,6 +490,7 @@ describe("journal and coordinator", () => {
         state: "authorized",
         authorization: { decision: "allow", reasons: [], policyHash: "0".repeat(64), decidedAt: NOW },
         signingClaim: null,
+        claimResolutions: [],
         signature: null,
         submission: { attempts: 0, lastAttemptAt: null, lastResult: null },
         outcome: null,
@@ -718,6 +723,7 @@ describe("Task 005.3.1: expired intents and existing payments", () => {
       state: "proposed",
       authorization: null,
       signingClaim: null,
+      claimResolutions: [],
       signature: null,
       outcome: null,
     });
@@ -739,7 +745,7 @@ describe("Task 005.3.1: expired intents and existing payments", () => {
     assert.equal((backend as MockSigningBackend).calls.length, 1);
     await assert.rejects(coordinator.resolveSigningClaim("pay-000000001", {} as never), payErr("RESOLUTION_NOT_CONFIRMED"));
     const st = await coordinator.resolveSigningClaim("pay-000000001", {
-      ownerConfirmsNoSignatureExists: true,
+      ownerAcknowledgesSignatureMayExist: true,
       evidence: "signer-audit:0001",
       disposition: "abandon",
     });
@@ -823,7 +829,7 @@ describe("Task 005.3.2: ambiguous signing outcomes", () => {
     }
     assert.equal(journalOf(home).payments[0].signingClaim.status, "outcome_unknown", "unconfirmed resolution changes nothing");
     const st = await coordinator.resolveSigningClaim("pay-000000001", {
-      ownerConfirmsNoSignatureExists: true,
+      ownerAcknowledgesSignatureMayExist: true,
       evidence: "signer-audit:0001",
       disposition: "abandon",
     });
@@ -848,7 +854,7 @@ describe("Task 005.3.2: ambiguous signing outcomes", () => {
 });
 
 describe("Task 005.3.3: owner resolution races", () => {
-  const ACK = { ownerConfirmsNoSignatureExists: true as const, evidence: "signer-audit:0042", disposition: "abandon" as const };
+  const ACK = { ownerAcknowledgesSignatureMayExist: true as const, evidence: "signer-audit:0042", disposition: "abandon" as const };
   /** A journal with one claimed, unsigned payment held by `claim`. */
   const seed = async (claim: { pid: number; host: string; status?: "signing" | "outcome_unknown" }) => {
     const home = tempHome();
@@ -864,6 +870,7 @@ describe("Task 005.3.3: owner resolution races", () => {
         state: "authorized",
         authorization: { decision: "allow", reasons: [], policyHash: policyHash(policy()), decidedAt: NOW },
         signingClaim: { claimId: "c-1", claimedAt: NOW, policyHash: policyHash(policy()), status: "signing", ...claim },
+        claimResolutions: [],
         signature: null,
         submission: { attempts: 0, lastAttemptAt: null, lastResult: null },
         outcome: null,
@@ -926,8 +933,10 @@ describe("Task 005.3.3: owner resolution races", () => {
     for (const bad of [
       undefined,
       {},
-      { ...ACK, ownerConfirmsNoSignatureExists: "true" },
-      { ...ACK, ownerConfirmsNoSignatureExists: false },
+      { ...ACK, ownerAcknowledgesSignatureMayExist: "true" },
+      { ...ACK, ownerAcknowledgesSignatureMayExist: false },
+      { evidence: "signer-audit:0042", disposition: "reauthorize", ownerAcknowledgesSignatureMayExist: true },
+      { evidence: "signer-audit:0042", disposition: "void_expired", ownerConfirmsNoSignatureExists: true },
       { ...ACK, evidence: undefined },
       { ...ACK, evidence: "   " },
       { ...ACK, evidence: "short" },
@@ -942,7 +951,7 @@ describe("Task 005.3.3: owner resolution races", () => {
   test("concurrent resolution attempts serialize: exactly one wins; reauthorize then signs once with a fresh authorization", async () => {
     const { home, coordinator, backend } = await seed({ pid: 999_999_999, host: hostname(), status: "outcome_unknown" });
     const other = makeCoordinator({ home });
-    const reauth = { ...ACK, disposition: "reauthorize" as const };
+    const reauth = { ownerConfirmsNoSignatureExists: true as const, evidence: "signer-audit:0042", disposition: "reauthorize" as const };
     const results = await Promise.allSettled([
       coordinator.resolveSigningClaim("pay-000000001", reauth),
       other.coordinator.resolveSigningClaim("pay-000000001", reauth),
@@ -969,5 +978,233 @@ describe("Task 005.3.3: owner resolution races", () => {
     assert.equal((await coordinator.resolveSigningClaim("pay-000000001", ACK)).state, "rejected");
     assert.equal((await coordinator.pay(intent())).state, "rejected");
     assert.equal((backend as MockSigningBackend).calls.length, 0);
+  });
+});
+
+describe("Task 005.3.4: resolution evidence", () => {
+  const PID = "pay-000000001";
+  const ABANDON = { disposition: "abandon" as const, ownerAcknowledgesSignatureMayExist: true as const, evidence: "ticket:OPS-0001" };
+  const REAUTH = { disposition: "reauthorize" as const, ownerConfirmsNoSignatureExists: true as const, evidence: "signer-audit:7781" };
+  const VOID = { disposition: "void_expired" as const, ownerConfirmsChainChecked: true as const, evidence: "indexer:round-55001" };
+  const validUntil = intent().expiresAt + VOID_GRACE_SEC;
+
+  /** A real ambiguous claim: the backend PRODUCED a signature, then the response was lost. */
+  const lostAfterSigning = async () => {
+    const home = tempHome();
+    let now = NOW;
+    const backend = new MockSigningBackend();
+    backend.failAfterSigning = timeout();
+    const c = makeCoordinator({ home, backend, now: () => now });
+    await assert.rejects(c.coordinator.pay(intent()), payErr("SIGNING_OUTCOME_UNKNOWN"));
+    backend.failAfterSigning = null;
+    return { home, ...c, backend, setNow: (t: number) => (now = t) };
+  };
+
+  test("signature produced but response lost → reauthorize refused (signer: signature_exists); only abandon, or void_expired after the window", async () => {
+    const x = await lostAfterSigning();
+    assert.equal(x.backend.produced.length, 1);
+    await assert.rejects(x.coordinator.resolveSigningClaim(PID, REAUTH), payErr("REAUTHORIZE_EVIDENCE_INSUFFICIENT"));
+    await assert.rejects(x.coordinator.resolveSigningClaim(PID, VOID), payErr("VALIDITY_WINDOW_OPEN"));
+    assert.ok(journalOf(x.home).payments[0].signingClaim, "refusals change nothing");
+    assert.equal(journalOf(x.home).payments[0].claimResolutions.length, 0);
+    await assert.rejects(x.coordinator.pay(intent()), payErr("SIGNING_CLAIM_UNRESOLVED"));
+    const st = await x.coordinator.resolveSigningClaim(PID, ABANDON);
+    assert.equal(st.reason, "SIGNING_ABANDONED");
+    const rec = journalOf(x.home).payments[0];
+    assert.equal(rec.claimResolutions[0].signerVerdict, "signature_exists");
+    assert.equal(rec.claimResolutions[0].replacementPermitted, false);
+    assert.equal(x.backend.calls.length, 1, "never signed again");
+  });
+
+  test("transaction signed but not yet submitted (bytes persisted) is never 'resolved': it is recovered with the original bytes", async () => {
+    const home = tempHome();
+    const sub = new MockSubmitter();
+    const c = makeCoordinator({ home, submitter: sub });
+    let writes = 0;
+    const orig = c.journal.update.bind(c.journal);
+    c.journal.update = (fn) => (++writes === 4 ? Promise.reject(Object.assign(new Error("EIO"), { code: "EIO" })) : orig(fn));
+    await assert.rejects(c.coordinator.pay(intent()), payErr("PERSISTENCE_FAILED"));
+    c.journal.update = orig;
+    const signed = journalOf(home).payments[0];
+    assert.equal(signed.state, "signed");
+    assert.equal(sub.submits.length, 0, "not submitted");
+    for (const ack of [ABANDON, REAUTH, VOID]) {
+      await assert.rejects(c.coordinator.resolveSigningClaim(PID, ack), payErr("NO_UNRESOLVED_CLAIM"));
+    }
+    assert.equal((await c.coordinator.pay(intent())).state, "confirmed");
+    assert.deepEqual(sub.submits, [signed.signature.txId]);
+    assert.equal((c.backend as MockSigningBackend).calls.length, 1);
+  });
+
+  test("submitted but unconfirmed is never 'resolved' either: recovery by txId only", async () => {
+    const home = tempHome();
+    const sub = new MockSubmitter();
+    sub.queue.push(async () => {
+      throw timeout();
+    });
+    const c = makeCoordinator({ home, submitter: sub });
+    await assert.rejects(c.coordinator.pay(intent()), payErr("PAYMENT_UNKNOWN"));
+    for (const ack of [ABANDON, REAUTH, VOID]) {
+      await assert.rejects(c.coordinator.resolveSigningClaim(PID, ack), payErr("NO_UNRESOLVED_CLAIM"));
+    }
+    assert.equal((await c.coordinator.recover(PID)).state, "confirmed");
+    assert.equal((c.backend as MockSigningBackend).calls.length, 1);
+  });
+
+  test("still within the validity window: chain absence is not accepted, and is not even asked", async () => {
+    const x = await lostAfterSigning();
+    (x.chainEvidence as MockChainEvidence).answer = "absent_final"; // a (wrong) source claiming absence early
+    for (const t of [NOW, intent().expiresAt, validUntil]) {
+      x.setNow(t);
+      await assert.rejects(x.coordinator.resolveSigningClaim(PID, VOID), payErr("VALIDITY_WINDOW_OPEN"));
+    }
+    assert.equal((x.chainEvidence as MockChainEvidence).queries.length, 0, "temporary absence is never consulted");
+    // reauthorize inside the window still needs the signer, not the chain
+    x.setNow(NOW);
+    await assert.rejects(x.coordinator.resolveSigningClaim(PID, REAUTH), payErr("REAUTHORIZE_EVIDENCE_INSUFFICIENT"));
+    assert.ok(journalOf(x.home).payments[0].signingClaim);
+  });
+
+  test("absent after definitive expiry → void_expired (replacement permitted, same paymentId still never re-signed); unknown/present chain refused", async () => {
+    const x = await lostAfterSigning();
+    x.setNow(validUntil + 1);
+    const chain = x.chainEvidence as MockChainEvidence;
+    await assert.rejects(x.coordinator.resolveSigningClaim(PID, VOID), payErr("CHAIN_ABSENCE_UNPROVEN")); // default unknown
+    chain.answer = "present";
+    await assert.rejects(x.coordinator.resolveSigningClaim(PID, VOID), payErr("PAYMENT_ON_CHAIN"));
+    await assert.rejects(x.coordinator.resolveSigningClaim(PID, REAUTH), payErr("REAUTHORIZE_INTENT_EXPIRED"));
+    assert.ok(journalOf(x.home).payments[0].signingClaim);
+    chain.answer = "absent_final";
+    const st = await x.coordinator.resolveSigningClaim(PID, VOID);
+    assert.equal(st.state, "rejected");
+    assert.equal(st.reason, "VOID_EXPIRED_ABSENT");
+    const rec = journalOf(x.home).payments[0];
+    assert.deepEqual(
+      {
+        disposition: rec.claimResolutions[0].disposition,
+        chain: rec.claimResolutions[0].chainVerdict,
+        signer: rec.claimResolutions[0].signerVerdict,
+        replacementPermitted: rec.claimResolutions[0].replacementPermitted,
+      },
+      { disposition: "void_expired", chain: "absent_final", signer: "signature_exists", replacementPermitted: true },
+    );
+    assert.equal(chain.queries.at(-1)?.validUntil, validUntil);
+    assert.equal((await x.coordinator.pay(intent())).state, "rejected", "no automatic replacement under the same paymentId");
+    assert.equal(x.backend.calls.length, 1);
+  });
+
+  test("signer explicitly confirms no signature → reauthorize; then a fresh authorization signs exactly once", async () => {
+    const home = tempHome();
+    const backend = new MockSigningBackend();
+    backend.fail = new Error("connection reset before key use?"); // ambiguous: no contractual proof
+    const audit = new MockSignerAudit({ backend });
+    const c = makeCoordinator({ home, backend, signerAudit: audit });
+    await assert.rejects(c.coordinator.pay(intent()), payErr("SIGNING_OUTCOME_UNKNOWN"));
+    backend.fail = null;
+    audit.forced = "unknown";
+    await assert.rejects(c.coordinator.resolveSigningClaim(PID, REAUTH), payErr("REAUTHORIZE_EVIDENCE_INSUFFICIENT"));
+    audit.forced = null; // the signer's own record: nothing produced for this payment
+    const st = await c.coordinator.resolveSigningClaim(PID, REAUTH);
+    assert.equal(st.state, "authorized");
+    const mid = journalOf(home).payments[0];
+    assert.equal(mid.authorization, null);
+    assert.equal(mid.claimResolutions[0].signerVerdict, "no_signature");
+    assert.equal(mid.claimResolutions[0].claim.status, "outcome_unknown", "the resolved claim is preserved for audit");
+    assert.equal((await c.coordinator.pay(intent())).state, "confirmed");
+    assert.equal(backend.produced.length, 1);
+    const fin = journalOf(home).payments[0];
+    assert.ok(fin.history.some((h: { note: string | null }) => h.note?.startsWith("signing outcome unknown")));
+    assert.ok(fin.history.some((h: { note: string | null }) => h.note?.includes("owner resolution (reauthorize)")));
+    assert.equal(fin.claimResolutions.length, 1, "audit trail kept after the payment completed");
+  });
+
+  test("no signer audit configured → reauthorize is impossible (fail closed); abandon still works", async () => {
+    const home = tempHome();
+    const backend = new MockSigningBackend();
+    backend.failAfterSigning = timeout();
+    const c = makeCoordinator({ home, backend });
+    // remove the signer audit entirely
+    (c.coordinator as unknown as { d: { signerAudit?: unknown } }).d.signerAudit = undefined;
+    await assert.rejects(c.coordinator.pay(intent()), payErr("SIGNING_OUTCOME_UNKNOWN"));
+    await assert.rejects(c.coordinator.resolveSigningClaim(PID, REAUTH), payErr("REAUTHORIZE_EVIDENCE_INSUFFICIENT"));
+    // a source that throws, or answers garbage, is "unknown" too
+    for (const bad of [{ verdict: async () => Promise.reject(new Error("down")) }, { verdict: async () => "yes" }]) {
+      (c.coordinator as unknown as { d: { signerAudit?: unknown } }).d.signerAudit = bad;
+      await assert.rejects(c.coordinator.resolveSigningClaim(PID, REAUTH), payErr("REAUTHORIZE_EVIDENCE_INSUFFICIENT"));
+    }
+    assert.equal((await c.coordinator.resolveSigningClaim(PID, ABANDON)).state, "rejected");
+  });
+
+  test("two resolvers reauthorize concurrently (barrier between evidence and lock): exactly one wins; concurrent pay() signs once", async () => {
+    const home = tempHome();
+    const backend = new MockSigningBackend();
+    backend.fail = new Error("ambiguous");
+    const c1 = makeCoordinator({ home, backend });
+    await assert.rejects(c1.coordinator.pay(intent()), payErr("SIGNING_OUTCOME_UNKNOWN"));
+    backend.fail = null;
+    // both resolvers pass the evidence stage, then wait at the barrier before the locked update
+    const gate = deferred<void>();
+    let arrived = 0;
+    const bothIn = deferred<void>();
+    const gatedAudit = {
+      verdict: async () => {
+        if (++arrived === 2) bothIn.resolve();
+        await gate.promise;
+        return "no_signature" as const;
+      },
+    };
+    const c2 = makeCoordinator({ home, signerAudit: gatedAudit });
+    (c1.coordinator as unknown as { d: { signerAudit?: unknown } }).d.signerAudit = gatedAudit;
+    const r1 = c1.coordinator.resolveSigningClaim(PID, REAUTH);
+    const r2 = c2.coordinator.resolveSigningClaim(PID, REAUTH);
+    await bothIn.promise;
+    gate.resolve();
+    const results = await Promise.allSettled([r1, r2]);
+    assert.equal(results.filter((r) => r.status === "fulfilled").length, 1);
+    const loser = results.find((r) => r.status === "rejected") as PromiseRejectedResult;
+    assert.ok(payErr("NO_UNRESOLVED_CLAIM")(loser.reason));
+    assert.equal(journalOf(home).payments[0].claimResolutions.length, 1, "one resolution recorded");
+    const pays = await Promise.allSettled([c1.coordinator.pay(intent()), c2.coordinator.pay(intent())]);
+    assert.ok(pays.some((p) => p.status === "fulfilled" && p.value.state === "confirmed"));
+    const produced = backend.produced.length + (c2.backend as MockSigningBackend).produced.length;
+    assert.equal(produced, 1, "no duplicate signature");
+  });
+
+  test("reauthorization followed by recovery: lost submit after the fresh signature is recovered by txId, one signature", async () => {
+    const home = tempHome();
+    const backend = new MockSigningBackend();
+    backend.fail = new Error("ambiguous");
+    const sub = new MockSubmitter();
+    const c = makeCoordinator({ home, backend, submitter: sub });
+    await assert.rejects(c.coordinator.pay(intent()), payErr("SIGNING_OUTCOME_UNKNOWN"));
+    backend.fail = null;
+    await c.coordinator.resolveSigningClaim(PID, REAUTH);
+    sub.queue.push(async (req) => {
+      sub.record(req.txId);
+      throw timeout();
+    });
+    await assert.rejects(c.coordinator.pay(intent()), payErr("PAYMENT_UNKNOWN"));
+    const restarted = makeCoordinator({ home, submitter: sub });
+    assert.deepEqual(
+      (await restarted.coordinator.recoverAll()).map((s) => s.state),
+      ["confirmed"],
+    );
+    assert.equal(backend.produced.length, 1);
+    assert.equal((restarted.backend as MockSigningBackend).calls.length, 0);
+    assert.equal(journalOf(home).payments[0].claimResolutions.length, 1);
+  });
+
+  test("abandoned payment can never be signed again: no later resolution, no pay(), no recovery", async () => {
+    const x = await lostAfterSigning();
+    await x.coordinator.resolveSigningClaim(PID, ABANDON);
+    for (const ack of [REAUTH, VOID, ABANDON]) {
+      await assert.rejects(x.coordinator.resolveSigningClaim(PID, ack), payErr("NO_UNRESOLVED_CLAIM"));
+    }
+    x.setNow(validUntil + 1);
+    (x.chainEvidence as MockChainEvidence).answer = "absent_final";
+    await assert.rejects(x.coordinator.resolveSigningClaim(PID, VOID), payErr("NO_UNRESOLVED_CLAIM"));
+    assert.equal((await x.coordinator.pay(intent())).state, "rejected");
+    assert.deepEqual(await x.coordinator.recoverAll(), []);
+    assert.equal(x.backend.calls.length, 1);
   });
 });

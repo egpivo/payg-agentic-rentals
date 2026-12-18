@@ -127,12 +127,14 @@ export class MockSigningBackend implements SigningBackend {
   malformedAfterSigning: unknown = undefined;
   /** Every signature actually produced (whether or not the caller received it). */
   readonly produced: string[] = [];
+  readonly producedFor: string[] = [];
   constructor(private readonly seed: Buffer = randomBytes(32)) {}
   async sign(intent: PaymentIntent): Promise<SignedPayment> {
     this.calls.push(intent.paymentId);
     if (this.fail) throw this.fail;
     const out = this.produce(intent);
     this.produced.push(out.txId);
+    this.producedFor.push(intent.paymentId);
     if (this.failAfterSigning) throw this.failAfterSigning;
     if (this.malformedAfterSigning !== undefined) return this.malformedAfterSigning as SignedPayment;
     return out;

@@ -3,6 +3,8 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { Redactor, stderrLogger } from "../src/log.ts";
 import {
+  type ChainEvidence,
+  type ChainVerdict,
   GuardedSigner,
   MockSigningBackend,
   PaymentAuthority,
@@ -12,6 +14,8 @@ import {
   type PaymentSubmitter,
   type PolicySource,
   registerJournalSecrets,
+  type SignerAudit,
+  type SignerAuditVerdict,
   type SpendingPolicy,
   StaticPolicySource,
   type SubmitRequest,
@@ -95,6 +99,36 @@ export class MockSubmitter implements PaymentSubmitter {
   }
 }
 
+/**
+ * TEST ONLY signer audit. Answers from what a mock backend actually produced (or from a file of
+ * produced signatures, for child processes). `forced` overrides the answer.
+ */
+export class MockSignerAudit implements SignerAudit {
+  forced: SignerAuditVerdict | null = null;
+  readonly queries: string[] = [];
+  constructor(private readonly source: { backend?: MockSigningBackend | null; producedFile?: string }) {}
+  async verdict(q: { paymentId: string }): Promise<SignerAuditVerdict> {
+    this.queries.push(q.paymentId);
+    if (this.forced) return this.forced;
+    if (this.source.producedFile) {
+      const lines = existsSync(this.source.producedFile) ? readFileSync(this.source.producedFile, "utf8").split("\n") : [];
+      return lines.some((l) => l.split(" ")[1] === q.paymentId) ? "signature_exists" : "no_signature";
+    }
+    if (!this.source.backend) return "unknown";
+    return this.source.backend.producedFor.includes(q.paymentId) ? "signature_exists" : "no_signature";
+  }
+}
+
+/** TEST ONLY chain evidence: answers whatever the test sets (default "unknown"). */
+export class MockChainEvidence implements ChainEvidence {
+  answer: ChainVerdict = "unknown";
+  readonly queries: { validUntil: number; nowSec: number }[] = [];
+  async verdict(q: { validUntil: number; nowSec: number }): Promise<ChainVerdict> {
+    this.queries.push({ validUntil: q.validUntil, nowSec: q.nowSec });
+    return this.answer;
+  }
+}
+
 export function makeCoordinator(opts: {
   home: string;
   policySource?: PolicySource;
@@ -103,6 +137,8 @@ export function makeCoordinator(opts: {
   sessionId?: string;
   now?: () => number;
   syncDir?: (dir: string) => Promise<void>;
+  signerAudit?: SignerAudit;
+  chainEvidence?: ChainEvidence;
 }) {
   const lines: string[] = [];
   const redactor = new Redactor();
@@ -114,6 +150,8 @@ export function makeCoordinator(opts: {
   const backend = opts.backend === undefined ? new MockSigningBackend() : opts.backend;
   const signer = new GuardedSigner(backend, policySource, authority.verifier(), nowSec);
   const submitter = opts.submitter ?? new MockSubmitter();
+  const signerAudit = opts.signerAudit ?? new MockSignerAudit({ backend });
+  const chainEvidence = opts.chainEvidence ?? new MockChainEvidence();
   const coordinator = new PaymentCoordinator({
     journal,
     policy: policySource,
@@ -125,8 +163,10 @@ export function makeCoordinator(opts: {
     nowSec,
     log,
     redactor,
+    signerAudit,
+    chainEvidence,
   });
-  return { coordinator, journal, authority, signer, backend, submitter, lines, redactor };
+  return { coordinator, journal, authority, signer, backend, submitter, lines, redactor, signerAudit, chainEvidence };
 }
 
 /**

@@ -30,6 +30,7 @@ import { randomUUID } from "node:crypto";
 import { hostname } from "node:os";
 import type { Logger, Redactor } from "../log.ts";
 import { StoreError } from "../protected-file.ts";
+import { askChain, askSigner, type ChainEvidence, type SignerAudit, signatureValidUntil } from "./evidence.ts";
 import { assertBinding, IntentError, intentHash, type PaymentIntent, validateIntent } from "./intent.ts";
 import { type JournalData, PaymentJournal, type PaymentRecord } from "./journal.ts";
 import { evaluatePolicy, loadPolicySnapshot, type PaymentAuthority, type PolicySource, utcDay } from "./policy.ts";
@@ -99,6 +100,10 @@ export interface CoordinatorDeps {
   nowSec: () => number;
   log: Logger;
   redactor: Redactor;
+  /** Signer-side audit evidence for owner resolution (absent → "unknown", fail closed). */
+  signerAudit?: SignerAudit;
+  /** Chain-side evidence for owner resolution (absent → "unknown", fail closed). */
+  chainEvidence?: ChainEvidence;
 }
 
 /** Register signed bytes with the redactor whenever the journal is loaded. */
@@ -106,16 +111,40 @@ export const registerJournalSecrets = (redactor: Redactor) => (d: JournalData) =
   for (const p of d.payments) if (p.signature) redactor.add(p.signature.signedTxnB64);
 };
 
-/** Owner-only resolution input (see resolveSigningClaim). */
-export interface ClaimResolution {
-  /** The owner asserts, from evidence outside this process, that no signature exists or will be used. */
-  ownerConfirmsNoSignatureExists: true;
-  /** Reference to that evidence (signer audit-log entry, chain query, ticket). Recorded in history. */
-  evidence: string;
-  disposition: "abandon" | "reauthorize";
-  /** Required for claims held on another host: the remote signer is confirmed stopped. */
-  remoteSignerConfirmedStopped?: true;
-}
+/**
+ * Owner-only resolution input (see resolveSigningClaim). Each disposition carries the owner's
+ * explicit statement; the coordinator additionally VERIFIES the evidence it can check.
+ */
+export type ClaimResolution = { evidence: string; remoteSignerConfirmedStopped?: true } & (
+  | {
+      /** Conservative: the payment is rejected and never signed again. A signature may exist. */
+      disposition: "abandon";
+      ownerAcknowledgesSignatureMayExist: true;
+    }
+  | {
+      /** Same paymentId may be signed again after a fresh authorization. Requires signer audit = no_signature. */
+      disposition: "reauthorize";
+      ownerConfirmsNoSignatureExists: true;
+    }
+  | {
+      /** Any earlier signature is void: window closed + definitive chain absence. Replacement (new paymentId) permitted. */
+      disposition: "void_expired";
+      ownerConfirmsChainChecked: true;
+    }
+);
+
+const RESOLUTION_MESSAGES: Record<string, string> = {
+  UNKNOWN_PAYMENT: "no such payment",
+  NO_UNRESOLVED_CLAIM: "the payment has no unresolved signing claim",
+  CLAIM_OWNER_ALIVE: "the process holding the signing claim is still alive; it may still sign",
+  REMOTE_EVIDENCE_REQUIRED: "the claim is held on another host; external evidence that its signer stopped is required",
+  REAUTHORIZE_EVIDENCE_INSUFFICIENT:
+    "the signer has not established that no signature exists; use abandon, or void_expired after the validity window",
+  REAUTHORIZE_INTENT_EXPIRED: "the intent has expired; it cannot be re-signed (use void_expired or abandon)",
+  VALIDITY_WINDOW_OPEN: "an earlier signature could still be valid; wait until the validity window has closed",
+  CHAIN_ABSENCE_UNPROVEN: "definitive chain absence after the validity window has not been established",
+  PAYMENT_ON_CHAIN: "a matching transfer exists on chain; this claim must be reconciled, not resolved",
+};
 
 export class PaymentCoordinator {
   private readonly inflight = new Map<string, Promise<PaymentStatus>>();
@@ -188,6 +217,7 @@ export class PaymentCoordinator {
         state: "proposed",
         authorization: null,
         signingClaim: null,
+        claimResolutions: [],
         signature: null,
         submission: { attempts: 0, lastAttemptAt: null, lastResult: null },
         outcome: null,
@@ -242,71 +272,122 @@ export class PaymentCoordinator {
   }
 
   /**
-   * OWNER-ONLY explicit resolution of an unfinished or ambiguous signing claim (Task 005.3.3).
-   * Never exposed as an MCP tool, never automatic. Safe across processes:
-   * - The whole decision runs inside ONE locked journal update, re-reading the claim there, so
-   *   concurrent resolvers serialize: exactly one succeeds, the others get NO_UNRESOLVED_CLAIM.
-   * - Same host: refused (CLAIM_OWNER_ALIVE) while the recorded PID is alive, or while this
-   *   process itself is still inside the signing flight. A reused PID also refuses (fail closed).
-   * - Other host: liveness can never be inferred; refused unless the owner additionally confirms,
-   *   from external evidence, that the remote signer has stopped (REMOTE_EVIDENCE_REQUIRED).
-   * - Requires ownerConfirmsNoSignatureExists: true and a non-empty evidence reference.
-   * disposition "abandon" → rejected (SIGNING_ABANDONED). "reauthorize" → back to an unclaimed,
-   * UNAUTHORIZED `authorized` record: the next pay() must obtain a fresh authorization (current
-   * policy, spend limits re-evaluated) and a new claim before anything is signed.
+   * OWNER-ONLY explicit resolution of an unfinished or ambiguous signing claim. Never an MCP tool,
+   * never automatic. pay()/recover() never bypass a claim.
+   *
+   * Preconditions for EVERY disposition (re-checked inside the journal lock):
+   * - the payment is `authorized`, holds a claim and has no persisted signature (signed /
+   *   submitted / unknown payments are recovered with their original bytes, never resolved here);
+   * - same host: the holder PID is not alive and this process is not mid-flight (CLAIM_OWNER_ALIVE);
+   *   other host: the owner confirms the remote signer stopped (REMOTE_EVIDENCE_REQUIRED).
+   *
+   * abandon      → rejected (SIGNING_ABANDONED). No signer/chain evidence needed: it only
+   *                removes the ability to sign. A signature may exist; no replacement is permitted.
+   * reauthorize  → `authorized` with no claim/authorization; the next pay() needs a fresh
+   *                authorization. Requires: intent unexpired AND SignerAudit = "no_signature".
+   *                Chain absence is NOT accepted here (temporary absence proves nothing).
+   * void_expired → rejected (VOID_EXPIRED_ABSENT, replacementPermitted). Requires: now past the
+   *                signature validity window (intent.expiresAt + VOID_GRACE_SEC) AND
+   *                ChainEvidence = "absent_final". A replacement needs a NEW paymentId, created
+   *                explicitly by the owner; nothing here creates one.
+   *
+   * Async evidence is gathered first; then one locked update re-verifies that the SAME claim is
+   * still unresolved, so concurrent resolvers serialize (losers: NO_UNRESOLVED_CLAIM). Every
+   * resolution is appended to `claimResolutions` with the claim, verdicts and evidence reference.
    */
   async resolveSigningClaim(paymentId: string, ack: ClaimResolution): Promise<PaymentStatus> {
-    if (
-      ack?.ownerConfirmsNoSignatureExists !== true ||
-      typeof ack.evidence !== "string" ||
-      ack.evidence.trim().length < 8 ||
-      (ack.disposition !== "abandon" && ack.disposition !== "reauthorize")
-    ) {
+    const a = ack as Partial<Record<string, unknown>> | undefined;
+    const confirmed =
+      !!a &&
+      typeof a.evidence === "string" &&
+      a.evidence.trim().length >= 8 &&
+      ((a.disposition === "abandon" && a.ownerAcknowledgesSignatureMayExist === true) ||
+        (a.disposition === "reauthorize" && a.ownerConfirmsNoSignatureExists === true) ||
+        (a.disposition === "void_expired" && a.ownerConfirmsChainChecked === true));
+    if (!confirmed) {
       throw new PaymentError(
         "RESOLUTION_NOT_CONFIRMED",
-        "explicit confirmation, an evidence reference and a disposition are required",
+        "a disposition with its explicit owner statement and an evidence reference is required",
         false,
         paymentId,
       );
     }
-    const now = this.d.nowSec();
-    const out = (await this.journal((d) => {
-      const r = d.payments.find((p) => p.paymentId === paymentId);
-      if (!r) return { error: "UNKNOWN_PAYMENT" as const };
+    const refuse = (code: string): never => {
+      this.d.log.warn("payment.claim_resolution_refused", { paymentId, code });
+      throw new PaymentError(
+        code,
+        RESOLUTION_MESSAGES[code] ?? "refused",
+        code === "CLAIM_OWNER_ALIVE" || code === "VALIDITY_WINDOW_OPEN",
+        paymentId,
+      );
+    };
+    const holderCheck = (r: PaymentRecord): string | null => {
       const c = r.signingClaim;
-      if (r.state !== "authorized" || !c || r.signature) return { error: "NO_UNRESOLVED_CLAIM" as const };
+      if (r.state !== "authorized" || !c || r.signature) return "NO_UNRESOLVED_CLAIM";
       if (c.host === HOST) {
         const ownFlight = c.pid === process.pid && this.inflight.has(paymentId);
-        if (ownFlight || (c.pid !== process.pid && pidAlive(c.pid))) return { error: "CLAIM_OWNER_ALIVE" as const };
+        if (ownFlight || (c.pid !== process.pid && pidAlive(c.pid))) return "CLAIM_OWNER_ALIVE";
       } else if (ack.remoteSignerConfirmedStopped !== true) {
-        return { error: "REMOTE_EVIDENCE_REQUIRED" as const };
+        return "REMOTE_EVIDENCE_REQUIRED";
       }
-      const note = `owner resolution (${ack.disposition}): ${ack.evidence.trim().slice(0, 200)}`;
-      if (ack.disposition === "abandon") {
-        PaymentJournal.transition(
-          r,
-          "rejected",
-          now,
-          { signingClaim: null, outcome: { code: "SIGNING_ABANDONED", evidence: note, at: now } },
-          note,
-        );
+      return null;
+    };
+
+    // 1. snapshot + preconditions (cheap, before asking external evidence sources)
+    const snap = (await this.journal((d) => d.payments.find((p) => p.paymentId === paymentId) ?? null)) as PaymentRecord | null;
+    if (!snap) refuse("UNKNOWN_PAYMENT");
+    const rec0 = snap as PaymentRecord;
+    const pre = holderCheck(rec0);
+    if (pre) refuse(pre);
+    const claim0 = rec0.signingClaim as NonNullable<PaymentRecord["signingClaim"]>;
+
+    // 2. evidence, per disposition
+    const now = this.d.nowSec();
+    const signerVerdict = await askSigner(this.d.signerAudit, { paymentId, intentHash: rec0.intentHash, claimId: claim0.claimId });
+    let chainVerdict: "absent_final" | "present" | "unknown" | "not_checked" = "not_checked";
+    if (ack.disposition === "reauthorize") {
+      if (!(now < rec0.intent.expiresAt)) refuse("REAUTHORIZE_INTENT_EXPIRED");
+      if (signerVerdict !== "no_signature") refuse("REAUTHORIZE_EVIDENCE_INSUFFICIENT");
+    } else if (ack.disposition === "void_expired") {
+      const validUntil = signatureValidUntil(rec0.intent);
+      if (!(now > validUntil)) refuse("VALIDITY_WINDOW_OPEN");
+      chainVerdict = await askChain(this.d.chainEvidence, { intent: rec0.intent, notBefore: claim0.claimedAt, validUntil, nowSec: now });
+      if (chainVerdict === "present") refuse("PAYMENT_ON_CHAIN");
+      if (chainVerdict !== "absent_final") refuse("CHAIN_ABSENCE_UNPROVEN");
+    }
+
+    // 3. one locked update: the SAME claim must still be unresolved; then transition + audit entry
+    const evidence = (ack.evidence as string).trim().slice(0, 200);
+    const out = (await this.journal((d) => {
+      const r = d.payments.find((p) => p.paymentId === paymentId) as PaymentRecord;
+      const again = holderCheck(r);
+      if (again) return { error: again };
+      if (r.signingClaim?.claimId !== claim0.claimId) return { error: "NO_UNRESOLVED_CLAIM" };
+      const at = this.d.nowSec();
+      r.claimResolutions.push({
+        claim: { ...(r.signingClaim as NonNullable<PaymentRecord["signingClaim"]>) },
+        disposition: ack.disposition,
+        evidence,
+        signerVerdict,
+        chainVerdict,
+        replacementPermitted: ack.disposition === "void_expired",
+        resolvedAt: at,
+        resolverPid: process.pid,
+        resolverHost: HOST,
+      });
+      const note = `owner resolution (${ack.disposition}) of claim ${claim0.claimId}: ${evidence}`;
+      if (ack.disposition === "reauthorize") {
+        PaymentJournal.transition(r, "authorized", at, { signingClaim: null, authorization: null }, note);
       } else {
-        PaymentJournal.transition(r, "authorized", now, { signingClaim: null, authorization: null }, note);
+        const code = ack.disposition === "abandon" ? "SIGNING_ABANDONED" : "VOID_EXPIRED_ABSENT";
+        PaymentJournal.transition(r, "rejected", at, { signingClaim: null, outcome: { code, evidence: note, at } }, note);
       }
       return { record: r };
     })) as { error: string } | { record: PaymentRecord };
-    if ("error" in out) {
-      const msg: Record<string, string> = {
-        UNKNOWN_PAYMENT: "no such payment",
-        NO_UNRESOLVED_CLAIM: "the payment has no unresolved signing claim",
-        CLAIM_OWNER_ALIVE: "the process holding the signing claim is still alive; it may still sign",
-        REMOTE_EVIDENCE_REQUIRED: "the claim is held on another host; external evidence that its signer stopped is required",
-      };
-      this.d.log.warn("payment.claim_resolution_refused", { paymentId, code: out.error });
-      throw new PaymentError(out.error, msg[out.error] ?? "refused", out.error === "CLAIM_OWNER_ALIVE", paymentId);
-    }
-    this.d.log.warn("payment.claim_resolved", { paymentId, disposition: ack.disposition, state: out.record.state });
-    return publicStatus(out.record);
+    if ("error" in out) refuse(out.error);
+    const done = (out as { record: PaymentRecord }).record;
+    this.d.log.warn("payment.claim_resolved", { paymentId, disposition: ack.disposition, state: done.state, signerVerdict, chainVerdict });
+    return publicStatus(done);
   }
 
   private async authorizeSignSubmit(rec: PaymentRecord): Promise<PaymentStatus> {

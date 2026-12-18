@@ -30,6 +30,29 @@ export const TRANSITIONS: Readonly<Record<PaymentState, readonly PaymentState[]>
 };
 export const canTransition = (from: PaymentState, to: PaymentState) => TRANSITIONS[from].includes(to);
 
+export const SigningClaim = z.strictObject({
+  claimId: z.string(),
+  pid: z.number().int(),
+  host: z.string(),
+  claimedAt: z.number().int(),
+  policyHash: z.string(),
+  /** outcome_unknown: the backend was invoked and its result is ambiguous (Task 005.3.2). */
+  status: z.enum(["signing", "outcome_unknown"]).default("signing"),
+});
+
+export const ClaimResolutionEntry = z.strictObject({
+  claim: SigningClaim,
+  disposition: z.enum(["abandon", "reauthorize", "void_expired"]),
+  evidence: z.string(),
+  signerVerdict: z.enum(["no_signature", "signature_exists", "unknown"]),
+  chainVerdict: z.enum(["absent_final", "present", "unknown", "not_checked"]),
+  /** Only void_expired sets this: a replacement payment (NEW paymentId, chosen by the owner) is safe. */
+  replacementPermitted: z.boolean(),
+  resolvedAt: z.number().int(),
+  resolverPid: z.number().int(),
+  resolverHost: z.string(),
+});
+
 export const PaymentRecord = z.strictObject({
   paymentId: z.string(),
   providerUrl: z.string(),
@@ -51,18 +74,9 @@ export const PaymentRecord = z.strictObject({
    * signed bytes are persisted, when the payment is rejected, or when the guard refused BEFORE the
    * backend was called. A claim left by a crashed process is never taken over automatically.
    */
-  signingClaim: z
-    .strictObject({
-      claimId: z.string(),
-      pid: z.number().int(),
-      host: z.string(),
-      claimedAt: z.number().int(),
-      policyHash: z.string(),
-      /** outcome_unknown: the backend was invoked and its result is ambiguous (Task 005.3.2). */
-      status: z.enum(["signing", "outcome_unknown"]).default("signing"),
-    })
-    .nullable()
-    .default(null),
+  signingClaim: SigningClaim.nullable().default(null),
+  /** Append-only audit of every owner resolution of a signing claim (Task 005.3.4). */
+  claimResolutions: z.array(ClaimResolutionEntry).default([]),
   signature: z.strictObject({ txId: z.string(), signedTxnB64: z.string(), signerId: z.string(), signedAt: z.number().int() }).nullable(),
   submission: z.strictObject({
     attempts: z.number().int(),

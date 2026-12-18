@@ -217,7 +217,10 @@ describe("payment recovery across real process restarts", () => {
     const resolved = f.journal().payments[0];
     assert.equal(resolved.signingClaim, null);
     assert.equal(resolved.authorization, null, "the old authorization is void");
-    assert.match(resolved.history.at(-1).note, /owner resolution \(reauthorize\): signer-audit:0002/);
+    assert.match(resolved.history.at(-1).note, /owner resolution \(reauthorize\) of claim [0-9a-f-]+: signer-audit:0002/);
+    assert.equal(resolved.claimResolutions.length, 1, "exactly one resolution recorded");
+    assert.equal(resolved.claimResolutions[0].signerVerdict, "no_signature", "A died before producing: verified by the signer audit");
+    assert.equal(resolved.claimResolutions[0].claim.status, "signing");
 
     // Third process: fresh authorization + new claim → signs exactly once.
     const c = JSON.parse((await run("pay-timeout", home)).out);

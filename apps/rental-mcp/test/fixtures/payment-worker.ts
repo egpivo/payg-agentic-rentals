@@ -16,7 +16,7 @@
 import { once } from "node:events";
 import { appendFileSync } from "node:fs";
 import { MockSigningBackend, type PaymentIntent } from "../../src/payments/index.ts";
-import { intent, MockSubmitter, makeCoordinator, NOW } from "../payment-fixtures.ts";
+import { intent, MockSignerAudit, MockSubmitter, makeCoordinator, NOW } from "../payment-fixtures.ts";
 
 const [mode, home, ledgerFile, signLog] = process.argv.slice(2);
 
@@ -29,7 +29,7 @@ class LoggedBackend extends MockSigningBackend {
       process.stdin.destroy(); // do not keep the event loop alive
     }
     const out = await super.sign(i);
-    appendFileSync(`${signLog}.produced`, `${process.pid} ${out.txId}\n`); // a signature now exists
+    appendFileSync(`${signLog}.produced`, `${process.pid} ${i.paymentId} ${out.txId}\n`); // a signature now exists
     if (mode === "pay-signed-crash") {
       process.stdout.write("SIGNED\n");
       await new Promise(() => {}); // never returns; parent kills us
@@ -56,19 +56,27 @@ if (mode === "pay-crash") {
     throw timeout();
   });
 }
-const { coordinator } = makeCoordinator({ home, backend: new LoggedBackend(Buffer.alloc(32, 1)), submitter: sub, now: () => NOW });
+// Signer audit from the shared file of signatures actually produced by any process.
+const signerAudit = new MockSignerAudit({ producedFile: `${signLog}.produced` });
+const { coordinator } = makeCoordinator({
+  home,
+  backend: new LoggedBackend(Buffer.alloc(32, 1)),
+  submitter: sub,
+  now: () => NOW,
+  signerAudit,
+});
 
 if (mode === "resolve-noack" || mode === "resolve-reauth") {
   const ack =
     mode === "resolve-noack"
-      ? { evidence: "signer-audit:0001", disposition: "reauthorize" }
+      ? { evidence: "signer-audit:0001", disposition: "reauthorize" } // no owner statement
       : { ownerConfirmsNoSignatureExists: true, evidence: "signer-audit:0002", disposition: "reauthorize" };
   const out = await coordinator.resolveSigningClaim(intent().paymentId, ack as never).catch((e) => ({ code: e.code }));
   process.stdout.write(JSON.stringify(out));
 } else if (mode === "resolve") {
   const out = await coordinator
     .resolveSigningClaim(intent().paymentId, {
-      ownerConfirmsNoSignatureExists: true,
+      ownerAcknowledgesSignatureMayExist: true,
       evidence: "signer-audit:0001",
       disposition: "abandon",
     })
