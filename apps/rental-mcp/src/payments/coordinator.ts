@@ -1,0 +1,368 @@
+// Payment coordinator (Task 005.3): the only path from a payment intent to a submitted payment.
+//
+//   pay(intent):  validate → journal(proposed) → policy (under the journal lock, with cumulative
+//                 spend) → authorized → GuardedSigner → journal(signed: txId + bytes) →
+//                 journal(submitted) → submitter.submit → confirmed | unknown | rejected
+//
+// Invariants
+// - Nothing is signed without a fresh authorization from PaymentAuthority, and nothing is
+//   submitted unless the signed bytes and txId are durably in the journal first.
+// - A paymentId is bound to one intent hash; reusing it with other parameters is refused.
+// - Once signed, a payment is NEVER signed again: retries and recovery resubmit the same bytes or
+//   look up the same txId. A lost response leaves it `unknown`, not failed.
+// - Transitions are monotonic (see journal.ts); a late result never regresses a terminal state.
+// - Signed bytes never leave the core: public views expose only non-secret fields.
+import type { Logger, Redactor } from "../log.ts";
+import { StoreError } from "../protected-file.ts";
+import { assertBinding, IntentError, intentHash, type PaymentIntent, validateIntent } from "./intent.ts";
+import { type JournalData, PaymentJournal, type PaymentRecord } from "./journal.ts";
+import { evaluatePolicy, type PaymentAuthority, type PolicySource, policyHash, utcDay } from "./policy.ts";
+import { type GuardedSigner, SignerError } from "./signer.ts";
+import type { PaymentSubmitter, SubmitRequest, SubmitResult } from "./submitter.ts";
+
+export class PaymentError extends Error {
+  constructor(
+    readonly code: string,
+    message: string,
+    readonly retryable: boolean,
+    readonly paymentId?: string,
+  ) {
+    super(message);
+  }
+}
+
+/** The only view of a payment that may leave the payment core (tool output, logs). */
+export interface PaymentStatus {
+  paymentId: string;
+  rentalId: string;
+  state: PaymentRecord["state"];
+  amount: string;
+  asaId: string;
+  recipient: string;
+  network: string;
+  txId: string | null;
+  reason: string | null;
+}
+
+export const publicStatus = (r: PaymentRecord): PaymentStatus => ({
+  paymentId: r.paymentId,
+  rentalId: r.intent.rentalId,
+  state: r.state,
+  amount: r.intent.amount,
+  asaId: r.intent.asset.asaId,
+  recipient: r.intent.recipient,
+  network: r.intent.network,
+  txId: r.signature?.txId ?? null,
+  reason: r.outcome?.code ?? (r.authorization?.decision === "deny" ? r.authorization.reasons.join(",") : null),
+});
+
+const COUNTED = new Set(["authorized", "signed", "submitted", "unknown", "confirmed"]);
+
+export interface CoordinatorDeps {
+  journal: PaymentJournal;
+  policy: PolicySource;
+  authority: PaymentAuthority;
+  signer: GuardedSigner;
+  submitter: PaymentSubmitter;
+  /** Binding of this wallet/session. */
+  binding: { providerUrl: string; network: string; payer: string };
+  sessionId: string;
+  nowSec: () => number;
+  log: Logger;
+  redactor: Redactor;
+}
+
+/** Register signed bytes with the redactor whenever the journal is loaded. */
+export const registerJournalSecrets = (redactor: Redactor) => (d: JournalData) => {
+  for (const p of d.payments) if (p.signature) redactor.add(p.signature.signedTxnB64);
+};
+
+export class PaymentCoordinator {
+  private readonly inflight = new Map<string, Promise<PaymentStatus>>();
+
+  constructor(private readonly d: CoordinatorDeps) {
+    if (d.journal.providerUrl !== d.binding.providerUrl) throw new Error("journal and binding use different provider URLs");
+  }
+
+  /** Single-flight per paymentId inside this process (cross-process safety comes from the journal). */
+  private once(paymentId: string, fn: () => Promise<PaymentStatus>) {
+    const cur = this.inflight.get(paymentId);
+    if (cur) return cur;
+    const p = fn().finally(() => this.inflight.delete(paymentId));
+    this.inflight.set(paymentId, p);
+    return p;
+  }
+
+  async status(paymentId: string): Promise<PaymentStatus> {
+    const rec = (await this.journal((d) => d.payments.find((p) => p.paymentId === paymentId) ?? null)) as PaymentRecord | null;
+    if (!rec) throw new PaymentError("UNKNOWN_PAYMENT", "no such payment", false, paymentId);
+    return publicStatus(rec);
+  }
+
+  pay(raw: PaymentIntent): Promise<PaymentStatus> {
+    let intent: PaymentIntent;
+    try {
+      intent = validateIntent(raw, this.d.nowSec());
+      assertBinding(intent, this.d.binding);
+    } catch (e) {
+      const code = e instanceof IntentError ? e.code : "INTENT_INVALID";
+      return Promise.reject(new PaymentError(code, "payment intent rejected", false, (raw as { paymentId?: string })?.paymentId));
+    }
+    return this.once(intent.paymentId, () => this.run(intent));
+  }
+
+  /** Resolve every payment whose outcome is open (signed / submitted / unknown) without signing. */
+  async recoverAll(): Promise<PaymentStatus[]> {
+    const open = (await this.journal((d) =>
+      d.payments.filter((p) => ["signed", "submitted", "unknown"].includes(p.state)),
+    )) as PaymentRecord[];
+    const out: PaymentStatus[] = [];
+    for (const r of open) out.push(await this.recover(r.paymentId));
+    return out;
+  }
+
+  recover(paymentId: string): Promise<PaymentStatus> {
+    return this.once(paymentId, async () => {
+      const rec = (await this.journal((d) => d.payments.find((p) => p.paymentId === paymentId) ?? null)) as PaymentRecord | null;
+      if (!rec) throw new PaymentError("UNKNOWN_PAYMENT", "no such payment", false, paymentId);
+      return this.resolveSigned(rec, "lookup");
+    });
+  }
+
+  // ---------------------------------------------------------------- pipeline
+  private async run(intent: PaymentIntent): Promise<PaymentStatus> {
+    const now = this.d.nowSec();
+    const hash = intentHash(intent);
+    // 1. propose (or find): one paymentId ↔ one intent hash
+    const rec = (await this.journal((d) => {
+      const found = d.payments.find((p) => p.paymentId === intent.paymentId);
+      if (found) return found;
+      const fresh: PaymentRecord = {
+        paymentId: intent.paymentId,
+        providerUrl: this.d.binding.providerUrl,
+        sessionId: this.d.sessionId,
+        intent,
+        intentHash: hash,
+        state: "proposed",
+        authorization: null,
+        signature: null,
+        submission: { attempts: 0, lastAttemptAt: null, lastResult: null },
+        outcome: null,
+        history: [{ state: "proposed", at: now, note: null }],
+        createdAt: now,
+        updatedAt: now,
+      };
+      d.payments.push(fresh);
+      return fresh;
+    })) as PaymentRecord;
+    if (rec.intentHash !== hash) {
+      throw new PaymentError("DUPLICATE_PAYMENT_ID", "paymentId was already used with different parameters", false, intent.paymentId);
+    }
+    if (intentHash(rec.intent) !== rec.intentHash) {
+      // The stored intent no longer matches its stored hash: the journal was altered.
+      await this.terminal(rec.paymentId, "rejected", "INTENT_ALTERED");
+      throw new PaymentError("INTENT_ALTERED", "stored payment intent was altered", false, rec.paymentId);
+    }
+    switch (rec.state) {
+      case "confirmed":
+      case "rejected":
+        return publicStatus(rec);
+      case "signed":
+      case "submitted":
+      case "unknown":
+        return this.resolveSigned(rec, "submit"); // never re-sign
+      default:
+        return this.authorizeSignSubmit(rec);
+    }
+  }
+
+  private async authorizeSignSubmit(rec: PaymentRecord): Promise<PaymentStatus> {
+    const policy = await this.d.policy.load().catch((e) => {
+      throw new PaymentError(
+        "POLICY_UNREADABLE",
+        e instanceof StoreError ? `policy unreadable (${e.code})` : "policy unreadable",
+        false,
+        rec.paymentId,
+      );
+    });
+    const now = this.d.nowSec();
+    // 2. authorize under the journal lock, so concurrent payments see each other's spend
+    const decision = await this.journal((d) => {
+      const r = d.payments.find((p) => p.paymentId === rec.paymentId) as PaymentRecord;
+      if (r.state !== "proposed" && r.state !== "authorized") return { record: r, auth: null };
+      let session = 0n;
+      let day = 0n;
+      const today = utcDay(now);
+      for (const p of d.payments) {
+        if (p.paymentId === r.paymentId || !COUNTED.has(p.state) || !p.authorization || p.authorization.decision !== "allow") continue;
+        const amt = BigInt(p.intent.amount);
+        if (p.sessionId === this.d.sessionId) session += amt;
+        if (utcDay(p.authorization.decidedAt) === today) day += amt;
+      }
+      const ev = evaluatePolicy(policy, r.intent, { session, day });
+      if (!ev.allowed) {
+        PaymentJournal.transition(r, "rejected", now, {
+          authorization: { decision: "deny", reasons: ev.violations, policyHash: policy ? policyHash(policy) : null, decidedAt: now },
+          outcome: { code: "POLICY_DENIED", evidence: ev.violations.join(","), at: now },
+        });
+        return { record: r, auth: null };
+      }
+      const ph = policyHash(policy as NonNullable<typeof policy>);
+      PaymentJournal.transition(r, "authorized", now, {
+        authorization: { decision: "allow", reasons: [], policyHash: ph, decidedAt: now },
+      });
+      const auth = this.d.authority.issue({
+        paymentId: r.paymentId,
+        intentHash: r.intentHash,
+        policyHash: ph,
+        decidedAt: now,
+        expiresAt: r.intent.expiresAt,
+      });
+      return { record: r, auth };
+    });
+    if (!decision.auth) {
+      if (decision.record.state === "rejected") {
+        this.d.log.warn("payment.denied", { paymentId: rec.paymentId, reasons: decision.record.authorization?.reasons ?? [] });
+        throw new PaymentError(
+          "POLICY_DENIED",
+          `payment denied by policy: ${(decision.record.authorization?.reasons ?? []).join(",")}`,
+          false,
+          rec.paymentId,
+        );
+      }
+      return this.run(decision.record.intent); // moved on concurrently (e.g. signed elsewhere)
+    }
+    this.d.log.info("payment.authorized", { paymentId: rec.paymentId });
+
+    // 3. sign (the signer re-validates everything independently)
+    let signed: Awaited<ReturnType<GuardedSigner["sign"]>>;
+    try {
+      signed = await this.d.signer.sign(decision.record.intent, decision.auth);
+    } catch (e) {
+      const code = e instanceof SignerError ? e.code : "SIGNER_FAILED";
+      await this.terminal(rec.paymentId, "rejected", code).catch(() => {});
+      this.d.log.warn("payment.sign_refused", { paymentId: rec.paymentId, code });
+      throw new PaymentError(code, "signing refused or failed; no payment was made", false, rec.paymentId);
+    }
+    this.d.redactor.add(signed.signedTxnB64);
+
+    // 4. persist signed bytes + txId BEFORE any submission
+    let persisted: PaymentRecord;
+    try {
+      persisted = (await this.journal((d) => {
+        const r = d.payments.find((p) => p.paymentId === rec.paymentId) as PaymentRecord;
+        PaymentJournal.transition(r, "signed", this.d.nowSec(), { signature: { ...signed, signedAt: this.d.nowSec() } });
+        return r;
+      })) as PaymentRecord;
+    } catch (e) {
+      this.d.log.warn("payment.persist_failed", { paymentId: rec.paymentId, stage: "signed" });
+      throw new PaymentError(
+        "PERSISTENCE_FAILED",
+        "signed payment could not be recorded; it was NOT submitted",
+        e instanceof StoreError && e.code === "SECRETS_LOCK_TIMEOUT",
+        rec.paymentId,
+      );
+    }
+    this.d.log.info("payment.signed", { paymentId: rec.paymentId, txId: signed.txId });
+    return this.resolveSigned(persisted, "submit");
+  }
+
+  /** For a signed payment: (optionally look up, then) submit the SAME bytes. Never signs. */
+  private async resolveSigned(rec: PaymentRecord, mode: "submit" | "lookup"): Promise<PaymentStatus> {
+    if (rec.state === "confirmed" || rec.state === "rejected") return publicStatus(rec);
+    if (!rec.signature) throw new PaymentError("NOT_SIGNED", "payment has not been signed", false, rec.paymentId);
+    const req: SubmitRequest = {
+      paymentId: rec.paymentId,
+      txId: rec.signature.txId,
+      signedTxnB64: rec.signature.signedTxnB64,
+      intent: rec.intent,
+    };
+
+    if (mode === "lookup") {
+      const found = await this.call(() => this.d.submitter.lookup(req));
+      if (found.kind !== "pending") return this.apply(rec.paymentId, found);
+    }
+    // Mark the attempt durably before sending; a crash after this point is recovered by txId.
+    try {
+      await this.journal((d) => {
+        const r = d.payments.find((p) => p.paymentId === rec.paymentId) as PaymentRecord;
+        if (r.state === "signed" || r.state === "unknown") {
+          PaymentJournal.transition(r, "submitted", this.d.nowSec(), {
+            submission: { attempts: r.submission.attempts + 1, lastAttemptAt: this.d.nowSec(), lastResult: null },
+          });
+        } else if (r.state === "submitted") {
+          r.submission = { attempts: r.submission.attempts + 1, lastAttemptAt: this.d.nowSec(), lastResult: null };
+        }
+      });
+    } catch {
+      throw new PaymentError("PERSISTENCE_FAILED", "submission could not be recorded; it was NOT sent", true, rec.paymentId);
+    }
+    const res = await this.call(() => this.d.submitter.submit(req));
+    return this.apply(rec.paymentId, res);
+  }
+
+  /** Submitter calls: any throw/timeout is an unknown outcome. */
+  private async call(fn: () => Promise<SubmitResult>): Promise<SubmitResult> {
+    try {
+      const r = await fn();
+      if (!r || (r.kind !== "confirmed" && r.kind !== "rejected" && r.kind !== "pending"))
+        return { kind: "pending", reason: "invalid submitter result" };
+      return r;
+    } catch (e) {
+      return { kind: "pending", reason: (e as Error)?.name === "TimeoutError" ? "timeout" : "submit_error" };
+    }
+  }
+
+  /** Monotonic application of a submission/lookup result. */
+  private async apply(paymentId: string, res: SubmitResult): Promise<PaymentStatus> {
+    const now = this.d.nowSec();
+    const rec = (await this.journal((d) => {
+      const r = d.payments.find((p) => p.paymentId === paymentId) as PaymentRecord;
+      if (r.state === "confirmed" || r.state === "rejected") return r; // terminal: late results ignored
+      const last = res.kind === "pending" ? `pending:${res.reason}` : res.kind;
+      r.submission = { ...r.submission, lastResult: last };
+      if (res.kind === "confirmed") {
+        PaymentJournal.transition(r, "confirmed", now, { outcome: { code: "CONFIRMED", evidence: res.evidence, at: now } });
+      } else if (res.kind === "rejected") {
+        PaymentJournal.transition(r, "rejected", now, { outcome: { code: res.code, evidence: null, at: now } });
+      } else if (r.state !== "unknown") {
+        PaymentJournal.transition(r, "unknown", now, {}, res.reason);
+      }
+      return r;
+    })) as PaymentRecord;
+    const st = publicStatus(rec);
+    this.d.log.info("payment.state", { paymentId, state: st.state, txId: st.txId });
+    if (st.state === "unknown" || st.state === "submitted") {
+      throw new PaymentError(
+        "PAYMENT_UNKNOWN",
+        "payment outcome unknown; it will be recovered by txId and never re-signed",
+        true,
+        paymentId,
+      );
+    }
+    return st;
+  }
+
+  private async terminal(paymentId: string, to: "rejected", code: string) {
+    const now = this.d.nowSec();
+    await this.journal((d) => {
+      const r = d.payments.find((p) => p.paymentId === paymentId);
+      if (r && (r.state === "proposed" || r.state === "authorized")) {
+        PaymentJournal.transition(r, to, now, { outcome: { code, evidence: null, at: now } });
+      }
+    });
+  }
+
+  private async journal<R>(fn: (d: JournalData) => R): Promise<R> {
+    try {
+      return await this.d.journal.update(fn);
+    } catch (e) {
+      if (e instanceof PaymentError) throw e;
+      if (e instanceof StoreError) {
+        const code = e.code === "SECRETS_PROVIDER_MISMATCH" ? "PROVIDER_MISMATCH" : "PERSISTENCE_FAILED";
+        throw new PaymentError(code, `payment journal unavailable (${e.code})`, e.code === "SECRETS_LOCK_TIMEOUT");
+      }
+      throw e;
+    }
+  }
+}

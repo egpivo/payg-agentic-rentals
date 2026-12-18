@@ -1,0 +1,45 @@
+// Child process for payment restart tests. Mocks only.
+//   <mode> <home> <ledgerFile> <signLog>
+//   pay-crash   submit reaches the ledger, prints SUBMITTED, then hangs (parent SIGKILLs it)
+//   pay-lost    submit reaches the ledger, then times out (response lost); exits normally
+//   pay-timeout submit times out before reaching the ledger; exits normally
+//   recover     recoverAll(); prints the statuses as JSON
+import { appendFileSync } from "node:fs";
+import { MockSigningBackend, type PaymentIntent } from "../../src/payments/index.ts";
+import { intent, MockSubmitter, makeCoordinator, NOW } from "../payment-fixtures.ts";
+
+const [mode, home, ledgerFile, signLog] = process.argv.slice(2);
+
+class LoggedBackend extends MockSigningBackend {
+  override async sign(i: PaymentIntent) {
+    appendFileSync(signLog, `${process.pid} ${i.paymentId}\n`);
+    return super.sign(i);
+  }
+}
+const sub = new MockSubmitter(ledgerFile);
+const timeout = () => Object.assign(new Error("timed out"), { name: "TimeoutError" });
+if (mode === "pay-crash") {
+  sub.queue.push(async (req) => {
+    sub.record(req.txId);
+    process.stdout.write("SUBMITTED\n");
+    return new Promise(() => {}); // never answers
+  });
+} else if (mode === "pay-lost") {
+  sub.queue.push(async (req) => {
+    sub.record(req.txId);
+    throw timeout();
+  });
+} else if (mode === "pay-timeout") {
+  sub.queue.push(async () => {
+    throw timeout();
+  });
+}
+const { coordinator } = makeCoordinator({ home, backend: new LoggedBackend(Buffer.alloc(32, 1)), submitter: sub, now: () => NOW });
+
+if (mode === "recover") {
+  const out = await coordinator.recoverAll().catch((e) => ({ code: e.code }));
+  process.stdout.write(JSON.stringify(out));
+} else {
+  const r = await coordinator.pay(intent()).catch((e) => ({ code: e.code }));
+  process.stdout.write(JSON.stringify(r));
+}

@@ -237,6 +237,12 @@ export class ProtectedJsonFile<T> {
     return p;
   }
 
+  /** Snapshot of an existing file, or null if it does not exist (never creates it). */
+  async readExisting(): Promise<T | null> {
+    await this.ensureDir();
+    return this.readUnlocked();
+  }
+
   /** Consistent snapshot (writes are atomic renames). Creates the file if absent. */
   async read(): Promise<T> {
     await this.ensureDir();

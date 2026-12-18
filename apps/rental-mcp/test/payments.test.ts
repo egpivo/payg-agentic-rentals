@@ -1,0 +1,536 @@
+// Task 005.3: payment authorization & signing foundation. Mocks only.
+import assert from "node:assert/strict";
+import { chmodSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { describe, test } from "node:test";
+import { deferred } from "../../rental-server/test/helpers.ts";
+import {
+  buildIntent,
+  evaluatePolicy,
+  FilePolicySource,
+  GuardedSigner,
+  IntentError,
+  intentHash,
+  MockSigningBackend,
+  PaymentAuthority,
+  PaymentError,
+  PaymentJournal,
+  policyHash,
+  SignerError,
+  StaticPolicySource,
+  TRANSITIONS,
+} from "../src/payments/index.ts";
+import type { ReservationRecord } from "../src/secrets-store.ts";
+import { tempHome } from "./helpers.ts";
+import {
+  ASA,
+  intent,
+  MockSubmitter,
+  makeCoordinator,
+  NETWORK,
+  NOW,
+  OTHER,
+  PAYER,
+  PROVIDER,
+  policy,
+  RECIPIENT,
+} from "./payment-fixtures.ts";
+
+const payErr = (code: string) => (e: unknown) => e instanceof PaymentError && e.code === code;
+const journalOf = (home: string) => JSON.parse(readFileSync(join(home, "payments.json"), "utf8"));
+const timeout = () => {
+  const e = new Error("timed out");
+  e.name = "TimeoutError";
+  return e;
+};
+
+describe("payment intent", () => {
+  const reservation = (over: Partial<ReservationRecord["result"] & object> = {}): ReservationRecord => ({
+    requestId: "req-000000001",
+    providerUrl: PROVIDER,
+    agentRef: "mcp-x",
+    idempotencyKey: "res-x",
+    renterKey: "k".repeat(43),
+    request: { resourceId: "dev-scope-01", durationSec: 300, payer: PAYER },
+    status: "reserved",
+    result: {
+      rentalId: "rnt_test",
+      state: "HELD",
+      amount: "50000",
+      payTo: RECIPIENT,
+      asset: { network: NETWORK, asaId: ASA, decimals: 6 },
+      holdUntil: NOW + 90,
+      ...over,
+    },
+    lastError: null,
+    createdAt: "t",
+    updatedAt: "t",
+  });
+  const quote = {
+    providerUrl: PROVIDER,
+    rentalId: "rnt_test",
+    network: NETWORK,
+    payTo: RECIPIENT,
+    asaId: ASA,
+    amount: "50000",
+    expiresAt: NOW + 60,
+  };
+  const build = (q: object = {}, r = reservation()) =>
+    buildIntent({ paymentId: "pay-000000001", reservation: r, quote: { ...quote, ...q }, expectedNetwork: NETWORK, nowSec: NOW });
+
+  test("is bound to the reservation and the provider quote; expiry = min(quote, hold)", () => {
+    const i = build();
+    assert.deepEqual(
+      [i.amount, i.recipient, i.payer, i.asset.asaId, i.network, i.providerUrl, i.expiresAt],
+      ["50000", RECIPIENT, PAYER, ASA, NETWORK, PROVIDER, NOW + 60],
+    );
+    assert.equal(build({ expiresAt: NOW + 500 }).expiresAt, NOW + 90);
+  });
+
+  const cases: [string, object, string][] = [
+    ["mismatched provider", { providerUrl: "https://other.example.com" }, "INTENT_PROVIDER_MISMATCH"],
+    ["mismatched network", { network: "algorand:wGHE2Pwdvd7S12BL5FaOP20EGYesN73k" }, "INTENT_NETWORK_MISMATCH"],
+    ["changed recipient", { payTo: OTHER }, "INTENT_RECIPIENT_MISMATCH"],
+    ["changed asset", { asaId: "31566704" }, "INTENT_ASSET_MISMATCH"],
+    ["changed amount", { amount: "50001" }, "INTENT_AMOUNT_MISMATCH"],
+    ["other rental", { rentalId: "rnt_other" }, "INTENT_RENTAL_MISMATCH"],
+    ["expired quote", { expiresAt: NOW }, "INTENT_EXPIRED"],
+  ];
+  for (const [name, q, code] of cases) {
+    test(`rejects ${name}`, () => {
+      assert.throws(
+        () => build(q),
+        (e: unknown) => e instanceof IntentError && e.code === code,
+      );
+    });
+  }
+
+  test("amounts are canonical integer base units only", () => {
+    for (const amount of ["0", "-1", "1.5", "1e6", "050000", " 1", ""]) {
+      assert.throws(
+        () => build({ amount }, reservation({ amount })),
+        (e: unknown) => e instanceof IntentError,
+        amount,
+      );
+    }
+  });
+
+  test("mismatched payer (intent not for this wallet) is refused by the coordinator", async () => {
+    const { coordinator, submitter } = makeCoordinator({ home: tempHome() });
+    await assert.rejects(coordinator.pay(intent({ payer: OTHER })), payErr("INTENT_PAYER_MISMATCH"));
+    assert.equal((submitter as MockSubmitter).submits.length, 0);
+  });
+});
+
+describe("spending policy (deny by default, integer arithmetic)", () => {
+  test("no policy denies everything", async () => {
+    assert.deepEqual(evaluatePolicy(null, intent(), { session: 0n, day: 0n }), { allowed: false, violations: ["POLICY_MISSING"] });
+    const home = tempHome();
+    const { coordinator, backend, submitter } = makeCoordinator({ home, policySource: new StaticPolicySource(null) });
+    await assert.rejects(coordinator.pay(intent()), payErr("POLICY_DENIED"));
+    assert.equal((backend as MockSigningBackend).calls.length, 0);
+    assert.equal((submitter as MockSubmitter).submits.length, 0);
+    assert.equal(journalOf(home).payments[0].state, "rejected");
+    // file source: a missing policy file is also "no policy"
+    assert.equal(await new FilePolicySource(tempHome()).load(), null);
+  });
+
+  test("empty allow-lists allow nothing", () => {
+    const p = policy({ allowedProviders: [], allowedRecipients: [], allowedAssets: [], allowedNetworks: [] });
+    const r = evaluatePolicy(p, intent(), { session: 0n, day: 0n });
+    assert.equal(r.allowed, false);
+  });
+
+  const denials: [string, Partial<ReturnType<typeof policy>>, string][] = [
+    ["amount exceeds the per-transaction limit", { maxPerTx: "49999" }, "OVER_PER_TX_LIMIT"],
+    ["unauthorized provider", { allowedProviders: ["https://other.example.com"] }, "PROVIDER_NOT_ALLOWED"],
+    ["unauthorized recipient", { allowedRecipients: [OTHER] }, "RECIPIENT_NOT_ALLOWED"],
+    ["unauthorized asset", { allowedAssets: [{ network: NETWORK, asaId: "31566704" }] }, "ASSET_NOT_ALLOWED"],
+    ["unauthorized network", { allowedNetworks: ["algorand:wGHE2Pwdvd7S12BL5FaOP20EGYesN73k"] }, "NETWORK_NOT_ALLOWED"],
+  ];
+  for (const [name, over, violation] of denials) {
+    test(`${name} → denied, never signed or submitted`, async () => {
+      const home = tempHome();
+      const { coordinator, backend, submitter } = makeCoordinator({ home, policySource: new StaticPolicySource(policy(over)) });
+      await assert.rejects(
+        coordinator.pay(intent()),
+        (e: unknown) => e instanceof PaymentError && e.code === "POLICY_DENIED" && e.message.includes(violation),
+      );
+      assert.equal((backend as MockSigningBackend).calls.length, 0);
+      assert.equal((submitter as MockSubmitter).submits.length, 0);
+      const rec = journalOf(home).payments[0];
+      assert.deepEqual([rec.state, rec.authorization.decision, rec.authorization.reasons], ["rejected", "deny", [violation]]);
+    });
+  }
+
+  test("limits compare big integers exactly (no float rounding)", () => {
+    const big = "900719925474099312345"; // > Number.MAX_SAFE_INTEGER
+    const p = policy({ maxPerTx: big, maxPerSession: big, maxPerDay: big });
+    assert.equal(evaluatePolicy(p, intent({ amount: big }), { session: 0n, day: 0n }).allowed, true);
+    assert.equal(evaluatePolicy(p, intent({ amount: "900719925474099312346" }), { session: 0n, day: 0n }).allowed, false);
+  });
+
+  test("cumulative session limit exceeded (limit itself is inclusive)", async () => {
+    const { coordinator } = makeCoordinator({ home: tempHome() }); // maxPerSession 150000
+    await coordinator.pay(intent({ paymentId: "pay-session-01" }));
+    await coordinator.pay(intent({ paymentId: "pay-session-02", rentalId: "rnt_2" }));
+    await coordinator.pay(intent({ paymentId: "pay-session-03", rentalId: "rnt_3" })); // exactly at the limit: allowed
+    await assert.rejects(
+      coordinator.pay(intent({ paymentId: "pay-session-04", rentalId: "rnt_4" })),
+      (e: unknown) => e instanceof PaymentError && e.message.includes("OVER_SESSION_LIMIT"),
+    );
+  });
+
+  test("cumulative daily limit exceeded across sessions; a new UTC day resets it", async () => {
+    const home = tempHome();
+    const pol = new StaticPolicySource(policy({ maxPerSession: "1000000", maxPerDay: "100000" }));
+    let now = NOW;
+    const s1 = makeCoordinator({ home, policySource: pol, sessionId: "s1", now: () => now });
+    await s1.coordinator.pay(intent({ paymentId: "pay-day-0001", expiresAt: NOW + 100_000 }));
+    await s1.coordinator.pay(intent({ paymentId: "pay-day-0002", expiresAt: NOW + 100_000 }));
+    const s2 = makeCoordinator({ home, policySource: pol, sessionId: "s2", now: () => now });
+    await assert.rejects(
+      s2.coordinator.pay(intent({ paymentId: "pay-day-0003", expiresAt: NOW + 100_000 })),
+      (e: unknown) => e instanceof PaymentError && e.message.includes("OVER_DAILY_LIMIT"),
+    );
+    now = NOW + 86_400; // next UTC day
+    await s2.coordinator.pay(intent({ paymentId: "pay-day-0004", expiresAt: NOW + 100_000 }));
+  });
+
+  test("concurrent payments cannot jointly exceed the session limit (authorization is atomic)", async () => {
+    const pol = new StaticPolicySource(policy({ maxPerSession: "60000" }));
+    const { coordinator, backend } = makeCoordinator({ home: tempHome(), policySource: pol });
+    const results = await Promise.allSettled([
+      coordinator.pay(intent({ paymentId: "pay-race-0001" })),
+      coordinator.pay(intent({ paymentId: "pay-race-0002" })),
+    ]);
+    assert.deepEqual(results.map((r) => r.status).sort(), ["fulfilled", "rejected"]);
+    assert.equal((backend as MockSigningBackend).calls.length, 1);
+  });
+
+  test("policy file is owner-only and validated", async () => {
+    const home = tempHome();
+    mkdirSync(home, { mode: 0o700 });
+    writeFileSync(join(home, "policy.json"), JSON.stringify(policy()), { mode: 0o644 });
+    await assert.rejects(new FilePolicySource(home).load());
+    chmodSync(join(home, "policy.json"), 0o600);
+    assert.equal((await new FilePolicySource(home).load())?.maxPerTx, "100000");
+    writeFileSync(join(home, "policy.json"), JSON.stringify({ ...policy(), maxPerTx: 1.5 }), { mode: 0o600 });
+    await assert.rejects(new FilePolicySource(home).load());
+  });
+});
+
+describe("signer boundary", () => {
+  const setup = (over: { backend?: MockSigningBackend | null; pol?: ReturnType<typeof policy> } = {}) => {
+    const authority = new PaymentAuthority();
+    const backend = over.backend === undefined ? new MockSigningBackend() : over.backend;
+    const p = over.pol ?? policy();
+    const signer = new GuardedSigner(backend, new StaticPolicySource(p), authority.verifier(), () => NOW);
+    const i = intent();
+    const auth = authority.issue({
+      paymentId: i.paymentId,
+      intentHash: intentHash(i),
+      policyHash: policyHash(p),
+      decidedAt: NOW,
+      expiresAt: i.expiresAt,
+    });
+    return { authority, backend, signer, i, auth, p };
+  };
+  const signErr = (code: string) => (e: unknown) => e instanceof SignerError && e.code === code;
+
+  test("signs a validated, authorized intent", async () => {
+    const { signer, i, auth } = setup();
+    const s = await signer.sign(i, auth);
+    assert.ok(s.txId && s.signedTxnB64);
+  });
+
+  test("signer called without authorization, or with a forged one", async () => {
+    const { signer, i, auth, backend } = setup();
+    await assert.rejects(signer.sign(i, null), signErr("SIGNER_UNAUTHORIZED"));
+    await assert.rejects(signer.sign(i, { ...auth, mac: "0".repeat(64) }), signErr("SIGNER_UNAUTHORIZED"));
+    const other = new PaymentAuthority().issue({ ...auth, mac: undefined } as never);
+    await assert.rejects(signer.sign(i, other), signErr("SIGNER_UNAUTHORIZED"));
+    assert.equal((backend as MockSigningBackend).calls.length, 0);
+  });
+
+  test("intent altered after authorization", async () => {
+    const { signer, i, auth, backend } = setup();
+    for (const altered of [{ amount: "50001" }, { recipient: OTHER }, { asset: { asaId: "31566704" } }, { paymentId: "pay-000000002" }]) {
+      await assert.rejects(signer.sign({ ...i, ...altered }, auth), signErr("INTENT_ALTERED"));
+    }
+    assert.equal((backend as MockSigningBackend).calls.length, 0);
+  });
+
+  test("expired intent, changed policy, policy now denying, no backend", async () => {
+    const { authority, i, p } = setup();
+    const auth = (x = i) =>
+      authority.issue({
+        paymentId: x.paymentId,
+        intentHash: intentHash(x),
+        policyHash: policyHash(p),
+        decidedAt: NOW,
+        expiresAt: x.expiresAt,
+      });
+    const late = new GuardedSigner(new MockSigningBackend(), new StaticPolicySource(p), authority.verifier(), () => NOW + 1000);
+    await assert.rejects(late.sign(i, auth()), signErr("INTENT_EXPIRED"));
+    const changed = new GuardedSigner(
+      new MockSigningBackend(),
+      new StaticPolicySource(policy({ maxPerTx: "1" })),
+      authority.verifier(),
+      () => NOW,
+    );
+    await assert.rejects(changed.sign(i, auth()), signErr("SIGNER_POLICY_CHANGED"));
+    const none = new GuardedSigner(null, new StaticPolicySource(p), authority.verifier(), () => NOW);
+    await assert.rejects(none.sign(i, auth()), signErr("SIGNER_UNAVAILABLE"));
+  });
+
+  test("signer failure: payment rejected, nothing submitted, no automatic fallback", async () => {
+    const backend = new MockSigningBackend();
+    backend.fail = new Error("hsm offline");
+    const home = tempHome();
+    const { coordinator, submitter } = makeCoordinator({ home, backend });
+    await assert.rejects(coordinator.pay(intent()), payErr("SIGNER_FAILED"));
+    assert.equal((submitter as MockSubmitter).submits.length, 0);
+    assert.equal(journalOf(home).payments[0].state, "rejected");
+    const { coordinator: c2 } = makeCoordinator({ home: tempHome(), backend: null });
+    await assert.rejects(c2.pay(intent()), payErr("SIGNER_UNAVAILABLE"));
+  });
+});
+
+describe("journal and coordinator", () => {
+  test("happy path: proposed → authorized → signed → submitted → confirmed, with an audit trail", async () => {
+    const home = tempHome();
+    const { coordinator, submitter } = makeCoordinator({ home });
+    const st = await coordinator.pay(intent());
+    assert.equal(st.state, "confirmed");
+    const rec = journalOf(home).payments[0];
+    assert.deepEqual(
+      rec.history.map((h: { state: string }) => h.state),
+      ["proposed", "authorized", "signed", "submitted", "confirmed"],
+    );
+    assert.equal(rec.intentHash, intentHash(intent()));
+    assert.equal(rec.authorization.decision, "allow");
+    assert.ok(rec.signature.signedTxnB64 && rec.signature.txId === st.txId);
+    assert.deepEqual((submitter as MockSubmitter).submits, [st.txId]);
+  });
+
+  test("transition table is monotonic: terminal states have no exits; signed never goes back", () => {
+    assert.deepEqual(TRANSITIONS.confirmed, []);
+    assert.deepEqual(TRANSITIONS.rejected, []);
+    for (const back of ["proposed", "authorized"] as const) {
+      for (const from of ["signed", "submitted", "unknown"] as const) assert.ok(!TRANSITIONS[from].includes(back));
+    }
+    const rec = { state: "confirmed", history: [] } as never;
+    assert.throws(() => PaymentJournal.transition(rec, "unknown", NOW));
+  });
+
+  test("duplicate paymentId with different parameters is refused; same parameters return the same payment", async () => {
+    const { coordinator, backend, submitter } = makeCoordinator({ home: tempHome() });
+    const a = await coordinator.pay(intent());
+    await assert.rejects(coordinator.pay(intent({ amount: "40000" })), payErr("DUPLICATE_PAYMENT_ID"));
+    await assert.rejects(coordinator.pay(intent({ recipient: OTHER })), payErr("DUPLICATE_PAYMENT_ID"));
+    const again = await coordinator.pay(intent());
+    assert.deepEqual(again, a);
+    assert.equal((backend as MockSigningBackend).calls.length, 1);
+    assert.equal((submitter as MockSubmitter).submits.length, 1);
+  });
+
+  test("persistence failure before submission: nothing is submitted", async () => {
+    const home = tempHome();
+    let failing = false;
+    const { coordinator, submitter, backend } = makeCoordinator({
+      home,
+      syncDir: async () => {
+        if (failing) throw Object.assign(new Error("EIO"), { code: "EIO" });
+      },
+    });
+    // fail exactly at the "signed" write: proposed + authorized writes succeed first
+    const orig = (backend as MockSigningBackend).sign.bind(backend);
+    (backend as MockSigningBackend).sign = async (i) => {
+      const s = await orig(i);
+      failing = true;
+      return s;
+    };
+    await assert.rejects(coordinator.pay(intent()), payErr("PERSISTENCE_FAILED"));
+    assert.equal((submitter as MockSubmitter).submits.length, 0);
+  });
+
+  test("submission response lost: unknown, same bytes resubmitted, never re-signed", async () => {
+    const home = tempHome();
+    const sub = new MockSubmitter();
+    sub.queue.push(async (req) => {
+      sub.record(req.txId); // reached the network
+      throw new TypeError("socket hang up"); // response lost
+    });
+    const { coordinator, backend } = makeCoordinator({ home, submitter: sub });
+    await assert.rejects(coordinator.pay(intent()), payErr("PAYMENT_UNKNOWN"));
+    const rec = journalOf(home).payments[0];
+    assert.equal(rec.state, "unknown");
+    const st = await coordinator.pay(intent()); // retry → resubmit same bytes (idempotent)
+    assert.equal(st.state, "confirmed");
+    assert.equal((backend as MockSigningBackend).calls.length, 1);
+    assert.deepEqual(new Set(sub.submits), new Set([rec.signature.txId]));
+    assert.deepEqual(sub.ledgerTxIds(), [rec.signature.txId]);
+  });
+
+  test("timeout after submission: unknown; recovery by txId lookup without a new submission", async () => {
+    const home = tempHome();
+    const sub = new MockSubmitter();
+    sub.queue.push(async (req) => {
+      sub.record(req.txId);
+      throw timeout();
+    });
+    const { coordinator, backend } = makeCoordinator({ home, submitter: sub });
+    await assert.rejects(coordinator.pay(intent()), payErr("PAYMENT_UNKNOWN"));
+    const st = await coordinator.recover(intent().paymentId);
+    assert.equal(st.state, "confirmed");
+    assert.equal(sub.submits.length, 1); // lookup found it; no second submission
+    assert.equal((backend as MockSigningBackend).calls.length, 1);
+  });
+
+  test("a late failure never regresses a confirmed payment", async () => {
+    const home = tempHome();
+    const sub = new MockSubmitter();
+    const started = deferred<void>();
+    const gate = deferred<void>();
+    sub.queue.push(async () => {
+      started.resolve();
+      await gate.promise;
+      throw timeout();
+    });
+    const a = makeCoordinator({ home, submitter: sub });
+    const b = makeCoordinator({ home, submitter: sub }); // another process, same journal
+    const slow = a.coordinator.pay(intent()).catch((e) => e);
+    await started.promise;
+    const ok = await b.coordinator.recover(intent().paymentId); // resubmits the same bytes → confirmed
+    assert.equal(ok.state, "confirmed");
+    gate.resolve();
+    const late = await slow; // its timeout arrives after confirmation: ignored, resolves to confirmed
+    assert.equal(late.state, "confirmed");
+    assert.equal(journalOf(home).payments[0].state, "confirmed");
+    assert.equal((a.backend as MockSigningBackend).calls.length + (b.backend as MockSigningBackend).calls.length, 1);
+  });
+
+  test("duplicate concurrent recovery attempts in one process share one flight", async () => {
+    const home = tempHome();
+    const sub = new MockSubmitter();
+    sub.queue.push(async () => {
+      throw timeout();
+    });
+    const { coordinator } = makeCoordinator({ home, submitter: sub });
+    await assert.rejects(coordinator.pay(intent()), payErr("PAYMENT_UNKNOWN"));
+    const gate = deferred<void>();
+    sub.queue.push(async (req) => {
+      await gate.promise;
+      sub.record(req.txId);
+      return { kind: "confirmed", evidence: "x" };
+    });
+    const p1 = coordinator.recover(intent().paymentId);
+    const p2 = coordinator.recover(intent().paymentId);
+    const p3 = coordinator.pay(intent());
+    gate.resolve();
+    const all = await Promise.all([p1, p2, p3]);
+    assert.ok(all.every((s) => s.state === "confirmed"));
+    assert.equal(sub.lookups.length, 1);
+    assert.equal(sub.submits.length, 2); // original + one recovery resubmission
+  });
+
+  test("altered journal intent is detected and rejected before signing", async () => {
+    const home = tempHome();
+    const sub = new MockSubmitter();
+    const first = makeCoordinator({ home, submitter: sub });
+    // a proposed record exists; its stored intent is then tampered with on disk
+    await first.journal.update((d) => {
+      d.payments.push({
+        paymentId: "pay-000000001",
+        providerUrl: PROVIDER,
+        sessionId: "session-1",
+        intent: intent(),
+        intentHash: intentHash(intent()),
+        state: "proposed",
+        authorization: null,
+        signature: null,
+        submission: { attempts: 0, lastAttemptAt: null, lastResult: null },
+        outcome: null,
+        history: [{ state: "proposed", at: NOW, note: null }],
+        createdAt: NOW,
+        updatedAt: NOW,
+      });
+    });
+    const f = join(home, "payments.json");
+    const d = JSON.parse(readFileSync(f, "utf8"));
+    d.payments[0].intent.recipient = OTHER; // attacker edits the stored intent
+    writeFileSync(f, JSON.stringify(d), { mode: 0o600 });
+    const { coordinator, backend: b2 } = makeCoordinator({ home, submitter: sub });
+    await assert.rejects(coordinator.pay(intent()), payErr("INTENT_ALTERED"));
+    assert.equal((b2 as MockSigningBackend).calls.length, 0);
+    assert.equal(sub.submits.length, 0);
+  });
+
+  test("restart with an authorized-but-unsigned payment re-authorizes against the current policy", async () => {
+    const home = tempHome();
+    const a = makeCoordinator({ home });
+    // simulate a crash between authorization and signing: write the authorized state directly
+    await a.journal.update((d) => {
+      const i = intent();
+      d.payments.push({
+        paymentId: i.paymentId,
+        providerUrl: PROVIDER,
+        sessionId: "session-1",
+        intent: i,
+        intentHash: intentHash(i),
+        state: "authorized",
+        authorization: { decision: "allow", reasons: [], policyHash: "0".repeat(64), decidedAt: NOW },
+        signature: null,
+        submission: { attempts: 0, lastAttemptAt: null, lastResult: null },
+        outcome: null,
+        history: [
+          { state: "proposed", at: NOW, note: null },
+          { state: "authorized", at: NOW, note: null },
+        ],
+        createdAt: NOW,
+        updatedAt: NOW,
+      });
+    });
+    const denied = makeCoordinator({ home, policySource: new StaticPolicySource(policy({ allowedRecipients: [] })) });
+    await assert.rejects(denied.coordinator.pay(intent()), payErr("POLICY_DENIED"));
+    assert.equal((denied.backend as MockSigningBackend).calls.length, 0);
+  });
+
+  test("a journal bound to provider A is refused for provider B", async () => {
+    const home = tempHome();
+    await makeCoordinator({ home }).coordinator.pay(intent());
+    const j = new PaymentJournal(home, "https://provider-b.example.com");
+    await assert.rejects(j.read());
+  });
+
+  test("no private key or signed transaction leaks through logs, statuses or errors", async () => {
+    const home = tempHome();
+    const seed = Buffer.alloc(32, 9);
+    const sub = new MockSubmitter();
+    sub.queue.push(async () => {
+      throw timeout();
+    });
+    const { coordinator, lines } = makeCoordinator({ home, backend: new MockSigningBackend(seed), submitter: sub });
+    const outputs: string[] = [];
+    await coordinator.pay(intent()).catch((e) => outputs.push(JSON.stringify({ code: e.code, message: e.message })));
+    outputs.push(JSON.stringify(await coordinator.recover(intent().paymentId).catch((e) => ({ code: e.code, message: e.message }))));
+    outputs.push(JSON.stringify(await coordinator.status(intent().paymentId)));
+    const signed = journalOf(home).payments[0].signature.signedTxnB64;
+    const status = await coordinator.status(intent().paymentId);
+    assert.deepEqual(Object.keys(status).sort(), [
+      "amount",
+      "asaId",
+      "network",
+      "paymentId",
+      "reason",
+      "recipient",
+      "rentalId",
+      "state",
+      "txId",
+    ]);
+    for (const secret of [signed, seed.toString("base64"), seed.toString("hex")]) {
+      for (const t of [...outputs, lines.join("\n")]) assert.ok(!t.includes(secret), "secret leaked");
+    }
+  });
+});
