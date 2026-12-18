@@ -18,9 +18,15 @@ async function main() {
     log.warn("config.invalid", { message: e instanceof ConfigError ? e.message : "invalid configuration" });
     process.exit(2);
   }
-  const store = new SecretsStore(cfg.home);
+  const store = new SecretsStore(cfg.home, cfg.providerUrl, { onLoad: RentalAgent.registerAll(redactor) });
   const agent = new RentalAgent(new ProviderClient(cfg.providerUrl, cfg.timeoutMs), store, cfg, log, redactor);
-  await agent.loadSecrets();
+  // Provider binding is checked before any authenticated request or recovery: a mismatch is fatal.
+  try {
+    await agent.open();
+  } catch (e) {
+    log.warn("secrets.refused", { code: (e as { code?: string }).code ?? "ERROR", message: (e as Error).message });
+    process.exit(3);
+  }
   // Recovery runs before the server accepts calls, so a recovered result is ready for the next call.
   if (cfg.capability === "reserve" && cfg.recoverOnStart) await agent.recoverPending();
   const server = createMcpServer(agent, { capability: cfg.capability, log, redactor });

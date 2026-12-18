@@ -10,6 +10,7 @@ import { fileURLToPath } from "node:url";
 import { serve } from "@hono/node-server";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
+import type { Resource } from "@payg/rental-domain";
 import { type Harness, makeHarness, newKey } from "../../rental-server/test/helpers.ts";
 
 export const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
@@ -27,8 +28,8 @@ export interface Provider {
   rentalCount: () => number;
 }
 
-export async function startProvider(): Promise<Provider> {
-  const h = makeHarness();
+export async function startProvider(opts: { catalog?: (payTo: string) => Resource[] } = {}): Promise<Provider> {
+  const h = makeHarness(opts);
   const server = await new Promise<Server>((res) => {
     const s = serve({ fetch: h.app.fetch, port: 0, hostname: "127.0.0.1" }, () => res(s as unknown as Server)) as unknown as Server;
   });
@@ -127,4 +128,30 @@ export async function call(m: McpProc, name: string, args: Record<string, unknow
     env = { ok: false, code: "NON_JSON", message: text };
   }
   return { env, text, isError: !!r.isError };
+}
+
+/** A non-exclusive catalogue: a duplicate reservation would NOT be refused by occupancy. */
+export const sharedCatalog = (payTo: string): Resource[] => [
+  {
+    resourceId: "lic-seat-01",
+    type: "license-seat",
+    title: "Shared seat",
+    exclusive: false,
+    available: true,
+    pricing: [{ durationSec: 300, amount: "10000" }],
+    asset: { network: "algorand:SGO1GKSzyE7IEPItTxCByw9x8FmnrCDe", asaId: "10458941", decimals: 6 },
+    payTo,
+    holdSec: 90,
+    refundPolicy: "none",
+    operations: ["use"],
+  },
+];
+
+/** A process id that is certainly not running (a child that has exited). */
+export async function deadPid(): Promise<number> {
+  const { spawn } = await import("node:child_process");
+  const c = spawn(process.execPath, ["-e", "0"], { stdio: "ignore" });
+  const pid = c.pid as number;
+  await new Promise((r) => c.on("exit", r));
+  return pid;
 }

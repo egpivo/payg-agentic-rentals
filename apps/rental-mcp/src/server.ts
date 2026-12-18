@@ -76,11 +76,22 @@ export function createMcpServer(agent: RentalAgent, opts: { capability: Capabili
       "reserve_resource",
       {
         description:
-          "Place a short HOLD on a resource (no payment, no signing). Safe to retry: an interrupted reservation is resumed with its original credentials. Returns rentalId and holdUntil.",
-        inputSchema: { resourceId: id, durationSec: z.number().int().positive().max(86_400) },
+          "Place a short HOLD on a resource (no payment, no signing). requestId is YOUR stable id for this reservation: " +
+          "reuse it to retry or to fetch the result after an interruption (same requestId + same arguments always return " +
+          "the same reservation); use a NEW requestId for a new reservation. Same requestId with other arguments → CONFLICT.",
+        inputSchema: {
+          requestId: z
+            .string()
+            .min(8)
+            .max(128)
+            .regex(/^[A-Za-z0-9_.:-]+$/),
+          resourceId: id,
+          durationSec: z.number().int().positive().max(86_400),
+        },
         annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
       },
-      async ({ resourceId, durationSec }) => respond("reserve_resource", () => agent.reserve(resourceId, durationSec)),
+      async ({ requestId, resourceId, durationSec }) =>
+        respond("reserve_resource", () => agent.reserve(requestId, resourceId, durationSec)),
     );
   }
   return server;

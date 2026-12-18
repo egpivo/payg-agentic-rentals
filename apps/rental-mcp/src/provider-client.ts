@@ -76,14 +76,11 @@ export class ProviderError extends Error {
     message: string,
     readonly status: number | null,
     readonly retryable: boolean,
+    /** true only for a JSON error body in the provider's own `{error: CODE}` shape. Intermediaries
+     *  (proxies, load balancers) usually answer otherwise; such answers are never definitive. */
+    readonly providerShaped = false,
   ) {
     super(message);
-  }
-  /** True if the provider definitively answered (the request reached it and was decided). */
-  get definitive(): boolean {
-    return (
-      this.kind === "http" && this.status !== null && this.status >= 400 && this.status < 500 && this.status !== 408 && this.status !== 429
-    );
   }
 }
 
@@ -91,7 +88,8 @@ const ErrorBody = z.object({ error: z.string().regex(/^[A-Z][A-Z0-9_]{0,63}$/), 
 
 export class ProviderClient {
   constructor(
-    private readonly baseUrl: string,
+    /** Normalized provider URL; credentials are only ever sent here. */
+    readonly baseUrl: string,
     private readonly timeoutMs: number,
     private readonly fetchImpl: typeof fetch = fetch,
   ) {}
@@ -125,6 +123,7 @@ export class ProviderClient {
       throw new ProviderError("redirect", "REDIRECT_REFUSED", "provider answered with a redirect; not followed", res.status, false);
     }
     let body: unknown;
+    const isJson = (res.headers.get("content-type") ?? "").toLowerCase().startsWith("application/json");
     try {
       body = await res.json();
     } catch {
@@ -135,7 +134,7 @@ export class ProviderClient {
       const code = e.success ? e.data.error : `HTTP_${res.status}`;
       const message = e.success && e.data.message ? e.data.message.slice(0, 200) : `provider returned ${res.status}`;
       const retryable = res.status >= 500 || res.status === 408 || res.status === 429;
-      throw new ProviderError("http", code, message, res.status, retryable);
+      throw new ProviderError("http", code, message, res.status, retryable, isJson && e.success);
     }
     const parsed = schema.safeParse(body);
     if (!parsed.success) {

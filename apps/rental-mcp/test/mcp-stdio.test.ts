@@ -3,7 +3,18 @@ import assert from "node:assert/strict";
 import { readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { after, before, describe, test } from "node:test";
-import { call, PAYER, type Provider, sha256, startLossyProxy, startMcp, startProvider, tempHome } from "./helpers.ts";
+import {
+  call,
+  PAYER,
+  type Provider,
+  sha256,
+  sharedCatalog,
+  startHttp,
+  startLossyProxy,
+  startMcp,
+  startProvider,
+  tempHome,
+} from "./helpers.ts";
 
 let p: Provider;
 before(async () => {
@@ -39,7 +50,7 @@ describe("MCP stdio", () => {
       // reserve_resource is not offered and cannot be called
       let rejected = false;
       try {
-        const r = await call(m, "reserve_resource", { resourceId: "dev-scope-01", durationSec: 300 });
+        const r = await call(m, "reserve_resource", { requestId: "req-readonly-1", resourceId: "dev-scope-01", durationSec: 300 });
         rejected = r.isError;
       } catch {
         rejected = true;
@@ -67,11 +78,11 @@ describe("MCP stdio", () => {
       const tools = (await m.client.listTools()).tools.map((t) => t.name).sort();
       assert.deepEqual(tools, ["get_rental", "get_resource", "list_resources", "reserve_resource"]);
 
-      const r = await call(m, "reserve_resource", { resourceId: "dev-scope-01", durationSec: 300 });
+      const r = await call(m, "reserve_resource", { requestId: "req-stdio-0001", resourceId: "dev-scope-01", durationSec: 300 });
       texts.push(r.text);
       assert.equal(r.env.ok, true, r.text);
       assert.equal(r.env.data.state, "HELD");
-      assert.equal(r.env.data.recovered, false);
+      assert.equal(r.env.data.replayed, false);
       const rentalId = r.env.data.rentalId;
 
       const g = await call(m, "get_rental", { rentalId });
@@ -81,7 +92,7 @@ describe("MCP stdio", () => {
       assert.equal(g.env.data.payer, PAYER);
 
       // occupied: a second reservation is refused by the provider, with a sanitized error
-      const again = await call(m, "reserve_resource", { resourceId: "dev-scope-01", durationSec: 300 });
+      const again = await call(m, "reserve_resource", { requestId: "req-stdio-0002", resourceId: "dev-scope-01", durationSec: 300 });
       texts.push(again.text);
       assert.equal(again.env.code, "OCCUPIED");
 
@@ -89,7 +100,7 @@ describe("MCP stdio", () => {
       assert.equal(statSync(home).mode & 0o777, 0o700);
       assert.equal(statSync(join(home, "secrets.json")).mode & 0o777, 0o600);
       const s = secretsOf(home);
-      const rec = s.reservations.find((x: any) => x.rentalId === rentalId);
+      const rec = s.reservations.find((x: any) => x.result?.rentalId === rentalId);
       assert.equal(rec.status, "reserved");
       const row = p.h.db.prepare("SELECT renter_key_hash, agent_ref FROM rentals WHERE rental_id = ?").get(rentalId) as any;
       assert.equal(row.renter_key_hash, sha256(rec.renterKey));
@@ -111,7 +122,7 @@ describe("MCP stdio", () => {
     try {
       // 1st process: the provider commits the reservation but the response is lost
       const m1 = await startMcp({ ...env, PAYG_PROVIDER_URL: proxy.url });
-      const lost = await call(m1, "reserve_resource", { resourceId: "dev-scope-01", durationSec: 300 });
+      const lost = await call(m1, "reserve_resource", { requestId: "req-restart-01", resourceId: "dev-scope-01", durationSec: 300 });
       assert.equal(lost.env.code, "RESERVATION_PENDING");
       assert.equal(lost.env.retryable, true);
       const stderr1 = m1.stderr();
@@ -124,11 +135,10 @@ describe("MCP stdio", () => {
       // 2nd process: startup recovery resends the same request; the next call returns it
       proxy.state.dropReserve = false;
       const m2 = await startMcp({ ...env, PAYG_PROVIDER_URL: proxy.url });
-      const r = await call(m2, "reserve_resource", { resourceId: "dev-scope-01", durationSec: 300 });
+      const r = await call(m2, "reserve_resource", { requestId: "req-restart-01", resourceId: "dev-scope-01", durationSec: 300 });
       assert.equal(r.env.ok, true, r.text);
-      assert.equal(r.env.data.recovered, true);
+      assert.equal(r.env.data.replayed, true);
       const rentalId = r.env.data.rentalId;
-      assert.equal(r.env.data.duplicateOf, rentalId);
       assert.equal(prov.rentalCount(), 1); // no second reservation
 
       // exactly the same credentials and request every time; never regenerated
@@ -151,6 +161,56 @@ describe("MCP stdio", () => {
       for (const t of [lost.text, r.text, g.text, stderr1, m2.stderr()]) assert.ok(!t.includes(key), "renterKey leaked");
       await m2.close();
     } finally {
+      await proxy.close();
+      await prov.close();
+    }
+  });
+
+  test("MCP response lost after local completion, then restart and exact retry: one reservation (non-exclusive)", async () => {
+    const prov = await startProvider({ catalog: sharedCatalog });
+    const home = tempHome();
+    const env = { PAYG_PROVIDER_URL: prov.url, PAYG_RENTAL_HOME: home, PAYG_MCP_CAPABILITY: "reserve", PAYG_PAYER_ADDRESS: PAYER };
+    try {
+      const m1 = await startMcp(env);
+      const first = await call(m1, "reserve_resource", { requestId: "req-shared-001", resourceId: "lic-seat-01", durationSec: 300 });
+      assert.equal(first.env.ok, true, first.text);
+      await m1.close(); // the caller never saw this answer
+      const m2 = await startMcp(env);
+      const again = await call(m2, "reserve_resource", { requestId: "req-shared-001", resourceId: "lic-seat-01", durationSec: 300 });
+      assert.equal(again.env.data.rentalId, first.env.data.rentalId);
+      assert.equal(again.env.data.replayed, true);
+      assert.equal(prov.rentalCount(), 1);
+      const conflict = await call(m2, "reserve_resource", { requestId: "req-shared-001", resourceId: "lic-seat-01", durationSec: 600 });
+      assert.equal(conflict.env.code, "CONFLICT");
+      assert.equal(prov.rentalCount(), 1);
+      await m2.close();
+    } finally {
+      await prov.close();
+    }
+  });
+
+  test("a secrets home bound to provider A refuses to start against provider B; B receives nothing", async () => {
+    const prov = await startProvider();
+    const proxy = await startLossyProxy(prov.url);
+    const hitsB: string[] = [];
+    const b = await startHttp((req, res) => {
+      hitsB.push(`${req.method} ${req.url}`);
+      res.writeHead(500);
+      res.end();
+    });
+    const home = tempHome();
+    const env = { PAYG_RENTAL_HOME: home, PAYG_MCP_CAPABILITY: "reserve", PAYG_PAYER_ADDRESS: PAYER };
+    try {
+      const m1 = await startMcp({ ...env, PAYG_PROVIDER_URL: proxy.url });
+      assert.equal(
+        (await call(m1, "reserve_resource", { requestId: "req-bind-0001", resourceId: "dev-scope-01", durationSec: 300 })).env.code,
+        "RESERVATION_PENDING",
+      );
+      await m1.close(); // a pending record (with credentials) remains
+      await assert.rejects(startMcp({ ...env, PAYG_PROVIDER_URL: b.url })); // exits before serving
+      assert.deepEqual(hitsB, []); // no recovery, no authenticated request
+    } finally {
+      await b.close();
       await proxy.close();
       await prov.close();
     }
