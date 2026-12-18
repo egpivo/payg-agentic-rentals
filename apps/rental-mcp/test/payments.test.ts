@@ -6,6 +6,7 @@ import { describe, test } from "node:test";
 import { deferred } from "../../rental-server/test/helpers.ts";
 import {
   buildIntent,
+  DefinitiveSigningFailure,
   evaluatePolicy,
   FilePolicySource,
   GuardedSigner,
@@ -287,7 +288,7 @@ describe("signer boundary", () => {
 
   test("signer failure: payment rejected, nothing submitted, no automatic fallback", async () => {
     const backend = new MockSigningBackend();
-    backend.fail = new Error("hsm offline");
+    backend.fail = new DefinitiveSigningFailure("hsm refused"); // contractual: nothing signed
     const home = tempHome();
     const { coordinator, submitter } = makeCoordinator({ home, backend });
     await assert.rejects(coordinator.pay(intent()), payErr("SIGNER_FAILED"));
@@ -742,5 +743,97 @@ describe("Task 005.3.1: expired intents and existing payments", () => {
     assert.equal((await coordinator.pay(intent())).state, "rejected");
     assert.equal((backend as MockSigningBackend).calls.length, 1);
     assert.equal((submitter as MockSubmitter).submits.length, 0);
+  });
+});
+
+describe("Task 005.3.2: ambiguous signing outcomes", () => {
+  const unresolvedAfter = async (home: string, c: ReturnType<typeof makeCoordinator>) => {
+    const rec = journalOf(home).payments[0];
+    assert.equal(rec.state, "authorized");
+    assert.equal(rec.signingClaim?.status, "outcome_unknown", "claim retained and marked ambiguous");
+    assert.equal(rec.signature, null);
+    // retry in the same process and from a second coordinator (as another process would): no signing
+    await assert.rejects(c.coordinator.pay(intent()), payErr("SIGNING_CLAIM_UNRESOLVED"));
+    const other = makeCoordinator({ home });
+    await assert.rejects(other.coordinator.pay(intent()), payErr("SIGNING_CLAIM_UNRESOLVED"));
+    assert.deepEqual(await other.coordinator.recoverAll(), [], "recovery never signs an unsigned claim");
+    assert.equal((other.backend as MockSigningBackend).calls.length, 0);
+    assert.equal((c.backend as MockSigningBackend).calls.length, 1, "no automatic signing retry");
+    assert.equal((c.submitter as MockSubmitter).submits.length, 0);
+  };
+
+  test("backend throws a contractual DefinitiveSigningFailure before signing → rejected, claim released", async () => {
+    const home = tempHome();
+    const backend = new MockSigningBackend();
+    backend.fail = new DefinitiveSigningFailure("refused before key use");
+    const { coordinator } = makeCoordinator({ home, backend });
+    await assert.rejects(coordinator.pay(intent()), payErr("SIGNER_FAILED"));
+    const rec = journalOf(home).payments[0];
+    assert.equal(rec.state, "rejected");
+    assert.equal(rec.signingClaim, null);
+    assert.equal(backend.produced.length, 0);
+  });
+
+  test("backend throws an ordinary error (no contractual proof) → ambiguous, claim retained", async () => {
+    const home = tempHome();
+    const backend = new MockSigningBackend();
+    backend.fail = new Error("connection reset");
+    const c = makeCoordinator({ home, backend });
+    await assert.rejects(c.coordinator.pay(intent()), payErr("SIGNING_OUTCOME_UNKNOWN"));
+    await unresolvedAfter(home, c);
+  });
+
+  test("backend completes signing but the response is lost → SIGNING_OUTCOME_UNKNOWN; never re-signed", async () => {
+    const home = tempHome();
+    const backend = new MockSigningBackend();
+    backend.failAfterSigning = timeout();
+    const c = makeCoordinator({ home, backend });
+    const err = await c.coordinator.pay(intent()).catch((e) => e);
+    assert.ok(payErr("SIGNING_OUTCOME_UNKNOWN")(err));
+    assert.equal(err.retryable, false);
+    assert.doesNotMatch(err.message, /no payment|nothing was signed/i, "must not claim that nothing was signed");
+    assert.equal(backend.produced.length, 1, "a signature really exists");
+    await unresolvedAfter(home, c);
+  });
+
+  test("backend returns malformed data after signing → ambiguous, claim retained", async () => {
+    for (const bad of [null, {}, { txId: "", signedTxnB64: "x" }, { txId: "T", signedTxnB64: 5 }]) {
+      const home = tempHome();
+      const backend = new MockSigningBackend();
+      backend.malformedAfterSigning = bad;
+      const c = makeCoordinator({ home, backend });
+      await assert.rejects(c.coordinator.pay(intent()), payErr("SIGNING_OUTCOME_UNKNOWN"));
+      await unresolvedAfter(home, c);
+    }
+  });
+
+  test("owner resolution is required before an ambiguous claim is abandoned; even then it is never re-signed", async () => {
+    const home = tempHome();
+    const backend = new MockSigningBackend();
+    backend.failAfterSigning = timeout();
+    const { coordinator, submitter } = makeCoordinator({ home, backend });
+    await assert.rejects(coordinator.pay(intent()), payErr("SIGNING_OUTCOME_UNKNOWN"));
+    for (const ack of [undefined, {}, { ownerConfirmsNoSignatureExists: "yes" }]) {
+      await assert.rejects(coordinator.resolveSigningClaim("pay-000000001", ack as never), payErr("RESOLUTION_NOT_CONFIRMED"));
+    }
+    assert.equal(journalOf(home).payments[0].signingClaim.status, "outcome_unknown", "unconfirmed resolution changes nothing");
+    const st = await coordinator.resolveSigningClaim("pay-000000001", { ownerConfirmsNoSignatureExists: true });
+    assert.equal(st.state, "rejected");
+    assert.equal(st.reason, "SIGNING_ABANDONED");
+    assert.equal((await coordinator.pay(intent())).state, "rejected");
+    assert.equal(backend.calls.length, 1);
+    assert.equal((submitter as MockSubmitter).submits.length, 0);
+  });
+
+  test("leak check: ambiguous outcomes expose no signed bytes in logs or errors", async () => {
+    const home = tempHome();
+    const backend = new MockSigningBackend(Buffer.alloc(32, 7));
+    backend.failAfterSigning = timeout();
+    const { coordinator, lines } = makeCoordinator({ home, backend });
+    const err = await coordinator.pay(intent()).catch((e) => e);
+    const real = await new MockSigningBackend(Buffer.alloc(32, 7)).sign(intent());
+    const text = lines.join("\n") + JSON.stringify(err) + err.message;
+    assert.ok(!text.includes(real.signedTxnB64));
+    assert.ok(!text.includes(real.txId));
   });
 });

@@ -19,6 +19,16 @@ export interface SignedPayment {
   signerId: string;
 }
 
+/**
+ * Backend failure contract (Task 005.3.2). A backend may throw DefinitiveSigningFailure ONLY when
+ * it guarantees that no signature was or will be produced for this call (e.g. it refused before
+ * touching key material). ANY other throw, a timeout, a lost response, or a malformed result is
+ * an AMBIGUOUS outcome: a signature may exist. The guard reports it as SIGNER_OUTCOME_UNKNOWN.
+ */
+export class DefinitiveSigningFailure extends Error {
+  override readonly name = "DefinitiveSigningFailure";
+}
+
 /** The only thing a backend is asked: sign exactly this (already validated) intent. */
 export interface SigningBackend {
   readonly id: string;
@@ -31,6 +41,7 @@ export type SignerErrorCode =
   | "SIGNER_POLICY_CHANGED"
   | "SIGNER_POLICY_DENIED"
   | "SIGNER_FAILED"
+  | "SIGNER_OUTCOME_UNKNOWN"
   | "INTENT_ALTERED"
   | "INTENT_EXPIRED"
   | "INTENT_INVALID";
@@ -88,11 +99,14 @@ export class GuardedSigner {
     let out: SignedPayment;
     try {
       out = await this.backend.sign(valid);
-    } catch {
-      throw new SignerError("SIGNER_FAILED", "signing backend failed");
+    } catch (e) {
+      // Only the backend's explicit, contractual guarantee proves that nothing was signed.
+      if (e instanceof DefinitiveSigningFailure) throw new SignerError("SIGNER_FAILED", "signing backend refused; nothing was signed");
+      throw new SignerError("SIGNER_OUTCOME_UNKNOWN", "signing backend outcome is unknown");
     }
     if (!out || typeof out.txId !== "string" || !out.txId || typeof out.signedTxnB64 !== "string" || !out.signedTxnB64) {
-      throw new SignerError("SIGNER_FAILED", "signing backend returned an invalid result");
+      // The backend ran and returned something unusable: a signature may still exist.
+      throw new SignerError("SIGNER_OUTCOME_UNKNOWN", "signing backend returned an invalid result");
     }
     return { txId: out.txId, signedTxnB64: out.signedTxnB64, signerId: this.backend.id };
   }
@@ -105,11 +119,25 @@ export class GuardedSigner {
 export class MockSigningBackend implements SigningBackend {
   readonly id = "mock";
   readonly calls: string[] = [];
+  /** Thrown BEFORE signing (use DefinitiveSigningFailure for a contractual refusal). */
   fail: Error | null = null;
+  /** Thrown AFTER the signature was produced (lost response / timeout after completion). */
+  failAfterSigning: Error | null = null;
+  /** Returned AFTER the signature was produced, instead of the result. */
+  malformedAfterSigning: unknown = undefined;
+  /** Every signature actually produced (whether or not the caller received it). */
+  readonly produced: string[] = [];
   constructor(private readonly seed: Buffer = randomBytes(32)) {}
   async sign(intent: PaymentIntent): Promise<SignedPayment> {
     this.calls.push(intent.paymentId);
     if (this.fail) throw this.fail;
+    const out = this.produce(intent);
+    this.produced.push(out.txId);
+    if (this.failAfterSigning) throw this.failAfterSigning;
+    if (this.malformedAfterSigning !== undefined) return this.malformedAfterSigning as SignedPayment;
+    return out;
+  }
+  private produce(intent: PaymentIntent): SignedPayment {
     const body = canonicalJson(intent);
     const sig = createHmac("sha256", this.seed).update(body).digest("base64");
     const signedTxnB64 = Buffer.from(`${body}.${sig}`).toString("base64");

@@ -6,6 +6,9 @@
 //   recover     recoverAll(); prints the statuses as JSON
 //   pay-gated   the backend prints SIGNING and blocks until a line arrives on stdin (a
 //               deterministic barrier controlled by the parent), then signs
+//   pay-signed-crash  the backend completes the signature, prints SIGNED, then hangs (parent
+//               SIGKILLs it): the process dies after backend invocation, result never persisted
+//   pay-ambiguous     the backend completes the signature, then its response is lost (throws)
 //   resolve     owner resolution of an unfinished signing claim
 
 import { once } from "node:events";
@@ -23,7 +26,13 @@ class LoggedBackend extends MockSigningBackend {
       await once(process.stdin, "data");
       process.stdin.destroy(); // do not keep the event loop alive
     }
-    return super.sign(i);
+    const out = await super.sign(i);
+    if (mode === "pay-signed-crash") {
+      process.stdout.write("SIGNED\n");
+      await new Promise(() => {}); // never returns; parent kills us
+    }
+    if (mode === "pay-ambiguous") throw Object.assign(new Error("response lost"), { name: "TimeoutError" });
+    return out;
   }
 }
 const sub = new MockSubmitter(ledgerFile);

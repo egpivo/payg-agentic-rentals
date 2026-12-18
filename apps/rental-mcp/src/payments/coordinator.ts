@@ -219,7 +219,7 @@ export class PaymentCoordinator {
   private claimError(rec: PaymentRecord): PaymentError {
     const c = rec.signingClaim as NonNullable<PaymentRecord["signingClaim"]>;
     // Fail closed either way; the code only tells the owner whether a signer may still be running.
-    const orphaned = c.host === HOST && (c.pid === process.pid || !pidAlive(c.pid));
+    const orphaned = c.status === "outcome_unknown" || (c.host === HOST && (c.pid === process.pid || !pidAlive(c.pid)));
     return orphaned
       ? new PaymentError(
           "SIGNING_CLAIM_UNRESOLVED",
@@ -231,8 +231,9 @@ export class PaymentCoordinator {
   }
 
   /**
-   * OWNER-ONLY explicit resolution of an unfinished signing claim (never exposed as an MCP tool).
-   * The owner asserts that no signed transaction for this payment exists or will be used; the
+   * OWNER-ONLY explicit resolution of an unfinished or ambiguous signing claim (never exposed as
+   * an MCP tool). The owner asserts, from evidence outside this process (signer audit log, chain
+   * check), that no signed transaction for this payment exists or will be used; the
    * payment becomes `rejected` (SIGNING_ABANDONED). It is never re-signed: a replacement payment
    * needs a new paymentId chosen by the owner.
    */
@@ -297,7 +298,7 @@ export class PaymentCoordinator {
       const ph = snap.hash as string;
       PaymentJournal.transition(r, "authorized", now, {
         authorization: { decision: "allow", reasons: [], policyHash: ph, decidedAt: now },
-        signingClaim: { claimId, pid: process.pid, host: HOST, claimedAt: now, policyHash: ph },
+        signingClaim: { claimId, pid: process.pid, host: HOST, claimedAt: now, policyHash: ph, status: "signing" },
       });
       const auth = this.d.authority.issue({
         paymentId: r.paymentId,
@@ -329,7 +330,7 @@ export class PaymentCoordinator {
     try {
       signed = await this.d.signer.sign(decision.record.intent, decision.auth);
     } catch (e) {
-      const code = e instanceof SignerError ? e.code : "SIGNER_FAILED";
+      const code = e instanceof SignerError ? e.code : "SIGNER_OUTCOME_UNKNOWN"; // unexpected throw: ambiguous
       const preBackend = e instanceof SignerError && PRE_BACKEND_CODES.has(e.code);
       if (code === "SIGNER_POLICY_CHANGED") {
         // The backend was not called: void the authorization, release the claim, and let the
@@ -343,12 +344,35 @@ export class PaymentCoordinator {
         this.d.log.warn("payment.policy_changed", { paymentId: rec.paymentId });
         throw new PaymentError("POLICY_CHANGED", "the policy changed before signing; retry to re-authorize", true, rec.paymentId);
       }
-      // Any other refusal, or a backend failure: rejected for good (never re-signed under this
-      // paymentId). If the backend was called we cannot prove it produced nothing, so it stays
-      // rejected rather than being retried.
-      await this.terminal(rec.paymentId, "rejected", code, claimId).catch(() => {});
-      this.d.log.warn("payment.sign_refused", { paymentId: rec.paymentId, code, backendCalled: !preBackend });
-      throw new PaymentError(code, "signing refused or failed; no payment was made", false, rec.paymentId);
+      if (preBackend || code === "SIGNER_FAILED") {
+        // Definitely nothing was signed: a guard refusal before the backend call, or the
+        // backend's contractual DefinitiveSigningFailure. Rejected for good, claim released.
+        await this.terminal(rec.paymentId, "rejected", code, claimId).catch(() => {});
+        this.d.log.warn("payment.sign_refused", { paymentId: rec.paymentId, code, backendCalled: !preBackend });
+        throw new PaymentError(code, "signing refused; nothing was signed", false, rec.paymentId);
+      }
+      // AMBIGUOUS: the backend was invoked and we cannot prove that no signature exists (timeout,
+      // lost response, malformed result, unexpected error). Fail closed: keep the claim, mark it
+      // outcome_unknown, never retry signing; only the owner can resolve it.
+      await this.journal((d) => {
+        const r = d.payments.find((p) => p.paymentId === rec.paymentId) as PaymentRecord;
+        if (r.state === "authorized" && r.signingClaim?.claimId === claimId) {
+          PaymentJournal.transition(
+            r,
+            "authorized",
+            this.d.nowSec(),
+            { signingClaim: { ...r.signingClaim, status: "outcome_unknown" } },
+            "signing outcome unknown",
+          );
+        }
+      }).catch(() => {}); // even if this write fails, the claim itself is already durable
+      this.d.log.warn("payment.sign_outcome_unknown", { paymentId: rec.paymentId });
+      throw new PaymentError(
+        "SIGNING_OUTCOME_UNKNOWN",
+        "the signing outcome is unknown; a signature may exist. Owner resolution is required; it will not be signed again",
+        false,
+        rec.paymentId,
+      );
     }
     this.d.redactor.add(signed.signedTxnB64);
 

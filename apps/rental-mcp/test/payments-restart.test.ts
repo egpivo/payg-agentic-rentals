@@ -149,4 +149,32 @@ describe("payment recovery across real process restarts", () => {
     assert.equal(f.signs().length, 1);
     assert.deepEqual(f.ledger(), []);
   });
+
+  test("process terminates AFTER backend invocation → claim survives; other processes cannot acquire it; owner resolution required", async () => {
+    const home = tempHome();
+    const f = files(home);
+    const killed = await run("pay-signed-crash", home, { killOn: "SIGNED" });
+    assert.equal(killed.signal, "SIGKILL");
+    assert.equal(f.journal().payments[0].state, "authorized");
+    assert.ok(f.journal().payments[0].signingClaim);
+    const [p1, p2] = await Promise.all([run("pay-timeout", home), run("pay-timeout", home)]);
+    for (const p of [p1, p2]) assert.equal(JSON.parse(p.out).code, "SIGNING_CLAIM_UNRESOLVED");
+    assert.equal(f.signs().length, 1, "no other process invoked the backend");
+    assert.equal(JSON.parse((await run("resolve", home)).out).reason, "SIGNING_ABANDONED");
+    assert.equal(JSON.parse((await run("pay-timeout", home)).out).state, "rejected");
+    assert.equal(f.signs().length, 1);
+    assert.deepEqual(f.ledger(), []);
+  });
+
+  test("ambiguous outcome in one process (response lost after signing) → a later process cannot sign", async () => {
+    const home = tempHome();
+    const f = files(home);
+    const a = await run("pay-ambiguous", home);
+    assert.equal(JSON.parse(a.out).code, "SIGNING_OUTCOME_UNKNOWN");
+    assert.equal(f.journal().payments[0].signingClaim.status, "outcome_unknown");
+    const b = await run("pay-timeout", home);
+    assert.equal(JSON.parse(b.out).code, "SIGNING_CLAIM_UNRESOLVED");
+    assert.equal(f.signs().length, 1);
+    assert.deepEqual(f.ledger(), []);
+  });
 });

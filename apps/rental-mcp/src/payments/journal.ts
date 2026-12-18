@@ -52,7 +52,15 @@ export const PaymentRecord = z.strictObject({
    * backend was called. A claim left by a crashed process is never taken over automatically.
    */
   signingClaim: z
-    .strictObject({ claimId: z.string(), pid: z.number().int(), host: z.string(), claimedAt: z.number().int(), policyHash: z.string() })
+    .strictObject({
+      claimId: z.string(),
+      pid: z.number().int(),
+      host: z.string(),
+      claimedAt: z.number().int(),
+      policyHash: z.string(),
+      /** outcome_unknown: the backend was invoked and its result is ambiguous (Task 005.3.2). */
+      status: z.enum(["signing", "outcome_unknown"]).default("signing"),
+    })
     .nullable()
     .default(null),
   signature: z.strictObject({ txId: z.string(), signedTxnB64: z.string(), signerId: z.string(), signedAt: z.number().int() }).nullable(),
