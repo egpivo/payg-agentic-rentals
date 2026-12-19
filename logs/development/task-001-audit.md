@@ -517,3 +517,4 @@ Scope limited to four blockers on PR #4 (owner master plan, Track A).
 - Fixed: scrypt floor raised 2^14 → 2^15 (tests use 2^15). New `checkIntentAddresses` in the Algorand payment adapter (checksum + canonical re-encoding) runs in `buildPaymentGroup` and `validatePaymentGroup` and in the keystore backend; it closes a gap where an address with a valid checksum but non-zero padding bits was accepted by the intent check.
 - Full suite 347/347 locally; typecheck, lint, build, `npm audit` (0), `git diff --check` clean. Initial CI 50434441572 success; closeout CI recorded in the PR.
 - Verification status: **VERIFIED_OFFLINE** (not VERIFIED_TESTNET). Live use still needs Gate E1.
+- Closeout CI: run 50437236619 on `76353fa`, success.
