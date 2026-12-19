@@ -39,6 +39,7 @@ import {
   toRentalView,
   transition,
   U64_MAX,
+  type ValidationContext,
   validateManifest,
 } from "../src/index.ts";
 
@@ -67,7 +68,7 @@ function leaf(provider: string, resourceId: string, amount = "1000", role = "r")
     providerId: P(provider),
     resourceId,
     role,
-    quote: { durationSec: 300, amount, holdSec: 90, payTo: ADDR("B") },
+    quote: { durationSec: 300, amount, holdSec: 90, payTo: ADDR("B"), resaleAllowed: true },
     declared: { depth: 0, compositionPath: [] },
   };
 }
@@ -83,7 +84,7 @@ function manifest(over: Partial<CompositionManifest> = {}): CompositionManifest 
     ...over,
   };
 }
-const codes = (m: CompositionManifest, ctx = CTX) => {
+const codes = (m: CompositionManifest, ctx: ValidationContext = CTX) => {
   const v = validateManifest(m, ctx);
   return v.ok ? [] : v.errors.map((e) => e.code);
 };
@@ -108,7 +109,7 @@ function heldRental(n = 3): CompositeRental {
     MARGINS,
   );
 }
-function activeComponents(r: CompositeRental, at: number, until = at + 300): CompositeRental {
+function activeComponents(r: CompositeRental, at: number, until = at + 400): CompositeRental {
   return {
     ...r,
     components: r.components.map((c) => ({
@@ -126,7 +127,7 @@ function acquiring(): CompositeRental {
 }
 function active(): CompositeRental {
   const r = activeComponents(acquiring(), NOW + 10);
-  return transition(r, { type: "BACKING_OBSERVED", obsWindow: OBS, margins: MARGINS }, NOW + 10);
+  return transition(r, { type: "BACKING_OBSERVED", obsWindow: OBS, margins: MARGINS, durationSec: 300 }, NOW + 10);
 }
 const throwsCode = (fn: () => unknown, code: string) => assert.throws(fn, (e: unknown) => e instanceof DomainError && e.code === code);
 
@@ -173,7 +174,12 @@ describe("Manifest validity", () => {
     ],
   ];
   for (const [name, m, code] of single) {
-    test(`fails alone: ${name} → ${code}`, () => assert.deepEqual([...new Set(codes(m))], [code]));
+    test(`fails alone: ${name} → ${code}`, () => {
+      const got = new Set(codes(m));
+      // an unverified nested declaration is additionally refused (item a)
+      if (m.components.some((c) => c.declared.depth > 0)) assert.ok(got.delete("NESTED_UNVERIFIED"));
+      assert.deepEqual([...got], [code]);
+    });
   }
   test("fails alone: hold infeasible", () =>
     assert.deepEqual(codes(manifest(), { settleSafetySec: 60, activationBudgetSec: 30 }), ["HOLD_INFEASIBLE"]));
@@ -269,7 +275,8 @@ describe("Immutability (M1)", () => {
   });
 });
 
-const BASE: Omit<Resource, "resourceId" | "pricing"> = {
+const BASE: Omit<Resource, "resourceId" | "pricing"> & { resaleAllowed?: boolean } = {
+  resaleAllowed: true,
   type: "bundle",
   title: "t",
   exclusive: true,
@@ -306,7 +313,8 @@ describe("Self-reference and cycles", () => {
     assert.deepEqual(validateManifest(manifest({ components: [liar], price: "1000" }), CTX), { ok: true });
   });
   test("(extra 1) a composite is a Resource and a component of another composite, up to depth 2", () => {
-    const inner = toCompositeResource(manifest({ providerId: P("inner") }), BASE, CTX);
+    const innerM = manifest({ providerId: P("inner") });
+    const inner = toCompositeResource(innerM, BASE, CTX);
     const asResource: Resource = inner; // same abstraction
     assert.ok(isCompositeResource(asResource));
     assert.equal(priceFor(asResource, 300), 3500n); // existing primitive rule works unchanged
@@ -317,18 +325,20 @@ describe("Self-reference and cycles", () => {
       components: [componentRefFor(P("inner"), inner, "x", 300, "3500"), leaf("p9", "z")],
       price: "4500",
     });
-    assert.deepEqual(validateManifest(outerM, CTX), { ok: true });
-    const outer = toCompositeResource(outerM, BASE, CTX);
+    const NCTX = { ...CTX, nestedManifests: { [manifestId(innerM)]: innerM } as Record<string, CompositionManifest> };
+    assert.deepEqual(validateManifest(outerM, NCTX), { ok: true });
+    const outer = toCompositeResource(outerM, BASE, NCTX);
+    NCTX.nestedManifests[manifestId(outerM)] = outerM;
     assert.equal(outer.depth, 2);
     assert.equal(outer.leaves, 4);
     assert.deepEqual(outer.compositionPath, [P("outer"), P("inner")]);
     // depth 3 refused
     const tooDeep = manifest({ providerId: P("top"), components: [componentRefFor(P("outer"), outer, "x", 300, "4500")], price: "4500" });
-    assert.ok(codes(tooDeep).includes("DEPTH_EXCEEDED"));
-    throwsCode(() => toCompositeResource(tooDeep, BASE, CTX), "INVALID_MANIFEST");
+    assert.ok(codes(tooDeep, NCTX).includes("DEPTH_EXCEEDED"));
+    throwsCode(() => toCompositeResource(tooDeep, BASE, NCTX), "INVALID_MANIFEST");
     // cycle via declared path: inner may not include outer
     const cyc = manifest({ providerId: P("inner"), components: [componentRefFor(P("outer"), outer, "x", 300, "4500")], price: "4500" });
-    assert.ok(codes(cyc).includes("CYCLE"));
+    assert.ok(codes(cyc, NCTX).includes("CYCLE"));
   });
 });
 
@@ -425,7 +435,7 @@ describe("State machine", () => {
     assert.equal(transition(unknown, { type: "CUSTOMER_PAYMENT_ABSENT" }, NOW).state, "EXPIRED");
     const act = active();
     assert.equal(act.state, "ACTIVE");
-    assert.equal(act.exclusiveUntil, NOW + 10 + 300 - 5);
+    assert.equal(act.exclusiveUntil, NOW + 10 + 300);
     assert.equal(transition(acquiring(), { type: "COMPONENT_FAILED", key: "k0" }, NOW).state, "REFUND_DUE");
     const deg = transition(act, { type: "COMPONENT_NOT_ACTIVE", key: "k1" }, NOW + 11);
     assert.equal(deg.state, "DEGRADED");
@@ -437,10 +447,13 @@ describe("State machine", () => {
     assert.equal(due.state, "REFUND_DUE");
     const pending = transition(due, { type: "REFUND_SUBMITTED", txId: "RTX" }, NOW);
     assert.equal(pending.state, "REFUND_PENDING");
-    const back = transition(pending, { type: "REFUND_ABSENT", ownerApproved: true }, NOW);
+    const back = transition(pending, { type: "REFUND_ABSENT", ownerApproved: true, cannotSettleEvidence: "lastValid passed" }, NOW);
     assert.equal(back.state, "REFUND_DUE");
     assert.equal(back.refundTxId, null);
-    throwsCode(() => transition(pending, { type: "REFUND_ABSENT", ownerApproved: false }, NOW), "OWNER_APPROVAL_REQUIRED");
+    throwsCode(
+      () => transition(pending, { type: "REFUND_ABSENT", ownerApproved: false, cannotSettleEvidence: "x" }, NOW),
+      "OWNER_APPROVAL_REQUIRED",
+    );
     assert.equal(transition(pending, { type: "REFUND_CONFIRMED", txId: "RTX" }, NOW).state, "REFUNDED");
   });
   test("undefined pairs throw INVALID_TRANSITION; terminal states absorb", () => {
@@ -471,7 +484,7 @@ describe("State machine", () => {
         case "CUSTOMER_PAYMENT_CONFIRMED":
           return { type: t, holdsValid: b };
         case "BACKING_OBSERVED":
-          return { type: t, obsWindow: OBS, margins: MARGINS };
+          return { type: t, obsWindow: OBS, margins: MARGINS, durationSec: 300 };
         case "COMPONENT_FAILED":
         case "COMPONENT_NOT_ACTIVE":
           return { type: t, key: `k${int(rand, 0, 2)}` };
@@ -479,7 +492,7 @@ describe("State machine", () => {
         case "REFUND_CONFIRMED":
           return { type: t, txId: "RTX" };
         case "REFUND_ABSENT":
-          return { type: t, ownerApproved: b };
+          return { type: t, ownerApproved: b, cannotSettleEvidence: rand() < 0.5 ? "ev" : "" };
         default:
           return { type: t } as CompositeEvent;
       }
@@ -492,11 +505,11 @@ describe("State machine", () => {
       { state: "ACTIVE", holdUntil: null, exclusiveUntil: 0, at: 0 },
     ];
     let reachedActive = 0;
-    for (let run = 0; run < 400; run++) {
+    for (let run = 0; run < 2000; run++) {
       let rent = heldRental();
       let now = NOW;
       for (let step = 0; step < 25; step++) {
-        now += int(r, 0, 20);
+        now += int(r, 0, 8);
         // randomly perturb component evidence
         rent = {
           ...rent,
@@ -537,11 +550,17 @@ describe("State machine", () => {
       ...partial.components[2]!,
       observed: { state: "HELD", holdUntil: NOW + 90, exclusiveUntil: null, at: NOW + 10 },
     };
-    throwsCode(() => transition(partial, { type: "BACKING_OBSERVED", obsWindow: OBS, margins: MARGINS }, NOW + 10), "NOT_BACKED");
+    throwsCode(
+      () => transition(partial, { type: "BACKING_OBSERVED", obsWindow: OBS, margins: MARGINS, durationSec: 300 }, NOW + 10),
+      "NOT_BACKED",
+    );
     // all ACTIVE but one payment not confirmed
     const unpaid = activeComponents(acq, NOW + 10);
     unpaid.components[0] = { ...unpaid.components[0]!, paymentStatus: "settling" };
-    throwsCode(() => transition(unpaid, { type: "BACKING_OBSERVED", obsWindow: OBS, margins: MARGINS }, NOW + 10), "NOT_BACKED");
+    throwsCode(
+      () => transition(unpaid, { type: "BACKING_OBSERVED", obsWindow: OBS, margins: MARGINS, durationSec: 300 }, NOW + 10),
+      "NOT_BACKED",
+    );
     // forged ACTIVE state without backing still gives no access
     const forged: CompositeRental = { ...acq, state: "ACTIVE", exclusiveUntil: NOW + 100 };
     assert.deepEqual(isCompositeAccessValid(forged, NOW + 10, OBS), { ok: false, reason: "not_backed" });
@@ -555,7 +574,10 @@ describe("State machine", () => {
       const r = activeComponents(acquiring(), NOW + 10);
       r.components[1] = { ...r.components[1]!, observed: { state: st, holdUntil: null, exclusiveUntil: NOW + 300, at: NOW + 10 } };
       assert.equal(isBacked(r, NOW + 10, OBS), false, st);
-      throwsCode(() => transition(r, { type: "BACKING_OBSERVED", obsWindow: OBS, margins: MARGINS }, NOW + 10), "NOT_BACKED");
+      throwsCode(
+        () => transition(r, { type: "BACKING_OBSERVED", obsWindow: OBS, margins: MARGINS, durationSec: 300 }, NOW + 10),
+        "NOT_BACKED",
+      );
     }
     for (const ps of ["unknown", "settling", "none", "failed"] as const) {
       const r = activeComponents(acquiring(), NOW + 10);
@@ -564,7 +586,10 @@ describe("State machine", () => {
     }
     // customer payment UNKNOWN cannot jump to ACTIVE
     const unk: CompositeRental = activeComponents({ ...heldRental(), state: "UNKNOWN", customerPaymentTxId: "TX" }, NOW + 10);
-    throwsCode(() => transition(unk, { type: "BACKING_OBSERVED", obsWindow: OBS, margins: MARGINS }, NOW + 10), "INVALID_TRANSITION");
+    throwsCode(
+      () => transition(unk, { type: "BACKING_OBSERVED", obsWindow: OBS, margins: MARGINS, durationSec: 300 }, NOW + 10),
+      "INVALID_TRANSITION",
+    );
     assert.deepEqual(projectState("UNKNOWN"), { state: "UNKNOWN" });
   });
   test("customer projection to the standard Rental view", () => {
@@ -672,7 +697,7 @@ describe("Obligations (K1, K2)", () => {
     // refund submitted but lost on chain: the refund obligation stays open and the liability stays owed
     r = transition(r, { type: "REFUND_SUBMITTED", txId: "RTX" }, NOW);
     assert.equal(refundLiability(r), "3500");
-    r = transition(r, { type: "REFUND_ABSENT", ownerApproved: true }, NOW);
+    r = transition(r, { type: "REFUND_ABSENT", ownerApproved: true, cannotSettleEvidence: "lastValid passed" }, NOW);
     assert.equal(r.state, "REFUND_DUE");
     assert.equal(refundLiability(r), "3500");
     assert.ok(openObligations(r.obligations).some((o) => o.kind === "refund_customer"));
@@ -714,5 +739,173 @@ describe("Routing (O1)", () => {
     assert.equal(routeDecision(acquiring(), "k0", t, OBS), "RENTAL_NOT_ACTIVE");
     const a = active();
     assert.equal(routeDecision(a, "k0", a.exclusiveUntil!, OBS), "RENTAL_NOT_ACTIVE");
+  });
+});
+
+describe("Gate C1 review (items a–e)", () => {
+  const innerM = manifest({ providerId: P("inner"), resourceId: "inner-1" });
+  const NCTX = { ...CTX, nestedManifests: { [manifestId(innerM)]: innerM } };
+  const innerRef = (): ComponentRef => ({
+    ...leaf("inner", "inner-1", "3500"),
+    declared: { depth: 1, compositionPath: [P("inner")], leaves: 3, manifestId: manifestId(innerM) },
+  });
+  const outer = (c: ComponentRef) => manifest({ providerId: P("outer"), components: [c], price: "3500" });
+
+  test("(a) truthful nested declaration verified against its manifest passes", () =>
+    assert.deepEqual(validateManifest(outer(innerRef()), NCTX), { ok: true }));
+  test("(a) understated depth or leaves is refused and limits use the verified values", () => {
+    const under = innerRef();
+    under.declared = { ...under.declared, depth: 0 };
+    assert.ok(codes(outer(under), NCTX).includes("NESTED_DECLARATION_MISMATCH"));
+    const fewer = innerRef();
+    fewer.declared = { ...fewer.declared, leaves: 1 };
+    const twoComps = manifest({ providerId: P("outer"), components: [fewer, leaf("p9", "z")], price: "4500" });
+    const c = codes(twoComps, { ...NCTX, limits: { maxDepth: 2, maxComponents: 8, maxLeaves: 3 } });
+    assert.ok(c.includes("NESTED_DECLARATION_MISMATCH") && c.includes("LEAVES_EXCEEDED"), c.join());
+    const hidPath = innerRef();
+    hidPath.declared = { ...hidPath.declared, compositionPath: [] };
+    assert.ok(codes(outer(hidPath), NCTX).includes("NESTED_DECLARATION_MISMATCH"));
+  });
+  test("(a) a composite claim without a verified manifest is refused", () => {
+    assert.ok(codes(outer(innerRef()), CTX).includes("NESTED_UNVERIFIED"));
+    const wrongId = innerRef();
+    wrongId.declared = { ...wrongId.declared, manifestId: "0".repeat(64) };
+    assert.ok(codes(outer(wrongId), NCTX).includes("NESTED_UNVERIFIED"));
+    // manifest belonging to another provider/resource cannot be borrowed
+    const borrowed = { ...innerRef(), resourceId: "other" };
+    assert.ok(codes(outer(borrowed), NCTX).includes("NESTED_UNVERIFIED"));
+    // an invalid nested manifest is not a verification
+    const badInner = { ...innerM, price: "1" };
+    const badRef = { ...innerRef(), declared: { ...innerRef().declared, manifestId: manifestId(badInner) } };
+    assert.ok(codes(outer(badRef), { ...CTX, nestedManifests: { [manifestId(badInner)]: badInner } }).includes("NESTED_UNVERIFIED"));
+  });
+  test("(b) non-canonical provider ids are refused; canonical ids dedupe across URL spellings", () => {
+    const raw = { ...leaf("p1", "a"), providerId: `HTTPS://P1.Example/#${ADDR("A")}` };
+    assert.ok(codes(manifest({ components: [raw], price: "1000" })).includes("NON_CANONICAL_PROVIDER"));
+    assert.ok(codes({ ...manifest(), providerId: "no-hash" }).includes("NON_CANONICAL_PROVIDER"));
+    const a = { ...leaf("x", "r"), providerId: providerIdOf("HTTPS://Host.Example:443/", ADDR("A")) };
+    const b = { ...leaf("x", "r"), providerId: providerIdOf("https://host.example", ADDR("A")) };
+    assert.equal(componentKey(a), componentKey(b));
+    assert.ok(codes(manifest({ components: [a, b], price: "2000" })).includes("DUPLICATE_COMPONENT"));
+    // canonical order and identity are keyed by componentKey, independent of role
+    const m1 = manifest();
+    const m2 = { ...m1, components: m1.components.map((c) => ({ ...c })).reverse() };
+    assert.deepEqual(canonicalManifest(m2).components.map(componentKey), canonicalManifest(m1).components.map(componentKey));
+  });
+  test("(c) resale/composition requires an explicit provider permission (default false)", () => {
+    const noFlag = leaf("p1", "a");
+    delete noFlag.quote.resaleAllowed;
+    assert.deepEqual(codes(manifest({ components: [noFlag], price: "1000" })), ["RESALE_NOT_PERMITTED"]);
+    const denied = { ...leaf("p1", "a"), quote: { ...leaf("p1", "a").quote, resaleAllowed: false } };
+    assert.deepEqual(codes(manifest({ components: [denied], price: "1000" })), ["RESALE_NOT_PERMITTED"]);
+    const { resaleAllowed: _, ...plain } = BASE;
+    const ref = componentRefFor(P("p1"), { ...plain, resourceId: "a", pricing: [{ durationSec: 300, amount: "1" }] }, "r", 300, "1000");
+    assert.equal(ref.quote.resaleAllowed, false);
+    assert.ok(codes(manifest({ components: [ref], price: "1000" })).includes("RESALE_NOT_PERMITTED"));
+  });
+  test("(d) quoted duration must fit within verified backing minus margins", () => {
+    assert.deepEqual(codes(manifest(), { ...CTX, skewSec: 0 }), []);
+    assert.deepEqual(codes(manifest(), { ...CTX, skewSec: 5 }), ["DURATION_NOT_COVERED", "DURATION_NOT_COVERED", "DURATION_NOT_COVERED"]);
+    const acq = acquiring();
+    const at = NOW + 10;
+    // backing exclusive until at+304 → nested at+299 < at+300: refused
+    throwsCode(
+      () =>
+        transition(
+          activeComponents(acq, at, at + 304),
+          { type: "BACKING_OBSERVED", obsWindow: OBS, margins: MARGINS, durationSec: 300 },
+          at,
+        ),
+      "DURATION_NOT_BACKED",
+    );
+    const ok = transition(
+      activeComponents(acq, at, at + 305),
+      { type: "BACKING_OBSERVED", obsWindow: OBS, margins: MARGINS, durationSec: 300 },
+      at,
+    );
+    assert.equal(ok.exclusiveUntil, at + 300);
+    assert.ok(isTimeNested({ ...ok, holdUntil: null }, MARGINS));
+  });
+  test("(d) property: ACTIVE window never exceeds any component's backing minus skew", () => {
+    const r = rng(99);
+    for (let i = 0; i < 300; i++) {
+      const at = NOW + 10;
+      const dur = int(r, 1, 600);
+      const comp = activeComponents(acquiring(), at, at + int(r, 1, 700));
+      comp.components = comp.components.map((c) => ({ ...c, observed: { ...c.observed!, exclusiveUntil: at + int(r, 1, 700) } }));
+      try {
+        const a = transition(comp, { type: "BACKING_OBSERVED", obsWindow: OBS, margins: MARGINS, durationSec: dur }, at);
+        assert.equal(a.exclusiveUntil, at + dur);
+        for (const c of comp.components) assert.ok(a.exclusiveUntil! <= c.observed!.exclusiveUntil! - MARGINS.skewSec);
+      } catch (e) {
+        assert.ok(e instanceof DomainError);
+      }
+    }
+  });
+  test("(e) property: no unresolved obligation ever disappears or regresses across any transition", () => {
+    const rank = { open: 0, pending: 1, done: 2 } as const;
+    const r = rng(2024);
+    const types = COMPOSITE_EVENT_TYPES;
+    let checked = 0;
+    for (let run = 0; run < 400; run++) {
+      // start from every reachable state, seeded with arbitrary obligations in every progress state
+      let rent: CompositeRental = { ...active(), state: COMPOSITE_STATES[int(r, 0, COMPOSITE_STATES.length - 1)]! };
+      if (rent.state === "REFUND_PENDING") rent.refundTxId = "RTX";
+      rent.obligations = [...obligationsOnComponentFailure(rent, "k0"), ...obligationsOnRelease(rent)]
+        .filter((o, i, a) => a.findIndex((x) => x.id === o.id) === i)
+        .map((o) => {
+          const st = (["open", "pending", "done"] as const)[int(r, 0, 2)]!;
+          return { ...o, state: st, evidence: st === "done" ? "ev" : null };
+        });
+      for (let step = 0; step < 20; step++) {
+        const t = types[int(r, 0, types.length - 1)]!;
+        const ev = {
+          type: t,
+          txId: r() < 0.5 ? "RTX" : "TX9",
+          key: "k1",
+          preflightPassed: true,
+          holdsValid: r() < 0.5,
+          obsWindow: OBS,
+          margins: MARGINS,
+          durationSec: 300,
+          ownerApproved: r() < 0.7,
+          cannotSettleEvidence: r() < 0.7 ? "ev" : "",
+        } as unknown as CompositeEvent;
+        const before = rent;
+        try {
+          rent = transition(rent, ev, NOW + 12);
+        } catch {
+          continue;
+        }
+        checked++;
+        for (const o of before.obligations) {
+          const after = rent.obligations.find((x) => x.id === o.id);
+          assert.ok(after, `${o.id} disappeared on ${before.state} -${t}->`);
+          assert.ok(rank[after.state] >= rank[o.state], `${o.id} regressed`);
+          if (after.state === "done") assert.ok(after.evidence, "done without evidence");
+        }
+        if (before.state === "REFUND_PENDING" && rent.state === "REFUND_DUE") {
+          assert.equal(rent.refundTxId, null);
+          assert.equal(rent.supersededRefundTxIds?.at(-1)?.txId, before.refundTxId);
+        }
+      }
+    }
+    assert.ok(checked > 50, `only ${checked} transitions exercised`);
+  });
+  test("(e/owner) blocked refund back to REFUND_DUE requires approval + cannot-settle evidence; confirm preserves txid", () => {
+    const pending = transition(
+      transition(acquiring(), { type: "COMPONENT_FAILED", key: "k0" }, NOW),
+      { type: "REFUND_SUBMITTED", txId: "RTX" },
+      NOW,
+    );
+    throwsCode(
+      () => transition(pending, { type: "REFUND_ABSENT", ownerApproved: true, cannotSettleEvidence: "" }, NOW),
+      "CANNOT_SETTLE_EVIDENCE_REQUIRED",
+    );
+    const confirmed = transition(pending, { type: "REFUND_CONFIRMED", txId: "RTX" }, NOW);
+    assert.equal(confirmed.refundTxId, "RTX");
+    const back = transition(pending, { type: "REFUND_ABSENT", ownerApproved: true, cannotSettleEvidence: "lastValid passed" }, NOW);
+    assert.deepEqual(back.supersededRefundTxIds, [{ txId: "RTX", evidence: "lastValid passed" }]);
+    assert.equal(openObligations(back.obligations).filter((o) => o.kind === "refund_customer").length, 1);
   });
 });

@@ -37,6 +37,11 @@ export interface ComponentQuote {
   amount: string;
   holdSec: number;
   payTo: string;
+  /**
+   * Explicit provider authorization to compose/resell/proxy this resource (spec §8, item c).
+   * Holding an ordinary rental never implies it. Absent = false; validateManifest refuses.
+   */
+  resaleAllowed?: boolean;
 }
 
 export interface ComponentRef {
@@ -47,7 +52,7 @@ export interface ComponentRef {
   role: string;
   quote: ComponentQuote;
   /** Declared by the component's provider (unverifiable, spec §4.2). Leaf: depth 0, path []. `leaves` defaults to 1. */
-  declared: { depth: number; compositionPath: ProviderId[]; leaves?: number };
+  declared: { depth: number; compositionPath: ProviderId[]; leaves?: number; manifestId?: ManifestId };
 }
 
 export interface CompositionManifest {
@@ -144,6 +149,8 @@ export interface CompositeRental {
   obligations: Obligation[];
   customerPaymentTxId: string | null;
   refundTxId: string | null;
+  /** Refund txids abandoned only with evidence they cannot settle (owner-approved, spec §8). */
+  supersededRefundTxIds?: { txId: string; evidence: string }[];
 }
 
 export interface TimeMargins {
@@ -262,7 +269,11 @@ export type ManifestErrorCode =
   | "DURATION_NOT_COVERED"
   | "INVALID_DURATION"
   | "HOLD_INFEASIBLE"
-  | "INVALID_PAYTO";
+  | "INVALID_PAYTO"
+  | "RESALE_NOT_PERMITTED"
+  | "NON_CANONICAL_PROVIDER"
+  | "NESTED_UNVERIFIED"
+  | "NESTED_DECLARATION_MISMATCH";
 
 export interface ManifestError {
   code: ManifestErrorCode;
@@ -273,6 +284,26 @@ export interface ValidationContext {
   settleSafetySec: number;
   activationBudgetSec: number;
   limits?: CompositionLimits;
+  /** Clock-skew margin: each component must back durationSec + skewSec (item d). Default 0. */
+  skewSec?: number;
+  /** Verified nested manifests by manifestId. A composite component is checked against its own manifest (item a). */
+  nestedManifests?: Readonly<Record<ManifestId, CompositionManifest>>;
+}
+
+/** A providerId is canonical iff it round-trips through providerIdOf (item b). */
+export function isCanonicalProviderId(id: unknown): boolean {
+  if (typeof id !== "string") return false;
+  const i = id.lastIndexOf("#");
+  if (i <= 0 || i === id.length - 1) return false;
+  try {
+    return providerIdOf(id.slice(0, i), id.slice(i + 1)) === id;
+  } catch {
+    return false;
+  }
+}
+
+function claimsComposite(d: ComponentRef["declared"]): boolean {
+  return d.depth > 0 || d.compositionPath.length > 0 || (d.leaves !== undefined && d.leaves !== 1) || d.manifestId !== undefined;
 }
 
 export function declaredLeaves(ref: ComponentRef): number {
@@ -288,6 +319,7 @@ export function validateManifest(m: CompositionManifest, ctx: ValidationContext)
   if ((m as { version: unknown }).version !== 1) err("INVALID_VERSION", "version");
   if ((m as { settlement: unknown }).settlement !== "back_to_back") err("INVALID_SETTLEMENT", "settlement");
   if (typeof m.providerId !== "string" || m.providerId.length === 0) err("INVALID_FIELD", "providerId");
+  else if (!isCanonicalProviderId(m.providerId)) err("NON_CANONICAL_PROVIDER", "providerId");
   if (typeof m.resourceId !== "string" || m.resourceId.length === 0) err("INVALID_FIELD", "resourceId");
   if (!isPositiveSafeInt(m.durationSec)) err("INVALID_DURATION", "durationSec");
 
@@ -304,6 +336,7 @@ export function validateManifest(m: CompositionManifest, ctx: ValidationContext)
   comps.forEach((c, i) => {
     const p = `components[${i}]`;
     if (typeof c.providerId !== "string" || c.providerId.length === 0) err("INVALID_FIELD", `${p}.providerId`);
+    else if (!isCanonicalProviderId(c.providerId)) err("NON_CANONICAL_PROVIDER", `${p}.providerId`);
     if (typeof c.resourceId !== "string" || c.resourceId.length === 0) err("INVALID_FIELD", `${p}.resourceId`);
     const k = componentKey(c);
     if (seen.has(k)) err("DUPLICATE_COMPONENT", p);
@@ -315,9 +348,30 @@ export function validateManifest(m: CompositionManifest, ctx: ValidationContext)
     if (!depthOk || !Number.isSafeInteger(l) || l < 1) {
       err("INVALID_FIELD", `${p}.declared`);
     } else {
-      maxDepth = Math.max(maxDepth, d.depth);
-      leaves += l;
-      if (d.compositionPath.includes(m.providerId)) err("CYCLE", `${p}.declared.compositionPath`);
+      // Item (a): a composite component's declaration is only accepted if it equals the declaration
+      // derived from its own verified manifest; limits are then computed from verified data.
+      let eff = { depth: d.depth, compositionPath: d.compositionPath, leaves: l };
+      if (claimsComposite(d)) {
+        const nested = d.manifestId === undefined ? undefined : ctx.nestedManifests?.[d.manifestId];
+        if (nested === undefined || manifestId(nested) !== d.manifestId) {
+          err("NESTED_UNVERIFIED", `${p}.declared.manifestId`);
+        } else if (nested.providerId !== c.providerId || nested.resourceId !== c.resourceId || !validateManifest(nested, ctx).ok) {
+          err("NESTED_UNVERIFIED", `${p}.declared.manifestId`);
+        } else {
+          const v = compositeDeclaration(nested);
+          if (v.depth !== d.depth || v.leaves !== l || canonicalJson(v.compositionPath) !== canonicalJson(d.compositionPath)) {
+            err("NESTED_DECLARATION_MISMATCH", `${p}.declared`);
+          }
+          eff = {
+            depth: Math.max(v.depth, d.depth),
+            compositionPath: [...new Set([...v.compositionPath, ...d.compositionPath])],
+            leaves: Math.max(v.leaves, l),
+          };
+        }
+      }
+      maxDepth = Math.max(maxDepth, eff.depth);
+      leaves += eff.leaves;
+      if (eff.compositionPath.includes(m.providerId)) err("CYCLE", `${p}.declared.compositionPath`);
     }
     const q = c.quote;
     if (!q || !isValidAmount(q.amount)) {
@@ -325,10 +379,12 @@ export function validateManifest(m: CompositionManifest, ctx: ValidationContext)
       amountsOk = false;
     } else sum += BigInt(q.amount);
     if (!q || !isPositiveSafeInt(q.durationSec)) err("INVALID_DURATION", `${p}.quote.durationSec`);
-    else if (isPositiveSafeInt(m.durationSec) && q.durationSec < m.durationSec) err("DURATION_NOT_COVERED", `${p}.quote.durationSec`);
+    else if (isPositiveSafeInt(m.durationSec) && q.durationSec < m.durationSec + (ctx.skewSec ?? 0))
+      err("DURATION_NOT_COVERED", `${p}.quote.durationSec`);
     if (!q || !isPositiveSafeInt(q.holdSec)) err("INVALID_DURATION", `${p}.quote.holdSec`);
     else minHold = minHold === null ? q.holdSec : Math.min(minHold, q.holdSec);
     if (!q || !isAlgorandAddressSyntax(q.payTo)) err("INVALID_PAYTO", `${p}.quote.payTo`);
+    if (q?.resaleAllowed !== true) err("RESALE_NOT_PERMITTED", `${p}.quote.resaleAllowed`);
   });
 
   if (comps.length > 0) {
@@ -366,7 +422,7 @@ export function compositeDeclaration(m: CompositionManifest): { depth: number; c
 /** Publishes a composite through the standard Resource shape. Refuses an invalid manifest. */
 export function toCompositeResource(
   m: CompositionManifest,
-  base: Omit<Resource, "resourceId" | "pricing">,
+  base: Omit<Resource, "resourceId" | "pricing"> & { resaleAllowed?: boolean },
   ctx: ValidationContext,
   disclosure?: { roles: string[] },
 ): CompositeResource {
@@ -387,11 +443,18 @@ export function toCompositeResource(
 }
 
 /** References any Resource (primitive or composite) as a component, through the same abstraction. */
-export function componentRefFor(providerId: ProviderId, r: Resource, role: string, durationSec: number, amount: string): ComponentRef {
+export function componentRefFor(
+  providerId: ProviderId,
+  r: Resource & { resaleAllowed?: boolean },
+  role: string,
+  durationSec: number,
+  amount: string,
+): ComponentRef {
   const declared = isCompositeResource(r)
-    ? { depth: r.depth, compositionPath: [...r.compositionPath], leaves: r.leaves }
+    ? { depth: r.depth, compositionPath: [...r.compositionPath], leaves: r.leaves, manifestId: r.manifestId }
     : { depth: 0, compositionPath: [] as ProviderId[] };
-  return { providerId, resourceId: r.resourceId, role, quote: { durationSec, amount, holdSec: r.holdSec, payTo: r.payTo }, declared };
+  const quote: ComponentQuote = { durationSec, amount, holdSec: r.holdSec, payTo: r.payTo, resaleAllowed: r.resaleAllowed === true };
+  return { providerId, resourceId: r.resourceId, role, quote, declared };
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -567,7 +630,7 @@ export type CompositeEvent =
   | { type: "SETTLE_UNKNOWN" }
   | { type: "CUSTOMER_PAYMENT_CONFIRMED"; holdsValid: boolean }
   | { type: "CUSTOMER_PAYMENT_ABSENT" }
-  | { type: "BACKING_OBSERVED"; obsWindow: number; margins: TimeMargins }
+  | { type: "BACKING_OBSERVED"; obsWindow: number; margins: TimeMargins; durationSec: number }
   | { type: "COMPONENT_FAILED"; key: string }
   | { type: "COMPONENT_NOT_ACTIVE"; key: string }
   | { type: "REFUND_OWED" }
@@ -575,7 +638,7 @@ export type CompositeEvent =
   | { type: "EXPIRED" }
   | { type: "REFUND_SUBMITTED"; txId: string }
   | { type: "REFUND_CONFIRMED"; txId: string }
-  | { type: "REFUND_ABSENT"; ownerApproved: boolean };
+  | { type: "REFUND_ABSENT"; ownerApproved: boolean; cannotSettleEvidence: string };
 
 export const COMPOSITE_EVENT_TYPES: readonly CompositeEvent["type"][] = [
   "HOLD_LAPSED",
@@ -659,7 +722,10 @@ export function transition(rental: CompositeRental, event: CompositeEvent, now: 
         if (!isBacked(r, now, event.obsWindow)) throw new DomainError("NOT_BACKED", "every component must be observed ACTIVE and paid");
         const { exclusiveUntil } = compositeTimes(r.components, now, event.margins);
         if (exclusiveUntil === null) throw new DomainError("NOT_BACKED", "no nested exclusive window");
-        return to("ACTIVE", { exclusiveUntil });
+        // Item (d): the quoted customer duration must fit within the verified backing (minus margins).
+        if (!isPositiveSafeInt(event.durationSec)) throw new DomainError("INVALID_DURATION");
+        if (now + event.durationSec > exclusiveUntil) throw new DomainError("DURATION_NOT_BACKED", "backing shorter than quoted duration");
+        return to("ACTIVE", { exclusiveUntil: now + event.durationSec });
       }
       if (event.type === "COMPONENT_FAILED") return to("REFUND_DUE", {}, obligationsOnComponentFailure(r, event.key));
       return invalid(r, event);
@@ -691,8 +757,12 @@ export function transition(rental: CompositeRental, event: CompositeEvent, now: 
         };
       }
       if (event.type === "REFUND_ABSENT") {
+        // Owner-approved: a replacement refund needs evidence the previous one can never settle.
+        // Returning to REFUND_DUE records the old txid; it authorizes no payment or signature by itself.
         if (!event.ownerApproved) throw new DomainError("OWNER_APPROVAL_REQUIRED");
-        return to("REFUND_DUE", { refundTxId: null });
+        if (!event.cannotSettleEvidence) throw new DomainError("CANNOT_SETTLE_EVIDENCE_REQUIRED");
+        const superseded = [...(r.supersededRefundTxIds ?? []), { txId: r.refundTxId ?? "", evidence: event.cannotSettleEvidence }];
+        return to("REFUND_DUE", { refundTxId: null, supersededRefundTxIds: superseded });
       }
       return invalid(r, event);
     default:
