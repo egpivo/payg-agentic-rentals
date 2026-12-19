@@ -518,3 +518,27 @@ Scope limited to four blockers on PR #4 (owner master plan, Track A).
 - Full suite 347/347 locally; typecheck, lint, build, `npm audit` (0), `git diff --check` clean. Initial CI 50434441572 success; closeout CI recorded in the PR.
 - Verification status: **VERIFIED_OFFLINE** (not VERIFIED_TESTNET). Live use still needs Gate E1.
 - Closeout CI: run 50437236619 on `76353fa`, success.
+
+## Task 007.2 — Independent provider instances via configuration (Gate C2) (2026-12-19)
+- Added `apps/rental-server/src/provider-config.ts` (zod schema, already used by rental-mcp; same pinned version added to rental-server): providerId, payTo, port, dbPath, `introspectSecretEnv` (name of the env var holding the secret; secrets never in the file), optional device port/URL, timing, catalogue (resources, prices, holdSec, operations, device model).
+- `findInstanceConflicts` / `assertNoInstanceConflicts` and CLI `npm run check:providers -- <files>`: refuse shared providerId, DB path, payTo, any port (server or device), secret env name or secret value. Secret values are never printed.
+- `createProviderInstance(cfg, deps)` wires one instance; `main.ts` and device-sim `main.ts` accept `PROVIDER_CONFIG=<file>`; without it the single-provider demo (`defaultCatalog`, `dev-scope-01`) is unchanged.
+- Example configs `config/providers/{venue,av,livestream}.example.json`: placeholder payTo addresses are repeated-byte public keys (0xA1/0xB2/0xC3 ×32) with valid checksums — no one holds their keys; no keys or secrets in the repo. Provider names exist only in these files.
+- Tests (`apps/rental-server/test/provider-instances.test.ts`, 9): three instances + three device-sims as real loopback HTTP servers with mock facilitator/chain/algod; same `room-01` on two providers; cross-provider rentals/holds/tokens/credentials rejected; separate DB files; 402 payTo per provider; checker unit + CLI process.
+- Results: typecheck, lint, build OK; `npm test` 326/326; `npm audit` 0 vulnerabilities; `git diff --check` clean.
+- No live network, facilitator, transactions or secrets. Launch of real multi-process servers is manual (documented); `main.ts` still contacts the configured facilitator/algod when actually run.
+
+## Task 007.2 — owner review follow-up: multi-process launcher (2026-12-19)
+- Owner approved the Gate C2 design; a shared TestNet network/USDC config is accepted for the MVP. Owner asked for a local multi-process launcher before merge.
+- Added `apps/rental-server/src/launch-providers.ts` (`npm run providers:up -- <files>`):
+  - runs the conflict check first and aborts on any conflict;
+  - spawns each instance's rental-server and device-sim `main.ts` as separate OS processes via `PROVIDER_CONFIG`;
+  - secrets reach the children only through inherited env vars named in the configs, never through argv or logs;
+  - emits one `providers.ready` line with the child PIDs;
+  - on SIGINT/SIGTERM, kills all children and waits for them to exit.
+- `main.ts` now wires through `createProviderInstance`, which removes the duplicated wiring. The legacy env/`defaultCatalog` path is kept: it passes `resources` explicitly, and the defaults are unchanged (timing 15/45/60, chainConfirm 5×1000 ms, default reconciler grace).
+- Added smoke test `apps/rental-server/test/providers-launcher.test.ts` (4 tests, about 2 s):
+  - a local mock facilitator + algod + indexer server, reached through the existing URL env vars, so production code has no mock mode;
+  - readiness is detected from forwarded child lines, with no fixed sleeps;
+  - it covers concurrency, the shared `room-01`, cross-provider rejection, restarting one server process with its DB state kept while the others stay unaffected, a clean shutdown with no orphan PIDs, and no secrets in `ps` args or logs.
+- Results: typecheck, lint, build OK; `npm test` 330/330; `npm audit` 0 vulnerabilities; `git diff --check` clean.
