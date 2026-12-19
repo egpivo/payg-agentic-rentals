@@ -518,3 +518,11 @@ Scope limited to four blockers on PR #4 (owner master plan, Track A).
 - Full suite 347/347 locally; typecheck, lint, build, `npm audit` (0), `git diff --check` clean. Initial CI 50434441572 success; closeout CI recorded in the PR.
 - Verification status: **VERIFIED_OFFLINE** (not VERIFIED_TESTNET). Live use still needs Gate E1.
 - Closeout CI: run 50437236619 on `76353fa`, success.
+
+## Task 005.6 — MCP rental lifecycle tools (Gate A3) (2026-12-19)
+- Added `apps/rental-mcp/src/lifecycle.ts` (`RentalLifecycle`): `activate_rental`, `operate_device`, `release_rental` MCP tools (registered only when a lifecycle with a payment coordinator is injected). Reuses the reservation credentials and secrets store, `PaymentCoordinator`, `GuardedSigner`, `X402ProviderSubmitter`; adds an HTTP `ProviderTransport` (`POST /rentals/{id}/activate` with PAYMENT-SIGNATURE, status lookup via `GET /rentals/{id}`).
+- Deterministic paymentId per rental (`act-<sha256(rentalId)>`); a retry re-uses the journaled intent, so the coordinator never re-signs (unknown outcome → `PAYMENT_PENDING` with the original txId). The access token is persisted in the 0600 secrets store before the payment is reported settled, registered with the redactor, and never returned (tool output: `accessToken: "stored_locally"`).
+- Fix: the TestNet genesis hash in the payment adapter (`NETWORKS`, `TESTNET_GENESIS_HASH_B64`) and docs was wrong (`…CDe1J4hfqaZv6I=`); corrected to `SGO1GKSzyE7IEPItTxCByw9x8FmnrCDexi9/cOUJOiI=` (the value used by `@x402/avm` and the provider). Found because the provider rejected the first end-to-end payment with INVALID_NETWORK; live TestNet payments would have failed the same way.
+- Acceptance test `apps/rental-mcp/test/lifecycle.test.ts` (3 tests): discovery, reserve, pay+activate, operate, occupied resource refused for agent B with no signer/journal activity, release, B rents, duplicate activate/release without new payments, unknown outcome preserving txId/bytes across retries, released/expired rentals cannot operate, no secret in any tool response.
+- Full suite 350/350 locally; typecheck, lint, build, `npm audit` (0), `git diff --check` clean. Mocks only: no wallet secret, no network beyond loopback, no transaction.
+- **Gate A3:** owner review required. Not merged.

@@ -31,6 +31,23 @@ export const ReservationSummary = z.strictObject({
 export type ReservationSummary = z.infer<typeof ReservationSummary>;
 
 /**
+ * Task 005.6: local activation state of a reserved rental. The access token is a SECRET: it is
+ * kept only here (0600 store), registered with the redactor on load, and never returned by a tool.
+ * - paymentId: deterministic per rental (one activation payment per rental, ever)
+ * - accepted:  the provider's x402 requirement the payment was quoted against (needed to resend
+ *              the same signed bytes after a restart)
+ * - state:     quoted → active (token stored) → released (token dropped)
+ */
+export const ActivationRecord = z.strictObject({
+  paymentId: z.string(),
+  accepted: z.record(z.string(), z.unknown()),
+  state: z.enum(["quoted", "active", "released"]),
+  accessToken: z.string().optional(),
+  updatedAt: z.string(),
+});
+export type ActivationRecord = z.infer<typeof ActivationRecord>;
+
+/**
  * One record per caller-supplied requestId.
  * - pending:  credentials + request persisted; outcome unknown (never sent, lost, or uncertain)
  * - reserved: provider confirmed; terminal (never regresses)
@@ -49,6 +66,7 @@ export const ReservationRecord = z.strictObject({
   lastError: z.string().nullable(),
   createdAt: z.string(),
   updatedAt: z.string(),
+  activation: ActivationRecord.optional(),
 });
 export type ReservationRecord = z.infer<typeof ReservationRecord>;
 

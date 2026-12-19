@@ -2,7 +2,7 @@
 
 > **STATUS: NOT EXECUTED.** This is a plan only. No step below may be run until the owner gives **explicit written approval at Gate E1** for this exact procedure (date, operator, amount and accounts recorded in the audit log). Approval of Gate A2 (Task 005.5, offline) does **not** approve any live step.
 
-Network: **Algorand TestNet only** (genesis `SGO1GKSzyE7IEPItTxCByw9x8FmnrCDe1J4hfqaZv6I=`, `testnet-v1.0`). MainNet is refused by the keystore, the signing backend and the evidence adapter; do not attempt to work around this.
+Network: **Algorand TestNet only** (genesis `SGO1GKSzyE7IEPItTxCByw9x8FmnrCDexi9/cOUJOiI=`, `testnet-v1.0`). MainNet is refused by the keystore, the signing backend and the evidence adapter; do not attempt to work around this.
 Asset: TestNet USDC, ASA **10458941**. Amount: one payment ≤ the P9 per-tx cap (0.05 USDC = 50000 base units).
 
 ## 0. Preconditions (all required)
