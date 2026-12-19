@@ -392,3 +392,51 @@ There are no sleeps. Mocks only.
 - abandoned payments are never re-signed.
 
 The real-process resolution test now also checks the recorded `signerVerdict`. There are no sleeps. Mocks only.
+
+## Task 005.4: Algorand transaction construction and guarded validation (2026-12-19)
+
+**Inspected.**
+- Payment docs, ADR P27 and `src/payments/`.
+- Phase 0 results (read-only spike): the axfer had fee 0, and the GoPlausible fee payer paid 2000 µALGO in an atomic group.
+- `@x402/avm` 2.34.0 client and facilitator (group construction, payload encoding, facilitator checks).
+- The SDK pinned transitively: `@algorandfoundation/algokit-utils` 10.0.0-alpha.46.
+
+**Dependency.** algokit-utils 10.0.0-alpha.46 is now an exact dependency of `rental-mcp`. The lockfile gained one line for the workspace entry; no new packages.
+
+**Added.** `src/payments/algorand.ts`:
+- TestNet-only network registry.
+- `buildPaymentGroup`: the x402 sponsored group, or a single axfer under an explicit fee ceiling (default 0). Integer-only; `lastValid` bounded from a chain anchor; lease = H(intent); fixed note.
+- `validatePaymentGroup`: decodes the bytes; requires a byte-identical canonical re-encoding (closes SDK field smuggling); checks every field, the fees, the validity window against the expiry, the group id and the txId.
+- `checkSignedPayment`: the inner bytes must be identical, with a plain signature and the authorized txId.
+
+**Integrated.**
+- Intent and quote: optional `feePayer`.
+- Authorization: `txnHash`.
+- Journal: `transaction` plan written at the linearization point; `signature.paymentGroupB64` and `paymentIndex`; `claimResolutions[].txId`.
+- `GuardedSigner`: plan hash plus byte re-validation before the backend; output verification. The backend interface now receives the exact unsigned bytes.
+- `ChainEvidence` queries carry the txId and `lastValid`.
+- `ChainParamsSource` interface, with a mock.
+- The mock signer wraps the real bytes in a msgpack SignedTransaction with an HMAC "signature" (not Ed25519; no key).
+
+**Tests.** `test/algorand-txn.test.ts`, 40 tests:
+- valid group decoded with the SDK;
+- no-fee-payer mode;
+- u64 boundaries and 2^53+1 precision;
+- validity window and boundary, lifetime cap, short window, future anchor;
+- expired intent;
+- 19 forged-field cases (genesis, sender, receiver, ASA, amount ±1, type, fees, rekey, close-to, clawback, lease, note, fee payer);
+- intent binding;
+- group integrity, txId and metadata lies, malformed bytes, field smuggling;
+- every single-bit flip in both transactions (more than 900);
+- altered bytes after authorization (`TXN_ALTERED`, backend never called);
+- signer re-validation;
+- signed-output checks;
+- journal binding;
+- backend tampering or a wrong txId (ambiguous, claim kept);
+- unbuildable plan (no state change);
+- recovery with the original bytes after the anchor moved;
+- a plan rebuilt on re-authorization.
+
+All earlier payment tests now run on real transactions.
+
+**Constraints kept.** No production signer, no keys, no `testnet.env`, no real signatures, no facilitator, no network, no deployment. Rental lifecycle code untouched.

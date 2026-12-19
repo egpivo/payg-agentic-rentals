@@ -1,6 +1,6 @@
 # Payment Authorization & Signing Foundation (Task 005.3)
 
-Status: **foundation implemented with mocks; awaiting owner review.** No production signer exists, no MCP payment tool is exposed, and nothing here signs a real transaction or talks to a network.
+Status: **foundation implemented with mocks; awaiting owner review.** No production signer exists, no MCP payment tool is exposed, and nothing here signs a real transaction or talks to a network. Since Task 005.4, the payment is a **real Algorand transaction**: it is built and validated with the pinned Algorand SDK, and the mock signer wraps those exact bytes in a SignedTransaction with a fake (non-Ed25519) signature (§6d).
 
 Code: `apps/rental-mcp/src/payments/`. Normative context: `system-architecture.md` §3–4 (key custody, execution order), `agent-provider-interaction.md` §2 (tools, policy), ADR P25 (manual facilitator settlement).
 
@@ -26,8 +26,11 @@ Code: `apps/rental-mcp/src/payments/`. Normative context: `system-architecture.m
                                                             │  PolicySource (owner-edited policy.json, 0600)
                                                             │  PaymentAuthority (in-memory HMAC key)
                                                             │  PaymentJournal (payments.json, 0600, provider-bound)
+                                                            │  ChainParamsSource (genesis, round anchor, fees; mock only) ── trusted input
+                                                            │  algorand.ts: buildPaymentGroup / validatePaymentGroup (decodes bytes)
                                                             ▼
-                                                  GuardedSigner ──► SigningBackend (injected; mock only)
+                                                  GuardedSigner ──(exact unsigned bytes)──► SigningBackend (injected; mock only)
+                                                            │   ◄──(signed txn: inner bytes must be identical)──
                                                             │
                                                             ▼
                                                   PaymentSubmitter (injected; mock only)
@@ -40,7 +43,8 @@ Code: `apps/rental-mcp/src/payments/`. Normative context: `system-architecture.m
   - the intent schema is valid and unexpired;
   - the intent hash equals the authorized hash;
   - the current policy hash equals the authorized policy hash;
-  - the policy's static rules still pass.
+  - the policy's static rules still pass;
+  - (Task 005.4) the transaction plan hash equals the authorized `txnHash`, and the plan's **bytes** pass `validatePaymentGroup` again, immediately before the backend call. The backend's output must be a SignedTransaction whose inner bytes are identical to the authorized ones, with the authorized txId (§6d).
 - **Keys.** No private key is read from MCP configuration, environment variables or files by this code. A production backend (wallet, KMS, hardware) is a later, owner-approved step.
 
 ## 3. Payment intent
@@ -184,7 +188,7 @@ Once `SigningBackend.sign()` has been invoked, a throw does **not** prove that n
 
 ### Remaining limitations
 - `SignerAudit` and `ChainEvidence` are interfaces with test mocks only. Their production implementations must honor the contracts above: `no_signature` only with a guarantee, `absent_final` only from a final view past `validUntil`.
-- The validity contract (`lastValid ≤ intent.expiresAt`) is not enforced on the bytes here, because the mock signer produces no Algorand transaction. A production signer must enforce it, and a production `GuardedSigner` should verify it against the decoded transaction.
+- ~~The validity contract is not enforced on the bytes.~~ **Since Task 005.4 it is enforced** on the decoded bytes (§6d), at build time and immediately before signing. What remains is a residual assumption: rounds last at most `MAX_ROUND_SEC` (a stall could keep a transaction valid past `expiresAt`), and the anchor comes from a trusted chain source.
 - Cross-host liveness still relies on the owner's `remoteSignerConfirmedStopped`. A reused PID refuses resolution (fail closed).
 
 ## 6b. Policy snapshot consistency (Task 005.3.1)
@@ -215,6 +219,61 @@ Once `SigningBackend.sign()` has been invoked, a throw does **not** prove that n
 | Unsigned and expired | Becomes `rejected` (`INTENT_EXPIRED`) |
 | New and expired | `INTENT_EXPIRED`, nothing recorded |
 
+## 6d. Algorand transaction construction and byte-level validation (Task 005.4)
+Code: `apps/rental-mcp/src/payments/algorand.ts`, using `@algorandfoundation/algokit-utils` **10.0.0-alpha.46**. This is the SDK already pinned through `@x402/avm` 2.34.0, now an explicit exact dependency of `rental-mcp`; no new package was downloaded. This matches what the provider and facilitator accept: the same SDK, and the same group shape as the `@x402/avm` client and Phase 0.
+
+### Construction (`buildPaymentGroup(intent, chainView, now, limits)`)
+| Item | Value |
+|---|---|
+| Network | `NETWORKS` registry. **TestNet only**: genesis hash `SGO1GKSzyE7IEPItTxCByw9x8FmnrCDe1J4hfqaZv6I=`, genesis id `testnet-v1.0`; the CAIP-2 reference is its prefix. MainNet is absent, so it is refused |
+| Group, with a fee payer (x402 `extra.feePayer`, now `intent.feePayer`) | `[fee-payer pay: sender = receiver = feePayer, 0 ALGO, fee = Σ max(feePerByte × size, minFee)]`, then `[payer axfer, fee 0]`, with a group id. `paymentIndex = 1`. Phase 0 shape (axfer fee 0, group fee 2000 µALGO) |
+| Group, without a fee payer | A single axfer whose fee the payer pays. Allowed only under an explicit `maxPayerFee`; the **default ceiling is 0**, so it is refused |
+| Payment | `axfer`, sender = `intent.payer`, receiver = `intent.recipient`, ASA = the network's USDC (**10458941**), amount = `BigInt(intent.amount)`. Must be in `[1, 2^64−1]`; no `Number` conversion anywhere |
+| `firstValid` | Anchor round (a round from algod and that block's timestamp) |
+| `lastValid` | `min(anchorRound + ⌊(intent.expiresAt − anchorTime) / MAX_ROUND_SEC⌋, firstValid + 1000)`, with `MAX_ROUND_SEC = 5` (TestNet ≈ 2.8 s). If rounds last at most 5 s, round `lastValid` is produced no later than `intent.expiresAt` |
+| `lease` | `sha256("payg/lease/v1\n" ‖ intentHash)`. Binds the bytes to the intent, and on chain allows at most one confirmed transaction per (payer, lease) while it is valid |
+| `note` | Fixed `payg-x402-payment-v1` (fee payer: `payg-x402-fee-payer-v1`). No ids, timestamps or other data |
+| Forbidden | `rekeyTo`, asset close-to, clawback `assetSender` (and close / rekey on the fee payer transaction) |
+
+The same inputs always produce the same bytes and txId.
+
+### Validation (`validatePaymentGroup(plan, intent, now, limits)`)
+It decodes the **bytes** and never trusts plan metadata; the metadata is only compared against what the bytes say.
+1. Each element must be canonical base64. It is decoded with the SDK, and its **canonical re-encoding must be byte-identical**. This matters because the SDK silently drops unknown fields and accepts non-canonical encodings, which would otherwise allow field smuggling (tested).
+2. Group shape: 2 transactions with a fee payer, 1 without, and the payment at `paymentIndex`.
+3. Payment checks:
+   - type `axfer`;
+   - genesis hash and genesis id;
+   - sender, receiver, ASA and exact amount (bigint);
+   - no rekey, close-to or clawback;
+   - payer fee: 0 when sponsored, else `≤ maxPayerFee`;
+   - lease and note.
+4. Validity:
+   - `1 ≤ firstValid ≤ lastValid`, with `lastValid − firstValid ≤ 1000`;
+   - `firstValid ≤ anchor + 1`;
+   - **`lastValid ≤ anchorRound + ⌊(expiresAt − anchorTime)/MAX_ROUND_SEC⌋`**;
+   - the intent is unexpired, and the anchor is not in the future (30 s skew allowed).
+5. Fee payer checks:
+   - a 0-ALGO self-payment by `intent.feePayer`;
+   - `feePayer ≠ payer`;
+   - fee ≤ 2 × 5000 µALGO (the facilitator's cap);
+   - same validity as the payment;
+   - the group id is recomputed with the SDK and must match every member.
+6. The txId is computed from the bytes and must equal `plan.txId`; the group id and the first/last valid rounds must equal the plan's.
+
+**When it runs:**
+- after building;
+- in `GuardedSigner`, **immediately before every backend call**, against the authorized plan;
+- on the backend's output, through `checkSignedPayment`. The output must be a SignedTransaction whose inner transaction is **byte-identical** to the authorized bytes, with a plain 64-byte `sig` (no msig, lsig or `authAddress`) and the authorized txId.
+
+A mismatch in the backend's output means something was signed that was not authorized, so it is treated as `SIGNER_OUTCOME_UNKNOWN`: the claim is kept, nothing is submitted, and owner resolution is required.
+
+### Binding into authorization and journal
+- **Authorization.** The authorization MAC now covers `txnHash = planHash(plan)`: sha256 of the group bytes, the payment index and the anchor. Any other plan gives `TXN_ALTERED` before the backend is called.
+- **Journal.** The plan (`transaction`: the group, txId, group id, first/last valid rounds and the anchor) is written **at the authorization linearization point**, in the same locked update as the authorization and the claim. The txId that any signature under that claim would have is therefore on record **before signing**: ambiguous outcomes and `void_expired` chain evidence can query that exact txId and its `lastValid`. `claimResolutions` entries record it too.
+- **After signing.** `signature.txId` must equal `transaction.txId`. `signature.paymentGroupB64` holds the x402 `paymentGroup` (the unsigned fee-payer transaction plus the signed payment), which is submitted and resubmitted unchanged.
+- **Signed payments are never rebuilt.** Recovery uses the stored bytes even if the chain anchor has moved; this is tested. Re-authorizing an **unsigned** payment (after a pre-backend refusal or an owner `reauthorize`) builds a new plan, and history records `replaces unsigned plan <old txId>`.
+
 ## 7. Future MCP integration (not implemented)
 A future `activate_rental({rentalId, paymentId})` tool, behind an explicit `pay` capability, would:
 - build the intent from the stored reservation and a freshly fetched quote;
@@ -224,7 +283,9 @@ A future `activate_rental({rentalId, paymentId})` tool, behind an explicit `pay`
 It would never accept or return transaction bytes, keys or authorizations. Approval UX (`APPROVAL_REQUIRED` above an auto-approve limit) belongs to that step.
 
 ## 8. Security limitations
-- **No production signer.** The mock backend produces no Algorand transaction, and the submitter adapter to the provider does not exist yet.
+- **No production signer.** Since 005.4 the transactions are real SDK-encoded Algorand transactions, but the mock backend's "signature" is an HMAC, not Ed25519: it would never verify on chain, and no key exists. The submitter adapter to the provider does not exist yet. A production `ChainParamsSource` (algod) does not exist either.
+- **Trusted chain anchor.** `lastValid` is bounded from the anchor (round and block time). A chain source that reports a round **higher** than the real one could stretch validity. Production should cross-check the anchor (two algod sources, or the block header's timestamp). A network stall longer than `MAX_ROUND_SEC` per round also extends wall-clock validity.
+- **Signature not verified.** `checkSignedPayment` checks the structure and byte identity, not Ed25519 validity (mock signatures). A production guard should verify the signature against `intent.payer`.
 - **Signed bytes on disk.** `payments.json` is permission-restricted, not encrypted; signed but unsubmitted bytes are sensitive (anyone who reads them could submit them).
 - **Authorizations are lost on restart.** They are in-memory by design, so re-authorization uses the policy current at restart time.
 - **Same-user processes.** The policy file is protected only by OS permissions; a process running as the same user can edit it. An owner-controlled signer (separate process, HSM) is the place for hard limits.
