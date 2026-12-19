@@ -502,3 +502,12 @@ Scope limited to four blockers on PR #4 (owner master plan, Track A).
 - New: `docs/product/implementation-roadmap.md` (central tracker, separate implementation and verification statuses); `docs/architecture/composition-domain-spec.md` (Task 007.1 specification).
 
 **Gate B1:** owner approval required. No code, no secrets, no network, no transactions.
+
+## Task 007.2 — Independent provider instances via configuration (Gate C2) (2026-12-19)
+- Added `apps/rental-server/src/provider-config.ts` (zod schema, already used by rental-mcp; same pinned version added to rental-server): providerId, payTo, port, dbPath, `introspectSecretEnv` (name of the env var holding the secret; secrets never in the file), optional device port/URL, timing, catalogue (resources, prices, holdSec, operations, device model).
+- `findInstanceConflicts` / `assertNoInstanceConflicts` and CLI `npm run check:providers -- <files>`: refuse shared providerId, DB path, payTo, any port (server or device), secret env name or secret value. Secret values are never printed.
+- `createProviderInstance(cfg, deps)` wires one instance; `main.ts` and device-sim `main.ts` accept `PROVIDER_CONFIG=<file>`; without it the single-provider demo (`defaultCatalog`, `dev-scope-01`) is unchanged.
+- Example configs `config/providers/{venue,av,livestream}.example.json`: placeholder payTo addresses are repeated-byte public keys (0xA1/0xB2/0xC3 ×32) with valid checksums — no one holds their keys; no keys or secrets in the repo. Provider names exist only in these files.
+- Tests (`apps/rental-server/test/provider-instances.test.ts`, 9): three instances + three device-sims as real loopback HTTP servers with mock facilitator/chain/algod; same `room-01` on two providers; cross-provider rentals/holds/tokens/credentials rejected; separate DB files; 402 payTo per provider; checker unit + CLI process.
+- Results: typecheck, lint, build OK; `npm test` 326/326; `npm audit` 0 vulnerabilities; `git diff --check` clean.
+- No live network, facilitator, transactions or secrets. Launch of real multi-process servers is manual (documented); `main.ts` still contacts the configured facilitator/algod when actually run.

@@ -5,6 +5,9 @@
 //   PORT                  default 8402
 //   FACILITATOR_URL       default https://facilitator.goplausible.xyz
 //   ALGOD_URL / INDEXER_URL  default algonode TestNet
+// Provider-instance mode (Task 007.2): PROVIDER_CONFIG=<file.json> replaces PROVIDER_ADDRESS,
+// INTROSPECT_SECRET (read from the env var the file names), DB_PATH, PORT and the catalogue.
+// Without PROVIDER_CONFIG the single-provider demo (defaultCatalog) runs as before.
 import { serve } from "@hono/node-server";
 import { ALGORAND_TESTNET, USDC_TESTNET_ASA } from "@payg/rental-domain";
 import { ALGORAND_TESTNET_GENESIS_HASH, isValidAlgorandAddress } from "@x402/avm";
@@ -14,18 +17,20 @@ import { defaultCatalog } from "./catalog.ts";
 import { AlgorandChainClient } from "./chain.ts";
 import { openDb } from "./db.ts";
 import { PaymentGateway } from "./payments.ts";
+import { catalogOf, loadProviderConfig } from "./provider-config.ts";
 import { Reconciler } from "./reconciler.ts";
 import { RentalService } from "./service.ts";
 import { jsonLogger, systemClock } from "./util.ts";
 
 const env = process.env;
-const payTo = env.PROVIDER_ADDRESS ?? "";
-const secret = env.INTROSPECT_SECRET ?? "";
+const instance = env.PROVIDER_CONFIG ? loadProviderConfig(env.PROVIDER_CONFIG, env) : null;
+const payTo = instance?.payTo ?? env.PROVIDER_ADDRESS ?? "";
+const secret = instance?.introspectSecret ?? env.INTROSPECT_SECRET ?? "";
 if (!isValidAlgorandAddress(payTo)) throw new Error("PROVIDER_ADDRESS must be a valid Algorand address");
 if (secret.length < 16) throw new Error("INTROSPECT_SECRET must be at least 16 characters");
 
 const log = jsonLogger();
-const db = openDb(env.DB_PATH ?? "./rental.sqlite");
+const db = openDb(instance?.dbPath ?? env.DB_PATH ?? "./rental.sqlite");
 const facilitator = new HTTPFacilitatorClient({
   url: env.FACILITATOR_URL ?? "https://facilitator.goplausible.xyz",
   timeoutMs: 30_000,
@@ -45,11 +50,9 @@ const chain = new AlgorandChainClient(
 const service = new RentalService(
   db,
   gateway,
-  defaultCatalog(payTo),
+  instance ? catalogOf(instance) : defaultCatalog(payTo),
   {
-    settleSafetySec: 15,
-    renewSafetySec: 45,
-    quoteSec: 60,
+    ...(instance?.timing ?? { settleSafetySec: 15, renewSafetySec: 45, quoteSec: 60 }),
     explorerTxUrl: (tx) => `https://lora.algokit.io/testnet/transaction/${tx}`,
     chainConfirm: { attempts: 5, delayMs: 1000 },
   },
@@ -68,7 +71,7 @@ const reconciler = new Reconciler(db, service, chain, systemClock, log);
 setInterval(() => void reconciler.runOnce().catch((e) => log.warn("reconcile.error", { error: String(e) })), 10_000);
 void reconciler.runOnce();
 
-const port = Number(env.PORT ?? 8402);
+const port = instance?.port ?? Number(env.PORT ?? 8402);
 serve({ fetch: createApp({ service, introspectSecret: secret, log }).fetch, port }, () =>
-  log.info("server.start", { port, payTo, network: ALGORAND_TESTNET }),
+  log.info("server.start", { providerId: instance?.providerId ?? "default", port, payTo, network: ALGORAND_TESTNET }),
 );

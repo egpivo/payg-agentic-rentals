@@ -1,0 +1,23 @@
+{
+  "providerId": "livestream-provider",
+  "displayName": "Example Livestream Crew (simulated, TestNet example)",
+  "payTo": "YPB4HQ6DYPB4HQ6DYPB4HQ6DYPB4HQ6DYPB4HQ6DYPB4HQ6DYPBRO3SJLU",
+  "port": 8432,
+  "dbPath": "../../data/livestream-provider.sqlite",
+  "introspectSecretEnv": "LIVESTREAM_PROVIDER_INTROSPECT_SECRET",
+  "device": { "port": 8433 },
+  "catalog": [
+    {
+      "resourceId": "stream-slot-01",
+      "type": "livestream-slot",
+      "title": "Livestream encoder slot (simulated)",
+      "pricing": [
+        { "durationSec": 300, "amount": "60000" },
+        { "durationSec": 900, "amount": "150000" }
+      ],
+      "holdSec": 120,
+      "operations": ["start_stream", "self_test"],
+      "device": { "model": "SIM-ENC-1", "firmware": "0.9.0-sim" }
+    }
+  ]
+}

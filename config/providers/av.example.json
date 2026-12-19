@@ -1,0 +1,20 @@
+{
+  "providerId": "av-provider",
+  "displayName": "Example AV Rentals (simulated, TestNet example)",
+  "payTo": "WKZLFMVSWKZLFMVSWKZLFMVSWKZLFMVSWKZLFMVSWKZLFMVSWKZEZ5NO6U",
+  "port": 8422,
+  "dbPath": "../../data/av-provider.sqlite",
+  "introspectSecretEnv": "AV_PROVIDER_INTROSPECT_SECRET",
+  "device": { "port": 8423 },
+  "catalog": [
+    {
+      "resourceId": "room-01",
+      "type": "av-kit",
+      "title": "Projector + PA kit for room-01 (simulated)",
+      "pricing": [{ "durationSec": 300, "amount": "30000" }],
+      "holdSec": 90,
+      "operations": ["power_on", "self_test"],
+      "device": { "model": "SIM-AV-300", "firmware": "2.1.0-sim" }
+    }
+  ]
+}

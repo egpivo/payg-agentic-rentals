@@ -47,7 +47,7 @@ Tracks A (payment) and C (composition, mock settlement) run in parallel; they me
 | 005.6 | `activate_rental`, `operate_device`, `release_rental` | Gate A2 | NOT_STARTED | — | — | — | Gate A3: one provider reserve → pay → use → release via MCP (mock, then approved TestNet) = **fallback demo** | Gate A2 | — | 009.1 |
 | **006.1** | Revised MVP spec, ADRs, roadmap, 007.1 spec | 006 | APPROVED (merge recorded in the next roadmap update) | — | PR #5 | — | Gate B1 ✔ (2026-12-19) | — | — | 007.1 |
 | 007.1 | Chain-independent composition domain | Gate B1 ✔ | IN_PROGRESS | — | — | — | Gate C1: domain invariant tests pass | Gate B1 | — | 007.3 |
-| 007.2 | Independent provider configuration (3 instances) | Gate B1 ✔ | IN_PROGRESS | — | — | — | Gate C2: 3 providers concurrently, no shared state | Gate B1 | — | 007.3 |
+| 007.2 | Independent provider configuration (3 instances) | Gate B1 ✔ | PR_OPEN (draft) | VERIFIED_MOCK locally (326/326; CI pending) | draft PR `feat/provider-instances` | — | Gate C2: 3 providers concurrently, no shared state (evidence: `apps/rental-server/test/provider-instances.test.ts`) | owner review | in-process servers only; launcher does not spawn processes | 007.3 |
 | 007.3 | Generic Composite Provider + orchestration (mock settlement) | C1, C2 | NOT_STARTED | — | — | — | Gate C3: composite lifecycle end-to-end (mock) | — | — | 007.4 |
 | 007.4 | Depth-two composition (mock) | C3 | NOT_STARTED | — | — | — | Gate C4: depth two through the same abstraction | — | — | 008.3 |
 | 008.1 | Shared financial authority, exposure ledger, refund liquidity | C3, Gate A1 ✔ | NOT_STARTED | — | — | — | Gate D1: budget + solvency invariants | — | — | 008.2 |
