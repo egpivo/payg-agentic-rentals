@@ -542,3 +542,19 @@ Scope limited to four blockers on PR #4 (owner master plan, Track A).
   - readiness is detected from forwarded child lines, with no fixed sleeps;
   - it covers concurrency, the shared `room-01`, cross-provider rejection, restarting one server process with its DB state kept while the others stay unaffected, a clean shutdown with no orphan PIDs, and no secrets in `ps` args or logs.
 - Results: typecheck, lint, build OK; `npm test` 330/330; `npm audit` 0 vulnerabilities; `git diff --check` clean.
+
+## Task 007.1 — Chain-independent composition domain (Gate C1) (2026-12-19)
+- New `packages/rental-domain/src/composition.ts` (pure; no I/O, no new dependencies, BigInt money), re-exported from the package index. Existing primitive code paths unchanged.
+- Implemented: `providerIdOf`, `componentKey`, `canonicalJson`, `canonicalManifest`, `manifestId`, `assertManifestBinding`, `validateManifest` (all §4.1 checks, all errors collected), `toCompositeResource`/`componentRefFor` (composite through the `Resource` abstraction), `compositeTimes`, `isTimeNested`, `openComposite`, `transition` (§6.4, total), `isBacked`, `isCompositeAccessValid`, `routeDecision`, obligation helpers, `refundLiability`, `projectState`/`toRentalView`.
+- Tests: 58 new (10 spec groups + 7 extra verifications); full suite 375 passing (was 317). Seeded PRNG property tests; no property-testing dependency.
+- Interpretation decisions recorded in `docs/architecture/composition-domain-spec.md` §8.
+- Not implemented (out of scope): Pool split, deferred settlement, HTTP, persistence, payments.
+
+## Task 007.1 — Gate C1 review follow-up (2026-12-19)
+- Owner-approved interpretations recorded in composition spec §8.1 (component payment state; refund obligations persist until verified resolution; blocked refund → REFUND_DUE authorizes no new payment/signature; reconciliation preserves original txid; replacement needs cannot-settle evidence; address format only in domain, checksum in adapter).
+- (a) Nested composite declarations verified against their own manifest (`nestedManifests`); `NESTED_UNVERIFIED` / `NESTED_DECLARATION_MISMATCH`; limits use verified values.
+- (b) `NON_CANONICAL_PROVIDER`: provider ids must round-trip through `providerIdOf`.
+- (c) `ComponentQuote.resaleAllowed` (default false) required; `RESALE_NOT_PERMITTED`.
+- (d) Quote must cover `durationSec + skewSec`; `BACKING_OBSERVED` refuses with `DURATION_NOT_BACKED` and sets `exclusiveUntil = now + durationSec`.
+- (e) Property test: no unresolved obligation disappears/regresses across random transitions from every state.
+- Commit `6a3ead3`; tests 384/384 (was 375); CI 50437215479 (PR) and 50437211601 (push) success.

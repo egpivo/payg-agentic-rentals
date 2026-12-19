@@ -120,3 +120,34 @@ HTTP, persistence, the provider client, payments, the exposure ledger (008.1), t
 
 ## 7. Estimate
 About 1 working day after Gate B1.
+
+## 8. Implementation notes and interpretation decisions (Task 007.1)
+Implemented in `packages/rental-domain/src/composition.ts`; tests in `packages/rental-domain/test/composition.test.ts`. Where the spec was silent or ambiguous, the fail-closed reading was chosen:
+1. **`ComponentHolding.paymentStatus`** (added): B1 needs "every component payment confirmed", which `paymentRef` alone cannot express. Only `"confirmed"` counts as backing.
+2. **`CompositeRental.price`** (added): bound from the manifest at reservation so that `refundLiability(rental)` and the refund obligation can carry the full price (M8/F6) without a second argument.
+3. **`declared.leaves`** (optional field): a composite declares its leaf count; absent means 1 (§4.1 check 5).
+4. **`compositionPath`** of a published composite = its own provider id followed by every composite provider id declared below it (deduplicated). This is what lets R3 detect a cycle at the next level up.
+5. **`SETTLING → CUSTOMER_PAYMENT_CONFIRMED` with holds lost** (not drawn in §6.4) → `REFUND_DUE` with refund and release obligations, never `ACQUIRING`.
+6. **`[*]`** is `openComposite`: `HELD` only if every component has a reservation observed `HELD` and the nested hold (N3) is still in the future; otherwise `REFUSED` with release obligations. A component whose reservation outcome is unknown is still released (fail closed).
+7. **Backing** (`isBacked`) additionally requires a confirmed customer payment, a component `rentalId`, an observation not from the future, and an unexpired component `exclusiveUntil`. `UNKNOWN`/`SETTLING`/`UNOBSERVABLE`/`HELD` observations never count as activation.
+8. **Access** (`isCompositeAccessValid`) re-checks backing at access time: a stale or missing observation refuses access even in `ACTIVE`.
+9. **Obligations** are added by `transition` itself (idempotent merge by deterministic id) so they exist before any action; `advanceObligation` never regresses and requires evidence for `done`.
+10. **`REFUND_PENDING → REFUND_DUE`** requires `ownerApproved: true` and non-empty `cannotSettleEvidence` (superseded by item 18); `REFUND_CONFIRMED` must carry the submitted refund txid.
+11. **`compositeTimes`** returns `null` for a bound that is not after `now` as well as for a missing input. `isTimeNested` checks both N3 and N4 per direct component; transitive nesting across two levels is covered by a test.
+12. **Payee syntax:** no Algorand address validator existed in the domain, so a structural check is used (58 chars, base32 `A–Z2–7`, no checksum).
+13. Limits are exported as defaults (`DEFAULT_COMPOSITION_LIMITS`) and are overridable through `ValidationContext.limits` (M15: configuration, not protocol).
+
+### 8.1 Owner-approved decisions (Gate C1 review, 2026-12-19)
+14. **Owner-approved:** each component records its own payment state (`ComponentHolding.paymentStatus`).
+15. **Owner-approved:** refund obligations persist until verified resolution (only a confirmed refund txid closes them).
+16. **Owner-approved:** returning a blocked refund to `REFUND_DUE` does **not** authorize a new payment or signature; it only records the old txid in `supersededRefundTxIds`.
+17. **Owner-approved:** reconciliation of an existing refund preserves the original txid (`REFUND_CONFIRMED` must match `refundTxId`).
+18. **Owner-approved:** a replacement refund requires evidence that the previous one cannot settle (`REFUND_ABSENT.cannotSettleEvidence`, plus owner approval).
+19. **Owner-approved:** address *format* validation is sufficient in the domain layer; checksum validation belongs to the Algorand adapter.
+
+### 8.2 Consistency fixes (Gate C1 review)
+20. **(a) Nested declarations are verified.** A component that claims to be a composite (depth > 0, non-empty path, leaves ≠ 1, or a `declared.manifestId`) must reference a manifest in `ValidationContext.nestedManifests` whose id, `providerId` and `resourceId` match and which itself validates. Its declaration must equal `compositeDeclaration(nested)` (`NESTED_DECLARATION_MISMATCH`), otherwise `NESTED_UNVERIFIED`. Depth, leaf and cycle limits are computed from the verified values. A component that declares itself a plain leaf is still taken at its word (§4.2 limitation, unchanged).
+21. **(b) Canonical identity.** Every `providerId` in a manifest must round-trip through `providerIdOf` (`NON_CANONICAL_PROVIDER`); deduplication, ordering and binding all use `componentKey`.
+22. **(c) Resale permission.** `ComponentQuote.resaleAllowed` must be `true` (default false; `RESALE_NOT_PERMITTED`). Holding an ordinary rental never grants it; `componentRefFor` copies it only from the resource.
+23. **(d) Duration backing.** Manifest: each component quote must cover `durationSec + skewSec` (`ValidationContext.skewSec`). Runtime: `BACKING_OBSERVED` carries the quoted `durationSec`; activation is refused (`DURATION_NOT_BACKED`) unless `now + durationSec` ≤ the nested exclusive window, and the composite `exclusiveUntil` is set to `now + durationSec`.
+24. **(e) Obligation preservation** is checked by a property test over random transitions from every state: no open/pending obligation disappears or regresses, and `done` always carries evidence.
