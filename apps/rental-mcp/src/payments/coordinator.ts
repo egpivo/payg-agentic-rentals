@@ -30,9 +30,18 @@ import { randomUUID } from "node:crypto";
 import { hostname } from "node:os";
 import type { Logger, Redactor } from "../log.ts";
 import { StoreError } from "../protected-file.ts";
-import { buildPaymentGroup, type ChainParamsSource, DEFAULT_LIMITS, planHash, TxnError, type TxnLimits } from "./algorand.ts";
+import {
+  buildOptInPlan,
+  buildPaymentGroup,
+  type ChainParamsSource,
+  DEFAULT_LIMITS,
+  MAX_FEE_PER_TXN,
+  planHash,
+  TxnError,
+  type TxnLimits,
+} from "./algorand.ts";
 import { askChain, askSigner, type ChainEvidence, type SignerAudit, signatureValidUntil } from "./evidence.ts";
-import { assertBinding, IntentError, intentHash, type PaymentIntent, validateIntent } from "./intent.ts";
+import { assertBinding, IntentError, intentHash, OPTIN_PURPOSE, type PaymentIntent, validateIntent } from "./intent.ts";
 import { type JournalData, PaymentJournal, type PaymentRecord } from "./journal.ts";
 import { evaluatePolicy, loadPolicySnapshot, type PaymentAuthority, type PolicySource, utcDay } from "./policy.ts";
 import { type GuardedSigner, PRE_BACKEND_CODES, SignerError } from "./signer.ts";
@@ -451,7 +460,12 @@ export class PaymentCoordinator {
     });
     let plan: ReturnType<typeof buildPaymentGroup>;
     try {
-      plan = buildPaymentGroup(rec.intent, view, now, this.d.txnLimits ?? DEFAULT_LIMITS);
+      plan =
+        rec.intent.purpose === OPTIN_PURPOSE
+          ? // PR #10: same pipeline; the fee cap comes from the policy (a policy without assetOptIn
+            // is denied at the linearization point below and re-checked by the signer)
+            buildOptInPlan(rec.intent, view, now, snap.policy?.assetOptIn ? BigInt(snap.policy.assetOptIn.maxFee) : MAX_FEE_PER_TXN)
+          : buildPaymentGroup(rec.intent, view, now, this.d.txnLimits ?? DEFAULT_LIMITS);
     } catch (e) {
       const code = e instanceof TxnError ? e.code : "TXN_MALFORMED";
       throw new PaymentError(code, "the payment transaction could not be built for this intent", false, rec.paymentId);

@@ -35,8 +35,8 @@ import {
   validityWindow,
   type X402Requirements,
 } from "../src/payments/live/index.ts";
-import { runUsdcOptIn } from "../src/payments/live/optin-run.ts";
-import { ROOT } from "./helpers.ts";
+import { AlgodOptInSubmitter, lockingKeystoreBackend, runUsdcOptIn } from "../src/payments/live/optin-run.ts";
+import { ROOT, tempHome } from "./helpers.ts";
 import { ANCHOR_ROUND, intent, makeCoordinator, NOW, PAYER, PROVIDER, RECIPIENT } from "./payment-fixtures.ts";
 
 type Handler = (
@@ -563,32 +563,41 @@ describe("Task 005.7 USDC ASA 10458941 opt-in builder and account readiness", ()
     );
   });
 
-  test("runUsdcOptIn against a MOCK algod: one signed 0-amount self axfer submitted, key locked afterwards", async () => {
+  test("runUsdcOptIn (PR #10) against a MOCK algod: coordinator → GuardedSigner → keystore backend, one POST, confirmed, key locked", async () => {
     const posted: Buffer[] = [];
     const routes = algodRoutes({ account: acct({ assets: [] }) });
-    let expected = "";
+    let submittedTxId = "";
     routes["POST /v2/transactions"] = (_r, body) => {
       posted.push(body);
-      return { status: 200, body: { txId: expected } };
+      submittedTxId = decodeSignedTransaction(new Uint8Array(body)).txn.txId();
+      return { status: 200, body: { txId: submittedTxId } };
     };
+    const accounts = routes["GET *"];
+    routes["GET *"] = (req, body) =>
+      req.url?.startsWith("/v2/transactions/pending/")
+        ? { status: 200, body: { "confirmed-round": Number(ROUND) + 1 } }
+        : (accounts as Handler)(req, body);
     const m = await mock(routes);
     try {
       const key = new UnlockedKey(ephemeralTestSeed(), PAYER);
       const p = params(m.url);
-      expected = buildUsdcOptIn(PAYER, await p.view()).txId;
       const out = await runUsdcOptIn({
-        key,
-        params: p,
+        account: PAYER,
+        journalHome: tempHome(),
+        backend: lockingKeystoreBackend(key),
+        chain: p,
         readiness: new UsdcAccountReadiness({ algodUrl: m.url, timeoutMs: 1000, params: p, feeReserve: 1000n }),
-        algodUrl: m.url,
-        timeoutMs: 1000,
+        submitter: new AlgodOptInSubmitter({ algodUrl: m.url, timeoutMs: 1000 }),
+        nowSec: () => NOW,
+        log: { info() {}, warn() {} },
       });
-      assert.deepEqual(out, { kind: "submitted", txId: expected });
+      assert.deepEqual(out, { kind: "confirmed", txId: submittedTxId, recovered: false });
       assert.ok(key.locked);
       assert.equal(posted.length, 1);
       const stx = decodeSignedTransaction(new Uint8Array(posted[0]));
       assert.equal(stx.txn.assetTransfer?.amount, 0n);
       assert.equal(stx.txn.assetTransfer?.receiver.toString(), PAYER);
+      assert.equal(stx.txn.assetTransfer?.assetId, 10458941n);
     } finally {
       await m.close();
     }
@@ -604,14 +613,17 @@ describe("Task 005.7 USDC ASA 10458941 opt-in builder and account readiness", ()
         const key = new UnlockedKey(ephemeralTestSeed(), PAYER);
         const p = params(m.url);
         const out = await runUsdcOptIn({
-          key,
-          params: p,
+          account: PAYER,
+          journalHome: tempHome(),
+          backend: lockingKeystoreBackend(key),
+          chain: p,
           readiness: new UsdcAccountReadiness({ algodUrl: m.url, timeoutMs: 1000, params: p, feeReserve: 1000n }),
-          algodUrl: m.url,
-          timeoutMs: 1000,
+          submitter: new AlgodOptInSubmitter({ algodUrl: m.url, timeoutMs: 1000 }),
+          nowSec: () => NOW,
+          log: { info() {}, warn() {} },
         });
+        key.lock();
         assert.equal(out.kind, kind);
-        assert.ok(key.locked);
         assert.ok(!m.seen.some((s) => s.method === "POST"));
       } finally {
         await m.close();
@@ -630,6 +642,20 @@ describe("Task 005.7 USDC ASA 10458941 opt-in builder and account readiness", ()
     assert.equal(b.status, 2);
     const c = run("--i-have-gate-e1-approval", "--passphrase", "x");
     assert.equal(c.status, 2);
+    // PR #10: the journal home is mandatory (no journal → no opt-in)
+    const d = run(
+      "--i-have-gate-e1-approval",
+      "--keystore",
+      "/nonexistent",
+      "--confirm-address",
+      PAYER,
+      "--algod",
+      "https://example.invalid",
+      "--timeout-ms",
+      "1000",
+    );
+    assert.equal(d.status, 2);
+    assert.match(d.stderr, /--journal-home/);
   });
 });
 

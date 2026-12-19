@@ -7,8 +7,10 @@
 //
 // Opt-in: buildUsdcOptIn() only BUILDS the unsigned 0-amount axfer to self for ASA 10458941 with a
 // round-based window from a verified TestNet ChainView; validateUsdcOptIn() decodes bytes and checks
-// every field. Signing and submission exist ONLY in the operator CLI (cli/usdc-optin.ts), which
-// refuses to run without explicit Gate E1 approval flags. Nothing here signs or submits.
+// every field. PR #10: these two are NOT on any signing path any more (kept as a standalone
+// reference check). The executed opt-in is an `asset_optin` intent built by buildOptInPlan() and
+// validated by validateOptInPlan() (algorand.ts) inside GuardedSigner; see live/optin-run.ts.
+// Nothing here signs or submits.
 import { Address } from "@algorandfoundation/algokit-utils/common";
 import { decodeTransaction, encodeTransactionRaw, Transaction, TransactionType } from "@algorandfoundation/algokit-utils/transact";
 import { isValidAlgorandAddress } from "../../config.ts";

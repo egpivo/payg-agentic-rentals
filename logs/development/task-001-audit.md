@@ -524,3 +524,9 @@ Scope limited to four blockers on PR #4 (owner master plan, Track A).
 - Offline only: tests use local node:http servers on 127.0.0.1 and injected fetch; no algod/indexer/facilitator contacted, no wallet file read, no opt-in, no payment, ephemeral keys only.
 - Fixed TestNet genesis hash constant to `SGO1GKSzyE7IEPItTxCByw9x8FmnrCDexi9/cOUJOiI=` (identical to PR #9's replacement; test asserts equality with @x402/avm).
 - Local: typecheck, lint, build, full suite 375/375, `npm audit` 0, `git diff --check` clean. Status VERIFIED_OFFLINE; live use requires Gate E1.
+
+## PR #10 remediation — A4-P2-1 / A4-P2-2: opt-in through GuardedSigner (2026-12-20)
+- Owner decision: all signing through the existing `GuardedSigner`; no separate signer.
+- `asset_optin` intent purpose (amount 0, receiver = sender, no fee payer, fixed opt-in markers); explicit `SpendingPolicy.assetOptIn` branch (absent → OPTIN_NOT_ALLOWED); byte validator `validateOptInPlan` run at build and in `GuardedSigner`; payment and opt-in builders refuse each other's intents.
+- `live/optin-run.ts` rewritten: coordinator + journal + `GuardedSigner` + `KeystoreSigningBackend` (via `lockingKeystoreBackend`) + `AlgodOptInSubmitter`; deterministic paymentId per attempt; re-run recovers, never re-signs. The direct `signMessage` path is removed (`grep -rn signMessage apps/rental-mcp/src` → only `unlock.ts` definition and `keystore-backend.ts`); a test asserts it.
+- CLI requires `--journal-home`. Tests: new `optin-guarded.test.ts` (15), mock-algod end-to-end updated. Offline only: no network, no secrets read, no opt-in run, ephemeral test keys.

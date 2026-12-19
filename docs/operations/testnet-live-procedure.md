@@ -30,9 +30,10 @@ node --import tsx apps/rental-mcp/src/cli/keystore-create.ts --out ~/.payg-signe
 ```
 node --import tsx apps/rental-mcp/src/cli/usdc-optin.ts --i-have-gate-e1-approval \
   --keystore ~/.payg-signer/testnet.keystore.json --confirm-address <ADDR from step 1> \
-  --algod <approved TestNet algod https URL> --timeout-ms 10000
+  --algod <approved TestNet algod https URL> --timeout-ms 10000 \
+  --journal-home ~/.payg-signer/optin-journal
 ```
-- The CLI verifies TestNet genesis (MainNet refused), checks readiness (funded, not already opted in), builds and validates a 0-amount axfer to self for ASA 10458941 with a round-based window, signs once, locks the key and submits once. It never retries or re-signs; an `unknown` outcome prints the txId for checking on chain.
+- The CLI verifies TestNet genesis (MainNet refused), checks readiness (funded, not already opted in), and drives an `asset_optin` intent through the payment coordinator: policy → journal → GuardedSigner (keystore backend; key locked right after) → signed bytes journaled → one POST → pending lookup. It never re-signs. An `unknown` outcome prints the txId; **re-running the same command** recovers the journaled attempt by resubmitting / looking up the same bytes. An unresolved signing claim requires owner resolution.
 - Then confirm readiness (`UsdcAccountReadiness`: opted in, USDC ≥ amount) before step 5.
 - Evidence: opt-in txId and confirmed round.
 

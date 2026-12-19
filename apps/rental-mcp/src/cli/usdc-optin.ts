@@ -1,14 +1,18 @@
 // Operator CLI (Task 005.7): opt a keystore account in to TestNet USDC (ASA 10458941).
 //
 //   node --import tsx apps/rental-mcp/src/cli/usdc-optin.ts --i-have-gate-e1-approval \
-//     --keystore <path> --confirm-address <ADDR> --algod <https URL> --timeout-ms <ms> [--passphrase-fd N]
+//     --keystore <path> --confirm-address <ADDR> --algod <https URL> --timeout-ms <ms> \
+//     --journal-home <dir> [--passphrase-fd N]
 //
 // REFUSES (exit 2, before reading any file or touching the network) unless the explicit Gate E1
 // approval flag and every argument are present. Passphrase: no-echo prompt or operator fd only.
-// TestNet only (genesis verified from algod); MainNet refused. One submission, no retry/re-sign.
+// TestNet only (genesis verified from algod); MainNet refused. PR #10: the opt-in is an
+// `asset_optin` intent driven through PaymentCoordinator → GuardedSigner → KeystoreSigningBackend
+// with a durable journal in --journal-home; a re-run recovers the journaled attempt (same signed
+// bytes) and never signs again. This file never calls signMessage.
 // Never run by tests or CI against a network (tests use a local mock algod via runUsdcOptIn).
 import { AlgodChainParamsSource } from "../payments/live/algod-params.ts";
-import { runUsdcOptIn } from "../payments/live/optin-run.ts";
+import { AlgodOptInSubmitter, lockingKeystoreBackend, runUsdcOptIn } from "../payments/live/optin-run.ts";
 import { UsdcAccountReadiness } from "../payments/live/usdc-account.ts";
 import { promptPassphrase, readPassphraseFromFd, unlockKeystore } from "../payments/unlock.ts";
 
@@ -31,8 +35,9 @@ async function main(): Promise<number> {
   const confirm = arg("--confirm-address");
   const algod = arg("--algod");
   const timeoutMs = Number(arg("--timeout-ms"));
-  if (!keystore || !confirm || !algod || !Number.isInteger(timeoutMs)) {
-    process.stderr.write("refused: --keystore, --confirm-address, --algod and --timeout-ms are all required\n");
+  const journalHome = arg("--journal-home");
+  if (!keystore || !confirm || !algod || !Number.isInteger(timeoutMs) || !journalHome) {
+    process.stderr.write("refused: --keystore, --confirm-address, --algod, --timeout-ms and --journal-home are all required\n");
     return 2;
   }
   const params = new AlgodChainParamsSource({ algodUrl: algod, timeoutMs, maxAnchorAgeSec: 60, maxFeePerByte: 0n });
@@ -45,9 +50,21 @@ async function main(): Promise<number> {
     process.stderr.write("refused: keystore address differs from --confirm-address\n");
     return 2;
   }
-  const out = await runUsdcOptIn({ key, params, readiness, algodUrl: algod, timeoutMs });
+  let out: Awaited<ReturnType<typeof runUsdcOptIn>>;
+  try {
+    out = await runUsdcOptIn({
+      account: key.address,
+      journalHome,
+      backend: lockingKeystoreBackend(key),
+      chain: params,
+      readiness,
+      submitter: new AlgodOptInSubmitter({ algodUrl: algod, timeoutMs }),
+    });
+  } finally {
+    key.lock();
+  }
   process.stdout.write(`${JSON.stringify(out)}\n`);
-  return out.kind === "submitted" || out.kind === "already_opted_in" ? 0 : 1;
+  return out.kind === "confirmed" || out.kind === "already_opted_in" ? 0 : 1;
 }
 
 main().then(
