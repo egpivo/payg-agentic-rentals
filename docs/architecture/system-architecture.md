@@ -66,6 +66,8 @@ flowchart LR
 - **`operate_device` takes exactly `{rentalId, operation}`.** The schema has `additionalProperties: false`, so no token, URL or header can be passed in. The MCP looks the token up by rentalId and calls only the configured device base URL.
 - This mirrors ProofMeter's rule "Owner keys are never held by the Worker" (`proofmeter/README.md`) but **does not** reuse PolicyVault (EVM). The hard budget is the session account's funded balance.
 
+- **Payment authorization (Task 005.3, proposed).** The agent-side intent → policy → guarded signer → journal → submitter foundation is described in `payment-authorization.md`. It runs with mocks only; there is no production signer and no payment tool.
+
 ## 4. Payment layer: execution order (Task 003.1)
 
 > **Status: order normative; mechanism verified in Phase 0** (manual facilitator settlement, see below). Phase 1 requirements: `docs/research/phase0-results.md` §6.
