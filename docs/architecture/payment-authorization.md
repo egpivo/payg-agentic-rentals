@@ -294,6 +294,23 @@ A record without a journaled transaction cannot be voided (`NO_TRANSACTION_BOUND
 
 **Remaining trust:** the observation source must answer txId presence and current round from one consistent view, for example an indexer search that carries its own `current-round` [V Phase 1 server pattern]. No production source is implemented yet.
 
+**Gate A1.1 (authoritative absence).** `round > lastValid` together with "not found" is still not enough. The observation must also report the round range it **actually searched** (`searchedFromRound`, `searchedToRound`). `absent_final` requires all of:
+- `searchedFromRound ≤ firstValid`;
+- `searchedToRound ≥ lastValid`;
+- `observedRound` (the round the source is synchronized through) `≥ searchedToRound` and `> lastValid`.
+
+These do not qualify, and each is classified `unknown`, which keeps the claim and the exposure:
+- a generic 404 (no range);
+- a partial range;
+- a lagging source (synced below its claimed range);
+- malformed values.
+
+**Requirements on the future live adapter** (Task 005.5):
+- one consistent backend view per answer: an indexer search by txid with `min-round = firstValid` and `max-round = lastValid`, returning its own `current-round`;
+- report the searched bounds exactly as queried;
+- never infer absence from an HTTP status alone;
+- answer `unknown` on any inconsistency.
+
 ### A2. Signed transactions are cryptographically verified
 `checkSignedPayment` verifies the Ed25519 signature over Algorand's signing message `"TX" ‖ msgpack(txn)`, against the sender's public key. The bytes are identical to the authorized bytes, and their sender was validated as `intent.payer`.
 
@@ -313,6 +330,14 @@ Exposure is released only by evidence:
 - `void_expired` (the chain is past `lastValid`, and the transaction is absent).
 
 Before this change, an abandoned 0.08 payment stopped counting, so a further 0.05 fit under a 0.10 session cap. It is now refused (`OVER_SESSION_LIMIT`).
+
+**Gate A1.2 (UTC boundaries and sessions).** These are four separate quantities:
+- **daily spending** (authorizations decided on the current UTC day);
+- **outstanding exposure** (`isOutstanding`: held exposure that is not confirmed — unresolved claims, unknown, signed, submitted, abandoned, or signed-then-rejected);
+- **confirmed spending** (history);
+- **refund liabilities** (Composite Provider, Task 008.1).
+
+The daily check counts today's authorizations **plus all outstanding exposure, whatever day or session it came from**. A payment left unknown at 23:59 UTC still blocks the budget at 00:01, in a new session. Confirmed spending counts only on its own day. The per-session limit remains per session by definition.
 
 **Open:** a signed-then-rejected record has no evidence path that releases its exposure yet. It stays counted. This is conservative.
 

@@ -474,3 +474,11 @@ Scope limited to four blockers on PR #4 (owner master plan, Track A).
 - Full suite: 314/314, three consecutive local runs (`--test-concurrency=1`, as in CI) with logs; typecheck, lint, build, audit and `git diff --check` clean.
 
 **Constraints kept.** No production signer, no wallet secrets, no `testnet.env`, no facilitator, no network, no transactions, no deployment. Rental lifecycle code untouched; Task 006 documents not committed here.
+
+## Gate A1 closeout checks (2026-12-19)
+- **A1.1 (gap found and fixed).** A chain observation only carried the synced round, and nothing proved that the source had searched the transaction's validity window.
+  - `ChainObservation` now carries `searchedFromRound`/`searchedToRound`.
+  - `absent_final` requires the search to cover `[firstValid, lastValid]` and the sync to reach its end; a generic 404, a partial range, a lagging source or malformed bounds give `unknown` (claim and exposure kept).
+  - The requirements for the 005.5 live adapter are documented.
+- **A1.2 (gap found and fixed).** The daily limit counted only authorizations decided on the current UTC day, so an unresolved payment from 23:59 vanished at midnight (and from the session limit in a new session). The daily check now adds all outstanding exposure (`isOutstanding`) regardless of day or session; confirmed spending stays day-bound.
+- Tests: one A1.1 coverage test (5 insufficient observations + 1 sufficient); two A1.2 tests (unknown and abandoned across midnight in a new session are refused; confirmed spending from yesterday is not counted; classification).
