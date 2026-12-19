@@ -1,6 +1,6 @@
 // Wires one provider instance from its configuration. Used by main.ts (real facilitator/chain)
 // and by tests (mocks). Every instance owns its DB handle, gateway, catalogue and secret.
-import { ALGORAND_TESTNET, USDC_TESTNET_ASA } from "@payg/rental-domain";
+import { ALGORAND_TESTNET, type Resource, USDC_TESTNET_ASA } from "@payg/rental-domain";
 import type { FacilitatorClient } from "@x402/core/server";
 import { createApp } from "./app.ts";
 import type { ChainClient } from "./chain.ts";
@@ -18,9 +18,17 @@ export interface InstanceDeps {
   log: Logger;
   chainConfirm?: { attempts: number; delayMs: number };
   reconcileGraceSec?: number;
+  explorerTxUrl?: (txId: string) => string;
 }
 
-export function createProviderInstance(cfg: ProviderInstance, deps: InstanceDeps) {
+/** What wiring needs; a full ProviderInstance, or the legacy single-provider env settings. */
+export type InstanceSettings = Pick<ProviderInstance, "payTo" | "dbPath" | "introspectSecret" | "timing"> & {
+  /** Domain catalogue; defaults to catalogOf(cfg) for a config-file instance. */
+  resources?: Resource[];
+  catalog?: ProviderInstance["catalog"];
+};
+
+export function createProviderInstance(cfg: InstanceSettings, deps: InstanceDeps) {
   const db = openDb(cfg.dbPath);
   const gateway = new PaymentGateway(deps.facilitator, {
     network: ALGORAND_TESTNET,
@@ -31,10 +39,10 @@ export function createProviderInstance(cfg: ProviderInstance, deps: InstanceDeps
   const service = new RentalService(
     db,
     gateway,
-    catalogOf(cfg),
+    cfg.resources ?? catalogOf({ payTo: cfg.payTo, catalog: cfg.catalog ?? [] }),
     {
       ...cfg.timing,
-      explorerTxUrl: (tx) => `https://lora.algokit.io/testnet/transaction/${tx}`,
+      explorerTxUrl: deps.explorerTxUrl ?? ((tx) => `https://lora.algokit.io/testnet/transaction/${tx}`),
       chainConfirm: deps.chainConfirm ?? { attempts: 5, delayMs: 1000 },
     },
     deps.clock,
