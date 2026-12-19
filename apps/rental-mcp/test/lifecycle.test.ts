@@ -47,7 +47,7 @@ async function startDevice(providerUrl: string) {
 }
 
 /** One agent: its own secrets home, journal, ephemeral key and in-process MCP server. */
-async function startAgent(name: string, p: Provider, deviceUrl: string) {
+async function startAgent(name: string, p: Provider, deviceUrl: string, fetchImpl?: typeof fetch) {
   const home = tempHome();
   const seed = randomBytes(32);
   const payer = testAddressOf(seed);
@@ -87,6 +87,7 @@ async function startAgent(name: string, p: Provider, deviceUrl: string) {
     nowSec,
     log,
     redactor,
+    fetchImpl,
   });
   const coordinator = new PaymentCoordinator({
     journal,
@@ -127,7 +128,7 @@ async function startAgent(name: string, p: Provider, deviceUrl: string) {
       ...j.payments.flatMap((x) => (x.signature ? [x.signature.signedTxnB64] : [])),
     ];
   };
-  return { home, payer, backend, store, journal, tool, texts, secrets, close: () => client.close() };
+  return { home, payer, backend, store, journal, tool, texts, secrets, logs: () => lines.join(""), close: () => client.close() };
 }
 
 type Agent = Awaited<ReturnType<typeof startAgent>>;
@@ -299,6 +300,112 @@ describe("MCP rental lifecycle (Gate A3, mock payments)", () => {
 
     allTexts.push(...A.texts);
     allSecrets.push(...(await A.secrets()));
+  });
+
+  /** Fetch wrapper that loses the first successful paid /activate response (and optionally N rotate responses). */
+  const lossy = (rotateLosses = 0) => {
+    const seen = { activateLost: false, rotateLost: 0, rotateTokens: [] as string[] };
+    const f: typeof fetch = async (u, init) => {
+      const res = await fetch(u, init);
+      const h = (init?.headers ?? {}) as Record<string, string>;
+      if (!seen.activateLost && String(u).endsWith("/activate") && h["PAYMENT-SIGNATURE"] && res.status === 200) {
+        seen.activateLost = true;
+        throw new Error("socket hang up after server commit");
+      }
+      if (String(u).endsWith("/access-token/rotate") && res.status === 200 && seen.rotateLost < rotateLosses) {
+        seen.rotateLost++;
+        seen.rotateTokens.push(((await res.json()) as { accessToken: string }).accessToken);
+        throw new Error("socket hang up after rotation commit");
+      }
+      return res;
+    };
+    return { f, seen };
+  };
+
+  test("A3-P1-1: lost activation response → token recovered by rotation; one signature, one settle; no token in logs", async () => {
+    const p = await startProvider();
+    const dev = await startDevice(p.url);
+    cleanup.push(p.close, dev.close);
+    const { f, seen } = lossy();
+    const A = await startAgent("T", p, dev.url, f);
+    cleanup.push(A.close);
+    const r = await A.tool("reserve_resource", { requestId: "req-T-0000001", resourceId: "dev-scope-01", durationSec: 300 });
+    const rentalId = r.env.data.rentalId as string;
+    // The paid /activate response is lost: reported as PAYMENT_PENDING (never a usable activation).
+    const a1 = await A.tool("activate_rental", { rentalId });
+    assert.ok(seen.activateLost);
+    assert.deepEqual([a1.env.ok, a1.env.code, a1.env.retryable], [false, "PAYMENT_PENDING", true], a1.text);
+    // Retry: the same bytes are resubmitted, the provider answers ACTIVE without a token (issued once),
+    // the payment is confirmed, and the token is recovered by rotation (no new payment or signature).
+    const a2 = await A.tool("activate_rental", { rentalId });
+    assert.equal(a2.env.ok, true, a2.text);
+    assert.deepEqual([a2.env.data.state, a2.env.data.accessToken, a2.env.data.tokenRecovered], ["ACTIVE", "stored_locally", true]);
+    assert.ok(A.logs().includes("activate.token_recovered"));
+    const o = await A.tool("operate_device", { rentalId, operation: "measure" });
+    assert.equal(o.env.ok, true, o.text);
+    const a3 = await A.tool("activate_rental", { rentalId });
+    assert.deepEqual([a3.env.ok, a3.env.data.replayed], [true, true]);
+    assert.equal(A.backend.calls.length, 1, "signed once");
+    assert.equal(p.h.facilitator.settleCalls.length, 1, "settled once");
+    const token = (await tokenOf(A, rentalId)) as string;
+    usedTokens.push(token);
+    for (const s of [token, ...(await A.secrets())]) {
+      assert.ok(!A.logs().includes(s), "secret in MCP log");
+      assert.ok(!p.h.log.lines.join("\n").includes(s), "secret in provider log");
+    }
+    allTexts.push(...A.texts);
+    allSecrets.push(...(await A.secrets()));
+  });
+
+  test("A3-P1-1: lost rotation response → sanitized retryable error, no re-sign; retry recovers; lost token is dead", async () => {
+    const p = await startProvider();
+    const dev = await startDevice(p.url);
+    cleanup.push(p.close, dev.close);
+    const { f, seen } = lossy(1);
+    const A = await startAgent("R", p, dev.url, f);
+    cleanup.push(A.close);
+    const r = await A.tool("reserve_resource", { requestId: "req-R-0000001", resourceId: "dev-scope-01", durationSec: 300 });
+    const rentalId = r.env.data.rentalId as string;
+    const a1 = await A.tool("activate_rental", { rentalId });
+    assert.equal(a1.env.code, "PAYMENT_PENDING");
+    const a2 = await A.tool("activate_rental", { rentalId });
+    assert.deepEqual([a2.env.ok, a2.env.code, a2.env.retryable], [false, "TOKEN_RECOVERY_FAILED", true], a2.text);
+    assert.equal(seen.rotateLost, 1);
+    const o1 = await A.tool("operate_device", { rentalId, operation: "measure" });
+    assert.equal(o1.env.ok, false);
+    const a3 = await A.tool("activate_rental", { rentalId });
+    assert.equal(a3.env.ok, true, a3.text);
+    const o2 = await A.tool("operate_device", { rentalId, operation: "measure" });
+    assert.equal(o2.env.ok, true, o2.text);
+    assert.equal(A.backend.calls.length, 1);
+    assert.equal(p.h.facilitator.settleCalls.length, 1);
+    const lost = seen.rotateTokens[0];
+    const intro = await p.h.service.introspect(lost, "dev-scope-01");
+    assert.equal((intro.body as { active: boolean }).active, false, "the lost rotated token was invalidated");
+    usedTokens.push(lost);
+    for (const t of A.texts) assert.ok(!t.includes(lost));
+    assert.ok(!A.logs().includes(lost));
+    allTexts.push(...A.texts);
+    allSecrets.push(...(await A.secrets()));
+  });
+
+  test("A3 review P2: release_rental refuses while the activation payment outcome is unknown", async () => {
+    const p = await startProvider();
+    const dev = await startDevice(p.url);
+    cleanup.push(p.close, dev.close);
+    const A = await startAgent("P", p, dev.url);
+    cleanup.push(A.close);
+    const r = await A.tool("reserve_resource", { requestId: "req-P-0000001", resourceId: "dev-scope-01", durationSec: 300 });
+    const rentalId = r.env.data.rentalId as string;
+    p.h.facilitator.settleImpl = async () => {
+      throw new Error("facilitator timeout");
+    };
+    const a1 = await A.tool("activate_rental", { rentalId });
+    assert.equal(a1.env.code, "PAYMENT_PENDING");
+    const rel = await A.tool("release_rental", { rentalId, confirm: true });
+    assert.deepEqual([rel.env.ok, rel.env.code, rel.env.retryable], [false, "PAYMENT_PENDING", true], rel.text);
+    assert.equal(A.backend.calls.length, 1);
+    allTexts.push(...A.texts);
   });
 
   test("no secret (renterKey, access token, signed bytes, key seed) appears in any tool response", () => {

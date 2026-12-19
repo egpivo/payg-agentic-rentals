@@ -11,6 +11,11 @@
 //      it resubmits the same bytes / txId (unknown outcomes keep their original transaction);
 //   4. the access token from the provider's activation response is written to the secrets store
 //      by the transport BEFORE the payment is reported settled. It never leaves this module.
+//   5. A3-P1-1: if the payment is CONFIRMED but no token was received (the activation response was
+//      lost and the provider never re-sends a token), the token is recovered by rotation:
+//      POST /rentals/{id}/access-token/rotate (renterKey). This never pays or signs. If rotation
+//      fails, the tool fails (retryable) — a confirmed payment without a token is never reported as
+//      a usable activation.
 //
 // Tool outputs contain ids and states only: never renterKeys, access tokens, signed bytes or keys.
 import { createHash } from "node:crypto";
@@ -99,8 +104,10 @@ export interface ActivateOutput {
   paymentId: string;
   txId: string | null;
   /** The access token is held in the local secrets store; it is never part of a tool response. */
-  accessToken: "stored_locally" | "unavailable";
+  accessToken: "stored_locally";
   replayed: boolean;
+  /** Set when the token was obtained by rotation after a lost activation response. */
+  tokenRecovered?: true;
 }
 
 export class RentalLifecycle {
@@ -252,15 +259,20 @@ export class RentalLifecycle {
     const details = { rentalId, paymentId: st.paymentId, txId: st.txId, paymentState: st.state };
     if (st.state === "confirmed") {
       const rec = await this.record(rentalId);
-      const stored = !!rec.activation?.accessToken;
-      if (!stored) this.d.log.warn("activate.token_unavailable", { rentalId });
+      if (rec.activation?.accessToken) {
+        return { rentalId, state: "ACTIVE", paymentId: st.paymentId, txId: st.txId, accessToken: "stored_locally", replayed };
+      }
+      // Paid and confirmed, but the token never reached us: recover it by rotation (no payment, no signature).
+      this.d.log.warn("activate.token_missing", { rentalId });
+      await this.recoverToken(rec, details);
       return {
         rentalId,
         state: "ACTIVE",
         paymentId: st.paymentId,
         txId: st.txId,
-        accessToken: stored ? "stored_locally" : "unavailable",
+        accessToken: "stored_locally",
         replayed,
+        tokenRecovered: true,
       };
     }
     if (st.state === "rejected") {
@@ -275,6 +287,37 @@ export class RentalLifecycle {
       true,
       details,
     );
+  }
+
+  /**
+   * Obtain a fresh access token for a rental whose activation payment is CONFIRMED (caller checks).
+   * Errors are sanitized and never carry token material. Never triggers a payment or signature.
+   */
+  private async recoverToken(rec: ReservationRecord, details: Record<string, unknown>): Promise<void> {
+    const rentalId = rec.result?.rentalId as string;
+    const res = await rawCall(
+      this.fetchImpl,
+      `${this.d.providerUrl}/rentals/${encodeURIComponent(rentalId)}/access-token/rotate`,
+      { method: "POST", headers: { "X-Renter-Key": rec.renterKey } },
+      this.timeoutMs,
+    );
+    const token = res?.status === 200 && typeof res.body?.accessToken === "string" ? (res.body.accessToken as string) : null;
+    if (!token) {
+      const code = typeof res?.body?.error === "string" ? res.body.error : res ? `HTTP_${res.status}` : "UPSTREAM_UNAVAILABLE";
+      const retryable = !res || res.status >= 500 || code === "PAYMENT_IN_PROGRESS";
+      this.d.log.warn("activate.token_recovery_failed", { rentalId, code });
+      throw new ToolError(
+        "TOKEN_RECOVERY_FAILED",
+        "payment is confirmed but the access token could not be recovered; call activate_rental again (nothing will be paid or signed again)",
+        retryable,
+        { ...details, providerCode: code },
+      );
+    }
+    this.d.redactor.add(token);
+    await this.patchActivation(rentalId, (r) => {
+      if (r.activation) Object.assign(r.activation, { state: "active", accessToken: token, updatedAt: nowIso() });
+    });
+    this.d.log.info("activate.token_recovered", { rentalId });
   }
 
   /** 402 quote → persisted requirement → intent. Nothing is signed here. */
@@ -351,6 +394,17 @@ export class RentalLifecycle {
 
   async release(rentalId: string) {
     const rec = await this.record(rentalId);
+    // A3 review P2: never release (and drop local state) while our activation payment is in flight.
+    if (this.coordinator ?? this.d.coordinator) {
+      const st = await this.pay.status(activationPaymentId(rentalId)).catch(() => null);
+      if (st && ["signed", "submitted", "unknown"].includes(st.state))
+        throw new ToolError(
+          "PAYMENT_PENDING",
+          "the activation payment outcome is not known yet; resolve it with activate_rental before releasing",
+          true,
+          { rentalId, paymentId: st.paymentId, txId: st.txId, paymentState: st.state },
+        );
+    }
     const res = await rawCall(
       this.fetchImpl,
       `${this.d.providerUrl}/rentals/${encodeURIComponent(rentalId)}/release`,
