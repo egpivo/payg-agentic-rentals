@@ -5,9 +5,10 @@ import { Redactor, stderrLogger } from "../src/log.ts";
 import {
   buildPaymentGroup,
   type ChainEvidence,
+  type ChainObservation,
   type ChainParamsSource,
-  type ChainVerdict,
   type ChainView,
+  ephemeralTestSeed,
   GuardedSigner,
   MockSigningBackend,
   PaymentAuthority,
@@ -23,13 +24,15 @@ import {
   StaticPolicySource,
   type SubmitRequest,
   type SubmitResult,
+  testAddressOf,
 } from "../src/payments/index.ts";
 
 export const PROVIDER = "http://127.0.0.1:8402";
 export const NETWORK = "algorand:SGO1GKSzyE7IEPItTxCByw9x8FmnrCDe";
 export const ASA = "10458941";
 // Checksummed addresses derived from random 32-byte values (no private key exists for them).
-export const PAYER = "IH5PMMLNOSN7LVXVFN37MZBCMF5ZQALZXTEJIPKBV7P6HST6JIT3RBGEKU";
+/** Task 005.4.1: the payer is the address of this run's ephemeral test key (see ephemeralTestSeed). */
+export const PAYER = testAddressOf(ephemeralTestSeed());
 export const RECIPIENT = "VRCQ32CWGQVZIIUWZQGW26VIRTJPLTFPEM4KMFPZ3WSKRW5WH723ZSRMGI";
 export const OTHER = "ZQROFSY6EJVL73V2HQERXMMEAANDJTGMPR2DIOBLZBPWVLGBNOSCD7W7OE";
 /** Fee payer (facilitator) of the sponsored group, as in Phase 0 (axfer fee 0). Random-derived. */
@@ -149,13 +152,29 @@ export class MockSignerAudit implements SignerAudit {
   }
 }
 
-/** TEST ONLY chain evidence: answers whatever the test sets (default "unknown"). */
+/**
+ * TEST ONLY chain evidence (Task 005.4.1: raw observations with a round).
+ * `answer` shorthand: "absent_final" → absent at lastValid+1; "absent_window_open" → absent at
+ * lastValid; "present"; "unknown". `observation` overrides it verbatim.
+ */
 export class MockChainEvidence implements ChainEvidence {
-  answer: ChainVerdict = "unknown";
-  readonly queries: { validUntil: number; nowSec: number }[] = [];
-  async verdict(q: { validUntil: number; nowSec: number }): Promise<ChainVerdict> {
-    this.queries.push({ validUntil: q.validUntil, nowSec: q.nowSec });
-    return this.answer;
+  answer: "absent_final" | "absent_window_open" | "present" | "unknown" = "unknown";
+  observation: ChainObservation | null = null;
+  readonly queries: { txId: string; lastValidRound: string }[] = [];
+  async observe(q: { txId: string; lastValidRound: string }): Promise<ChainObservation> {
+    this.queries.push({ txId: q.txId, lastValidRound: q.lastValidRound });
+    if (this.observation) return this.observation;
+    const lv = BigInt(q.lastValidRound);
+    switch (this.answer) {
+      case "absent_final":
+        return { status: "absent", observedRound: String(lv + 1n) };
+      case "absent_window_open":
+        return { status: "absent", observedRound: String(lv) };
+      case "present":
+        return { status: "present", observedRound: String(lv) };
+      default:
+        return { status: "unknown", observedRound: null };
+    }
   }
 }
 

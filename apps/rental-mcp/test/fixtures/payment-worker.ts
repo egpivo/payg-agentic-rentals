@@ -61,7 +61,7 @@ if (mode === "pay-crash") {
 const signerAudit = new MockSignerAudit({ producedFile: `${signLog}.produced` });
 const { coordinator } = makeCoordinator({
   home,
-  backend: new LoggedBackend(Buffer.alloc(32, 1)),
+  backend: new LoggedBackend(), // the run's ephemeral test key (inherited seed; Task 005.4.1)
   submitter: sub,
   now: () => NOW,
   signerAudit,

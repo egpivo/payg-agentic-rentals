@@ -5,7 +5,12 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, test } from "node:test";
 import { deferred } from "../../rental-server/test/helpers.ts";
+import { ephemeralTestSeed } from "../src/payments/index.ts";
 import { ROOT, tempHome } from "./helpers.ts";
+
+// Task 005.4.1: one ephemeral test key per run, inherited by every worker through the environment
+// (never written to disk), so all processes of this run sign as the same test payer.
+ephemeralTestSeed();
 
 const worker = join(ROOT, "apps/rental-mcp/test/fixtures/payment-worker.ts");
 

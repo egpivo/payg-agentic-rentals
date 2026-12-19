@@ -58,7 +58,9 @@ export const ClaimResolutionEntry = z.strictObject({
   disposition: z.enum(["abandon", "reauthorize", "void_expired"]),
   evidence: z.string(),
   signerVerdict: z.enum(["no_signature", "signature_exists", "unknown"]),
-  chainVerdict: z.enum(["absent_final", "present", "unknown", "not_checked"]),
+  chainVerdict: z.enum(["absent_final", "absent_window_open", "present", "unknown", "not_checked"]),
+  /** Task 005.4.1: chain round of the observation behind chainVerdict (null if not checked). */
+  chainObservedRound: z.string().nullable().default(null),
   /** Only void_expired sets this: a replacement payment (NEW paymentId, chosen by the owner) is safe. */
   replacementPermitted: z.boolean(),
   resolvedAt: z.number().int(),

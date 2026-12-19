@@ -89,6 +89,24 @@ const pidAlive = (pid: number) => {
 
 const COUNTED = new Set(["authorized", "signed", "submitted", "unknown", "confirmed"]);
 
+/**
+ * Task 005.4.1 (A3): financial exposure is separate from workflow state. A payment still counts
+ * against the limits while a valid transaction for it may exist, even after its workflow ended:
+ * - every live or confirmed state (COUNTED), and
+ * - a `rejected` record that may still carry a valid signature: an abandoned claim
+ *   (SIGNING_ABANDONED: "a signature may exist"), or any record whose signed bytes exist
+ *   (a provider/facilitator rejection does not destroy bytes that remain valid until lastValid).
+ * Exposure is released only by evidence: a definitive signing failure (no signature), owner
+ * `reauthorize` (signer guarantees no signature) or `void_expired` (chain past lastValid, absent).
+ */
+export function holdsExposure(p: Pick<PaymentRecord, "state" | "signature" | "outcome" | "authorization">): boolean {
+  if (p.authorization?.decision !== "allow") return false;
+  if (COUNTED.has(p.state)) return true;
+  if (p.state !== "rejected") return false;
+  if (p.outcome?.code === "VOID_EXPIRED_ABSENT") return false;
+  return p.outcome?.code === "SIGNING_ABANDONED" || p.signature != null;
+}
+
 export interface CoordinatorDeps {
   journal: PaymentJournal;
   policy: PolicySource;
@@ -148,6 +166,8 @@ const RESOLUTION_MESSAGES: Record<string, string> = {
   REAUTHORIZE_INTENT_EXPIRED: "the intent has expired; it cannot be re-signed (use void_expired or abandon)",
   VALIDITY_WINDOW_OPEN: "an earlier signature could still be valid; wait until the validity window has closed",
   CHAIN_ABSENCE_UNPROVEN: "definitive chain absence after the validity window has not been established",
+  ROUND_WINDOW_OPEN: "the chain has not yet passed the transaction's lastValid round; absence is not final",
+  NO_TRANSACTION_BOUND: "no transaction (txId, lastValid) is journaled for this claim; its validity cannot be bounded",
   PAYMENT_ON_CHAIN: "a matching transfer exists on chain; this claim must be reconciled, not resolved",
 };
 
@@ -350,23 +370,26 @@ export class PaymentCoordinator {
     // 2. evidence, per disposition
     const now = this.d.nowSec();
     const signerVerdict = await askSigner(this.d.signerAudit, { paymentId, intentHash: rec0.intentHash, claimId: claim0.claimId });
-    let chainVerdict: "absent_final" | "present" | "unknown" | "not_checked" = "not_checked";
+    let chainVerdict: "absent_final" | "absent_window_open" | "present" | "unknown" | "not_checked" = "not_checked";
+    let chainRound: string | null = null;
     if (ack.disposition === "reauthorize") {
       if (!(now < rec0.intent.expiresAt)) refuse("REAUTHORIZE_INTENT_EXPIRED");
       if (signerVerdict !== "no_signature") refuse("REAUTHORIZE_EVIDENCE_INSUFFICIENT");
     } else if (ack.disposition === "void_expired") {
-      const validUntil = signatureValidUntil(rec0.intent);
-      if (!(now > validUntil)) refuse("VALIDITY_WINDOW_OPEN");
-      chainVerdict = await askChain(this.d.chainEvidence, {
+      // wall clock: necessary precondition only (never proof the window closed)
+      if (!(now > signatureValidUntil(rec0.intent))) refuse("VALIDITY_WINDOW_OPEN");
+      // the transaction (txId + lastValid) must be journaled: without it the window is unbounded
+      if (!rec0.transaction) refuse("NO_TRANSACTION_BOUND");
+      const obs = await askChain(this.d.chainEvidence, {
         intent: rec0.intent,
-        notBefore: claim0.claimedAt,
-        validUntil,
-        nowSec: now,
         txId: rec0.transaction?.txId ?? null,
         lastValidRound: rec0.transaction?.lastValid ?? null,
       });
-      if (chainVerdict === "present") refuse("PAYMENT_ON_CHAIN");
-      if (chainVerdict !== "absent_final") refuse("CHAIN_ABSENCE_UNPROVEN");
+      chainVerdict = obs.verdict;
+      chainRound = obs.observedRound;
+      if (obs.verdict === "present") refuse("PAYMENT_ON_CHAIN");
+      if (obs.verdict === "absent_window_open") refuse("ROUND_WINDOW_OPEN");
+      if (obs.verdict !== "absent_final") refuse("CHAIN_ABSENCE_UNPROVEN");
     }
 
     // 3. one locked update: the SAME claim must still be unresolved; then transition + audit entry
@@ -384,6 +407,7 @@ export class PaymentCoordinator {
         evidence,
         signerVerdict,
         chainVerdict,
+        chainObservedRound: chainRound,
         replacementPermitted: ack.disposition === "void_expired",
         resolvedAt: at,
         resolverPid: process.pid,
@@ -436,7 +460,7 @@ export class PaymentCoordinator {
       let day = 0n;
       const today = utcDay(now);
       for (const p of d.payments) {
-        if (p.paymentId === r.paymentId || !COUNTED.has(p.state) || !p.authorization || p.authorization.decision !== "allow") continue;
+        if (p.paymentId === r.paymentId || !holdsExposure(p) || !p.authorization) continue;
         const amt = BigInt(p.intent.amount);
         if (p.sessionId === this.d.sessionId) session += amt;
         if (utcDay(p.authorization.decidedAt) === today) day += amt;

@@ -12,9 +12,11 @@
 // transaction whose inner bytes are identical to them, with the authorized txId; anything else is
 // an ambiguous outcome (a signature over something exists). Key material never passes through this module; a
 // production backend (wallet, KMS, hardware) is out of scope for this task.
-import { createHmac, randomBytes } from "node:crypto";
+import { createPrivateKey, createPublicKey, sign as cryptoSign, randomBytes } from "node:crypto";
+import { Address } from "@algorandfoundation/algokit-utils/common";
 import { decodeTransaction, encodeSignedTransaction, type Transaction } from "@algorandfoundation/algokit-utils/transact";
 import {
+  algorandSigningMessage,
   checkSignedPayment,
   DEFAULT_LIMITS,
   type PaymentPlan,
@@ -185,6 +187,34 @@ export class GuardedSigner {
  * SignedTransaction whose 64-byte "signature" is an HMAC under a random in-memory seed: it is NOT
  * an Ed25519 signature, would never verify on chain, and no private key exists anywhere.
  */
+const PKCS8_ED25519_PREFIX = Buffer.from("302e020100300506032b657004220420", "hex");
+
+/**
+ * TEST ONLY (Task 005.4.1). An ephemeral Ed25519 key for the mock backend: 32 random bytes per test
+ * run, held only in memory and in this process's environment so that child processes of the
+ * same run (restart tests) sign as the same payer. Never written to disk, never reused across
+ * runs, never a TestNet or MainNet key.
+ */
+const TEST_SEED_ENV = "PAYG_TEST_EPHEMERAL_ED25519_SEED";
+export function ephemeralTestSeed(): Buffer {
+  const cur = process.env[TEST_SEED_ENV];
+  if (cur && /^[0-9a-f]{64}$/.test(cur)) return Buffer.from(cur, "hex");
+  const seed = randomBytes(32);
+  process.env[TEST_SEED_ENV] = seed.toString("hex");
+  return seed;
+}
+/** Algorand address of an Ed25519 seed (test helper). */
+export function testAddressOf(seed: Buffer): string {
+  const priv = createPrivateKey({ key: Buffer.concat([PKCS8_ED25519_PREFIX, seed]), format: "der", type: "pkcs8" });
+  const pub = createPublicKey(priv).export({ format: "der", type: "spki" }).subarray(-32);
+  return new Address(new Uint8Array(pub)).toString();
+}
+
+/**
+ * TEST ONLY backend. Produces REAL Ed25519 signatures with an ephemeral test key (default: the
+ * run's ephemeralTestSeed, whose address is the test payer), so GuardedSigner's signature
+ * verification is exercised end to end. Never used outside tests; there is no production signer.
+ */
 export class MockSigningBackend implements SigningBackend {
   readonly id = "mock";
   readonly calls: string[] = [];
@@ -201,7 +231,10 @@ export class MockSigningBackend implements SigningBackend {
   /** Every signature actually produced (whether or not the caller received it). */
   readonly produced: string[] = [];
   readonly producedFor: string[] = [];
-  constructor(private readonly seed: Buffer = randomBytes(32)) {}
+  private readonly key: ReturnType<typeof createPrivateKey>;
+  constructor(seed: Buffer = ephemeralTestSeed()) {
+    this.key = createPrivateKey({ key: Buffer.concat([PKCS8_ED25519_PREFIX, seed]), format: "der", type: "pkcs8" });
+  }
   async sign(req: SigningRequest): Promise<SignedPayment> {
     this.calls.push(req.intent.paymentId);
     if (this.fail) throw this.fail;
@@ -215,8 +248,7 @@ export class MockSigningBackend implements SigningBackend {
   private produce(req: SigningRequest): SignedPayment {
     let txn = decodeTransaction(new Uint8Array(Buffer.from(req.unsignedTxnB64, "base64")));
     if (this.tamper) txn = this.tamper(txn);
-    const mac = (k: string) => createHmac("sha256", this.seed).update(k).update(req.unsignedTxnB64).digest();
-    const sig = new Uint8Array(Buffer.concat([mac("a"), mac("b")])); // 64 bytes, not a signature
+    const sig = new Uint8Array(cryptoSign(null, algorandSigningMessage(txn), this.key));
     const signedTxnB64 = Buffer.from(encodeSignedTransaction({ txn, sig })).toString("base64");
     return { txId: txn.txId(), signedTxnB64, signerId: this.id };
   }

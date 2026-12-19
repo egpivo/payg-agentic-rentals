@@ -17,33 +17,31 @@ export interface SignerAudit {
 }
 
 /**
- * Chain-side evidence for one intent's transfer (payer → recipient, asset, amount) within
- * [notBefore, validUntil].
- * - "absent_final": the source's view is final PAST validUntil and contains no such transfer.
- *   Must never be returned while the window is still open (temporary absence proves nothing).
- * - "present": such a transfer exists.
- * - "unknown": anything else.
+ * Chain-side evidence for one claim's transaction (Task 005.4.1, A1).
+ *
+ * The source reports a RAW OBSERVATION, not a conclusion: whether the exact txId is on chain, and
+ * the chain round at which that answer was observed (from the same authoritative response, e.g.
+ * an indexer search carrying its own current-round). The coordinator, not the source, decides:
+ * a transaction can never confirm once the chain is past its lastValid round, so absence is final
+ * only if observedRound > lastValid (the round journaled with the claim). Wall-clock time and the
+ * MAX_ROUND_SEC planning estimate are never treated as proof that the window has closed.
+ * - "present": the txId is confirmed on chain (observedRound is informational).
+ * - "absent": not found as of observedRound.
+ * - "unknown": anything else (no answer, inconsistent backend, ...).
  */
-export type ChainVerdict = "absent_final" | "present" | "unknown";
+export interface ChainObservation {
+  status: "absent" | "present" | "unknown";
+  /** Decimal round the answer refers to; required for "absent" to count as final. */
+  observedRound: string | null;
+}
+export type ChainVerdict = "absent_final" | "absent_window_open" | "present" | "unknown";
 export interface ChainEvidence {
-  verdict(q: {
-    intent: PaymentIntent;
-    notBefore: number;
-    validUntil: number;
-    nowSec: number;
-    /** Task 005.4: the exact txId any signature under the claim would have, and its lastValid round. */
-    txId: string | null;
-    lastValidRound: string | null;
-  }): Promise<ChainVerdict>;
+  observe(q: { intent: PaymentIntent; txId: string; lastValidRound: string }): Promise<ChainObservation>;
 }
 
 /**
- * Validity: since Task 005.4 the bound lastValid ≤ intent.expiresAt is ENFORCED on the decoded
- * transaction bytes (algorand.ts, at build time and in GuardedSigner right before signing), under
- * the assumption that a round takes at most MAX_ROUND_SEC. VOID_GRACE_SEC absorbs clock and
- * round-time skew; only after expiresAt + VOID_GRACE_SEC may an unseen signature be treated as
- * void, and only together with "absent_final" chain evidence (which can be checked against the
- * exact txId and lastValid round now journaled with the claim).
+ * Wall-clock precondition only (cheap, avoids querying while the window is obviously open). It is
+ * NECESSARY, never SUFFICIENT: void_expired additionally needs observedRound > lastValid.
  */
 export const VOID_GRACE_SEC = 120;
 export const signatureValidUntil = (i: PaymentIntent) => i.expiresAt + VOID_GRACE_SEC;
@@ -58,13 +56,22 @@ export async function askSigner(src: SignerAudit | undefined, q: Parameters<Sign
   }
 }
 
-export async function askChain(src: ChainEvidence | undefined, q: Parameters<ChainEvidence["verdict"]>[0]): Promise<ChainVerdict> {
-  if (!src) return "unknown";
-  if (!(q.nowSec > q.validUntil)) return "unknown"; // never accept absence inside the window
+const ROUND = /^(0|[1-9][0-9]{0,19})$/;
+
+/** Classify a chain observation against the journaled lastValid round (fail closed). */
+export async function askChain(
+  src: ChainEvidence | undefined,
+  q: { intent: PaymentIntent; txId: string | null; lastValidRound: string | null },
+): Promise<{ verdict: ChainVerdict; observedRound: string | null }> {
+  if (!src || !q.txId || !q.lastValidRound || !ROUND.test(q.lastValidRound)) return { verdict: "unknown", observedRound: null };
+  let o: ChainObservation;
   try {
-    const v = await src.verdict(q);
-    return v === "absent_final" || v === "present" ? v : "unknown";
+    o = await src.observe({ intent: q.intent, txId: q.txId, lastValidRound: q.lastValidRound });
   } catch {
-    return "unknown";
+    return { verdict: "unknown", observedRound: null };
   }
+  const round = typeof o?.observedRound === "string" && ROUND.test(o.observedRound) ? o.observedRound : null;
+  if (o?.status === "present") return { verdict: "present", observedRound: round };
+  if (o?.status !== "absent" || round === null) return { verdict: "unknown", observedRound: round };
+  return { verdict: BigInt(round) > BigInt(q.lastValidRound) ? "absent_final" : "absent_window_open", observedRound: round };
 }

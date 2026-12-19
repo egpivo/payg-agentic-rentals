@@ -6,20 +6,25 @@ import { join } from "node:path";
 import { describe, test } from "node:test";
 import { deferred } from "../../rental-server/test/helpers.ts";
 import {
+  askChain,
   buildIntent,
   DefinitiveSigningFailure,
+  ephemeralTestSeed,
   evaluatePolicy,
   FilePolicySource,
   GuardedSigner,
+  holdsExposure,
   IntentError,
   intentHash,
   MockSigningBackend,
   PaymentAuthority,
   PaymentError,
   PaymentJournal,
+  type PaymentRecord,
   planHash,
   policyHash,
   SignerError,
+  type SpendingPolicy,
   StaticPolicySource,
   TRANSITIONS,
   VOID_GRACE_SEC,
@@ -30,7 +35,7 @@ import {
   ASA,
   HookedPolicySource,
   intent,
-  type MockChainEvidence,
+  MockChainEvidence,
   MockSignerAudit,
   MockSubmitter,
   makeCoordinator,
@@ -523,7 +528,7 @@ describe("journal and coordinator", () => {
 
   test("no private key or signed transaction leaks through logs, statuses or errors", async () => {
     const home = tempHome();
-    const seed = Buffer.alloc(32, 9);
+    const seed = ephemeralTestSeed(); // the payer's (ephemeral) signing key must never appear in outputs
     const sub = new MockSubmitter();
     sub.queue.push(async () => {
       throw timeout();
@@ -852,12 +857,12 @@ describe("Task 005.3.2: ambiguous signing outcomes", () => {
 
   test("leak check: ambiguous outcomes expose no signed bytes in logs or errors", async () => {
     const home = tempHome();
-    const backend = new MockSigningBackend(Buffer.alloc(32, 7));
+    const backend = new MockSigningBackend();
     backend.failAfterSigning = timeout();
     const { coordinator, lines } = makeCoordinator({ home, backend });
     const err = await coordinator.pay(intent()).catch((e) => e);
     const plan = planFor(intent());
-    const real = await new MockSigningBackend(Buffer.alloc(32, 7)).sign({
+    const real = await new MockSigningBackend().sign({
       intent: intent(),
       unsignedTxnB64: plan.groupB64[plan.paymentIndex],
       txId: plan.txId,
@@ -1104,7 +1109,7 @@ describe("Task 005.3.4: resolution evidence", () => {
       },
       { disposition: "void_expired", chain: "absent_final", signer: "signature_exists", replacementPermitted: true },
     );
-    assert.equal(chain.queries.at(-1)?.validUntil, validUntil);
+    assert.equal(chain.queries.at(-1)?.lastValidRound, rec.transaction?.lastValid, "absence judged against the journaled lastValid round");
     assert.equal((await x.coordinator.pay(intent())).state, "rejected", "no automatic replacement under the same paymentId");
     assert.equal(x.backend.calls.length, 1);
   });
@@ -1222,5 +1227,126 @@ describe("Task 005.3.4: resolution evidence", () => {
     assert.equal((await x.coordinator.pay(intent())).state, "rejected");
     assert.deepEqual(await x.coordinator.recoverAll(), []);
     assert.equal(x.backend.calls.length, 1);
+  });
+});
+
+describe("Task 005.4.1: round-based void evidence (A1) and outstanding exposure (A3)", () => {
+  const PID = "pay-000000001";
+  const ABANDON = { disposition: "abandon" as const, ownerAcknowledgesSignatureMayExist: true as const, evidence: "ticket:OPS-0001" };
+  const VOID = { disposition: "void_expired" as const, ownerConfirmsChainChecked: true as const, evidence: "indexer:round-55001" };
+  const pastWallClock = intent().expiresAt + VOID_GRACE_SEC + 1;
+
+  const lostAfterSigning = async (over: { amount?: string; policy?: SpendingPolicy } = {}) => {
+    const home = tempHome();
+    let now = NOW;
+    const backend = new MockSigningBackend();
+    backend.failAfterSigning = timeout();
+    const c = makeCoordinator({
+      home,
+      backend,
+      now: () => now,
+      policySource: new StaticPolicySource(over.policy ?? policy()),
+    });
+    await assert.rejects(c.coordinator.pay(intent(over.amount ? { amount: over.amount } : {})), payErr("SIGNING_OUTCOME_UNKNOWN"));
+    backend.failAfterSigning = null;
+    return { home, ...c, backend, setNow: (t: number) => (now = t) };
+  };
+
+  test("A1: wall-clock expiry is never proof: absence observed at a round ≤ lastValid is refused (ROUND_WINDOW_OPEN)", async () => {
+    const x = await lostAfterSigning();
+    x.setNow(pastWallClock + 10_000); // far past expiresAt + grace on the wall clock
+    const chain = x.chainEvidence as MockChainEvidence;
+    chain.answer = "absent_window_open"; // e.g. a network stall: rounds have not reached lastValid
+    await assert.rejects(x.coordinator.resolveSigningClaim(PID, VOID), payErr("ROUND_WINDOW_OPEN"));
+    assert.ok(journalOf(x.home).payments[0].signingClaim, "claim kept");
+    const lv = journalOf(x.home).payments[0].transaction.lastValid as string;
+    chain.observation = { status: "absent", observedRound: lv }; // exactly lastValid: the txn could still confirm
+    await assert.rejects(x.coordinator.resolveSigningClaim(PID, VOID), payErr("ROUND_WINDOW_OPEN"));
+    chain.observation = { status: "absent", observedRound: String(BigInt(lv) + 1n) };
+    const st = await x.coordinator.resolveSigningClaim(PID, VOID);
+    assert.equal(st.reason, "VOID_EXPIRED_ABSENT");
+    const res = journalOf(x.home).payments[0].claimResolutions[0];
+    assert.equal(res.chainVerdict, "absent_final");
+    assert.equal(res.chainObservedRound, String(BigInt(lv) + 1n), "the deciding round is recorded");
+  });
+
+  test("A1: an absence answer without a usable round, or a malformed one, is not final evidence", async () => {
+    const x = await lostAfterSigning();
+    x.setNow(pastWallClock);
+    const chain = x.chainEvidence as MockChainEvidence;
+    for (const observation of [
+      { status: "absent" as const, observedRound: null },
+      { status: "absent" as const, observedRound: "-5" },
+      { status: "absent" as const, observedRound: "1e9" },
+      { status: "absent" as const, observedRound: "999999999999999999999999" },
+      { status: "bogus" as unknown as "absent", observedRound: "99999999" },
+    ]) {
+      chain.observation = observation;
+      await assert.rejects(x.coordinator.resolveSigningClaim(PID, VOID), payErr("CHAIN_ABSENCE_UNPROVEN"), JSON.stringify(observation));
+    }
+    chain.observation = null;
+    chain.observe = async () => {
+      throw new Error("indexer down");
+    };
+    await assert.rejects(x.coordinator.resolveSigningClaim(PID, VOID), payErr("CHAIN_ABSENCE_UNPROVEN"));
+    assert.ok(journalOf(x.home).payments[0].signingClaim);
+  });
+
+  test("A1: askChain classifies only against the journaled lastValid; missing txId/lastValid → unknown", async () => {
+    const src = new MockChainEvidence();
+    src.answer = "absent_final";
+    assert.equal((await askChain(src, { intent: intent(), txId: null, lastValidRound: "100" })).verdict, "unknown");
+    assert.equal((await askChain(src, { intent: intent(), txId: "TX", lastValidRound: null })).verdict, "unknown");
+    assert.equal((await askChain(undefined, { intent: intent(), txId: "TX", lastValidRound: "100" })).verdict, "unknown");
+    assert.deepEqual(await askChain(src, { intent: intent(), txId: "TX", lastValidRound: "100" }), {
+      verdict: "absent_final",
+      observedRound: "101",
+    });
+    src.answer = "absent_window_open";
+    assert.equal((await askChain(src, { intent: intent(), txId: "TX", lastValidRound: "100" })).verdict, "absent_window_open");
+  });
+
+  test("A3: an abandoned claim keeps its exposure: later payments are limited as if it may still settle", async () => {
+    // session cap 100000; the abandoned payment was 80000, so a further 50000 must be refused
+    const x = await lostAfterSigning({ amount: "80000", policy: policy({ maxPerSession: "100000" }) });
+    await x.coordinator.resolveSigningClaim(PID, ABANDON);
+    assert.equal(journalOf(x.home).payments[0].state, "rejected");
+    const second = intent({ paymentId: "pay-000000002", requestId: "req-000000002", rentalId: "rnt_two" });
+    await assert.rejects(x.coordinator.pay(second), payErr("POLICY_DENIED"));
+    assert.match(journalOf(x.home).payments[1].outcome.evidence, /OVER_SESSION_LIMIT/);
+    assert.equal(x.backend.calls.length, 1, "the second payment was never signed");
+  });
+
+  test("A3: exposure is released only by evidence: void_expired (chain past lastValid, absent) frees the budget", async () => {
+    const x = await lostAfterSigning({ amount: "80000", policy: policy({ maxPerSession: "100000" }) });
+    x.setNow(pastWallClock);
+    (x.chainEvidence as MockChainEvidence).answer = "absent_final";
+    await x.coordinator.resolveSigningClaim(PID, VOID);
+    const t = pastWallClock;
+    const second = intent({ paymentId: "pay-000000002", requestId: "req-000000002", rentalId: "rnt_two", createdAt: t, expiresAt: t + 90 });
+    const st = await x.coordinator.pay(second);
+    assert.notEqual(st.reason, "POLICY_DENIED");
+    assert.equal(x.backend.calls.length, 2);
+  });
+
+  test("A3: holdsExposure separates workflow termination from financial liability", () => {
+    const allow = { decision: "allow" as const, reasons: [] as string[], policyHash: "0".repeat(64), decidedAt: NOW };
+    const base = { authorization: allow, signature: null, outcome: null };
+    const sig = { signedTxnB64: "x" } as unknown as PaymentRecord["signature"];
+    const cases: [string, unknown, boolean][] = [
+      ["authorized", { ...base, state: "authorized" }, true],
+      ["unknown", { ...base, state: "unknown" }, true],
+      ["confirmed", { ...base, state: "confirmed" }, true],
+      ["abandoned", { ...base, state: "rejected", outcome: { code: "SIGNING_ABANDONED", evidence: null, at: NOW } }, true],
+      [
+        "rejected after signing (bytes exist)",
+        { ...base, state: "rejected", signature: sig, outcome: { code: "PROVIDER_REJECTED", evidence: null, at: NOW } },
+        true,
+      ],
+      ["void_expired", { ...base, state: "rejected", outcome: { code: "VOID_EXPIRED_ABSENT", evidence: null, at: NOW } }, false],
+      ["definitive signer failure", { ...base, state: "rejected", outcome: { code: "SIGNER_FAILED", evidence: null, at: NOW } }, false],
+      ["policy denied", { ...base, state: "rejected", authorization: { ...allow, decision: "deny" } }, false],
+    ];
+    for (const [name, rec, want] of cases) assert.equal(holdsExposure(rec as Parameters<typeof holdsExposure>[0]), want, name);
   });
 });

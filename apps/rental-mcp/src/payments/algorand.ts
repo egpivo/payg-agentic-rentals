@@ -16,6 +16,7 @@
 // intent.expiresAt. A network stall longer than that bound is the residual risk (documented).
 //
 // Integer-only: amounts, fees and rounds are bigint end to end; no floating point.
+import { createPublicKey, verify as cryptoVerify } from "node:crypto";
 import { Address } from "@algorandfoundation/algokit-utils/common";
 import {
   decodeSignedTransaction,
@@ -357,10 +358,36 @@ export function checkSignedPayment(plan: PaymentPlan, signedTxnB64: string, clai
   if (s.sig?.length !== 64 || s.msig || s.lsig || s.authAddress) {
     throw new TxnError("TXN_SIGNATURE_INVALID", "unexpected signature form");
   }
+  // Task 005.4.1 (A2): the signature must be a valid Ed25519 signature by the authorized payer
+  // over Algorand's signing message "TX" ‖ raw unsigned bytes. The bytes equal the authorized
+  // bytes (checked above), whose sender was validated to be intent.payer, so the sender's public
+  // key IS the authorized identity. Only single-sig without rekey is supported (msig/lsig/auth
+  // address are refused above).
+  if (!verifyAlgorandSignature(s.txn, s.sig)) {
+    throw new TxnError("TXN_SIGNATURE_INVALID", "signature does not verify for the authorized payer");
+  }
   const txId = s.txn.txId();
   if (txId !== plan.txId || claimedTxId !== plan.txId)
     throw new TxnError("TXN_TXID_MISMATCH", "signed txId differs from the authorized txId");
   return { txId };
+}
+
+const SPKI_ED25519_PREFIX = Buffer.from("302a300506032b6570032100", "hex");
+const TX_TAG = Buffer.from("TX");
+
+/** Algorand's bytes-to-sign for a transaction: "TX" ‖ msgpack(txn). */
+export const algorandSigningMessage = (t: Transaction) => Buffer.concat([TX_TAG, encodeTransactionRaw(t)]);
+
+/** Ed25519 verification against the transaction sender's public key (no rekey support). */
+export function verifyAlgorandSignature(t: Transaction, sig: Uint8Array): boolean {
+  try {
+    const pub = t.sender.publicKey;
+    if (pub.length !== 32 || sig.length !== 64) return false;
+    const key = createPublicKey({ key: Buffer.concat([SPKI_ED25519_PREFIX, Buffer.from(pub)]), format: "der", type: "spki" });
+    return cryptoVerify(null, algorandSigningMessage(t), key, Buffer.from(sig));
+  } catch {
+    return false;
+  }
 }
 
 /** The x402 paymentGroup for submission: unsigned fee payer txn(s) + the signed payment. */

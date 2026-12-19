@@ -1,7 +1,7 @@
 // Test fixtures: a real rental-server (mock facilitator/chain, real SQLite) on a loopback port,
 // a "lost response" proxy, and an MCP stdio client that spawns the real entry point.
 import { createHash } from "node:crypto";
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -13,13 +13,28 @@ import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js"
 import type { Resource } from "@payg/rental-domain";
 import { type Harness, makeHarness, newKey } from "../../rental-server/test/helpers.ts";
 
+/**
+ * Temp dirs created by this test process are removed when it exits (Task 005.4.1, A4: leaked temp
+ * dirs filled the disk and produced ENOSPC failures in unrelated tests). Child processes spawned
+ * by a test only use dirs created by their parent, which outlives them.
+ */
+const createdTempDirs: string[] = [];
+process.once("exit", () => {
+  for (const d of createdTempDirs) rmSync(d, { recursive: true, force: true });
+});
+export const privateTempDir = (prefix: string) => {
+  const d = mkdtempSync(join(tmpdir(), prefix));
+  createdTempDirs.push(d);
+  return d;
+};
+
 export const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
 export const MAIN = join(ROOT, "apps/rental-mcp/src/main.ts");
 export const sha256 = (s: string) => createHash("sha256").update(s).digest("hex");
 export const PAYER = newKey().address;
 
 /** A fresh, not-yet-created secrets home inside a private temp dir. */
-export const tempHome = () => join(mkdtempSync(join(tmpdir(), "payg-mcp-")), "home");
+export const tempHome = () => join(privateTempDir("payg-mcp-"), "home");
 
 export interface Provider {
   h: Harness;

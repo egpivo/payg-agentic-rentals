@@ -1,6 +1,7 @@
 // Task 005.4: Algorand transaction construction and byte-level validation. Real SDK encoding and
 // decoding (@algorandfoundation/algokit-utils/transact); mock signer only; no network, no keys.
 import assert from "node:assert/strict";
+import { createPrivateKey, sign as cryptoSign, randomBytes } from "node:crypto";
 import { describe, test } from "node:test";
 import { Address, decodeMsgpack, encodeMsgpack } from "@algorandfoundation/algokit-utils/common";
 import {
@@ -13,8 +14,10 @@ import {
   TransactionType,
 } from "@algorandfoundation/algokit-utils/transact";
 import {
+  algorandSigningMessage,
   buildPaymentGroup,
   checkSignedPayment,
+  ephemeralTestSeed,
   FEE_PAYER_NOTE,
   GuardedSigner,
   intentHash,
@@ -33,10 +36,27 @@ import {
   SignerError,
   StaticPolicySource,
   TxnError,
+  testAddressOf,
   U64_MAX,
   validatePaymentGroup,
+  verifyAlgorandSignature,
 } from "../src/payments/index.ts";
 import { tempHome } from "./helpers.ts";
+
+/** TEST ONLY: Ed25519 signature with an ephemeral seed (never persisted). */
+const edSign = (seed: Buffer, msg: Buffer) =>
+  new Uint8Array(
+    cryptoSign(
+      null,
+      msg,
+      createPrivateKey({
+        key: Buffer.concat([Buffer.from("302e020100300506032b657004220420", "hex"), seed]),
+        format: "der",
+        type: "pkcs8",
+      }),
+    ),
+  );
+
 import {
   ANCHOR_ROUND,
   ASA,
@@ -440,7 +460,7 @@ describe("Task 005.4: guarded signing of the exact bytes", () => {
 
   test("checkSignedPayment: other bytes, wrong txId, missing signature, rekeyed authorizer, malformed", () => {
     const t = dec(plan.groupB64[1]);
-    const good = b64(encodeSignedTransaction({ txn: t, sig: new Uint8Array(64).fill(3) }));
+    const good = b64(encodeSignedTransaction({ txn: t, sig: edSign(ephemeralTestSeed(), algorandSigningMessage(t)) }));
     assert.deepEqual(checkSignedPayment(plan, good, plan.txId), { txId: plan.txId });
     const otherTxn = with_(t, { assetTransfer: { ...(t.assetTransfer as NonNullable<Transaction["assetTransfer"]>), amount: 1n } });
     const cases: [string, string, string][] = [
@@ -448,7 +468,13 @@ describe("Task 005.4: guarded signing of the exact bytes", () => {
       ["no signature", b64(encodeSignedTransaction({ txn: t })), "TXN_SIGNATURE_INVALID"],
       [
         "rekeyed authorizer",
-        b64(encodeSignedTransaction({ txn: t, sig: new Uint8Array(64), authAddress: Address.fromString(OTHER) })),
+        b64(
+          encodeSignedTransaction({
+            txn: t,
+            sig: edSign(ephemeralTestSeed(), algorandSigningMessage(t)),
+            authAddress: Address.fromString(OTHER),
+          }),
+        ),
         "TXN_SIGNATURE_INVALID",
       ],
       ["unsigned bytes", plan.groupB64[1], "TXN_MALFORMED"],
@@ -456,6 +482,29 @@ describe("Task 005.4: guarded signing of the exact bytes", () => {
     ];
     for (const [name, s, code] of cases) assert.throws(() => checkSignedPayment(plan, s, plan.txId), txnErr(code), name);
     assert.throws(() => checkSignedPayment(plan, good, "WRONGTXID"), txnErr("TXN_TXID_MISMATCH"));
+  });
+
+  test('Task 005.4.1 (A2): only a real Ed25519 signature by the authorized payer over "TX" ‖ bytes passes', () => {
+    const t = dec(plan.groupB64[1]);
+    const msg = algorandSigningMessage(t);
+    const other = randomBytes(32); // a second ephemeral key: a signer who is not the payer
+    const bits = edSign(ephemeralTestSeed(), msg);
+    const flipped = new Uint8Array(bits);
+    flipped[10] ^= 1;
+    const cases: [string, Uint8Array][] = [
+      ["forged 64 bytes", new Uint8Array(64).fill(3)],
+      ["all zero", new Uint8Array(64)],
+      ["signed by a key that is not the payer", edSign(other, msg)],
+      ["payer key, raw bytes without the TX prefix", edSign(ephemeralTestSeed(), Buffer.from(encodeTransactionRaw(t)))],
+      ["payer key, a different transaction", edSign(ephemeralTestSeed(), algorandSigningMessage(dec(plan.groupB64[0])))],
+      ["one bit flipped", flipped],
+    ];
+    for (const [name, sig] of cases) {
+      const signed = b64(encodeSignedTransaction({ txn: t, sig }));
+      assert.throws(() => checkSignedPayment(plan, signed, plan.txId), txnErr("TXN_SIGNATURE_INVALID"), name);
+    }
+    assert.ok(verifyAlgorandSignature(t, bits));
+    assert.notEqual(testAddressOf(other), PAYER);
   });
 });
 
