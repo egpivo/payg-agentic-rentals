@@ -502,3 +502,10 @@ Scope limited to four blockers on PR #4 (owner master plan, Track A).
 - New: `docs/product/implementation-roadmap.md` (central tracker, separate implementation and verification statuses); `docs/architecture/composition-domain-spec.md` (Task 007.1 specification).
 
 **Gate B1:** owner approval required. No code, no secrets, no network, no transactions.
+
+## Task 007.1 — Chain-independent composition domain (Gate C1) (2026-12-19)
+- New `packages/rental-domain/src/composition.ts` (pure; no I/O, no new dependencies, BigInt money), re-exported from the package index. Existing primitive code paths unchanged.
+- Implemented: `providerIdOf`, `componentKey`, `canonicalJson`, `canonicalManifest`, `manifestId`, `assertManifestBinding`, `validateManifest` (all §4.1 checks, all errors collected), `toCompositeResource`/`componentRefFor` (composite through the `Resource` abstraction), `compositeTimes`, `isTimeNested`, `openComposite`, `transition` (§6.4, total), `isBacked`, `isCompositeAccessValid`, `routeDecision`, obligation helpers, `refundLiability`, `projectState`/`toRentalView`.
+- Tests: 58 new (10 spec groups + 7 extra verifications); full suite 375 passing (was 317). Seeded PRNG property tests; no property-testing dependency.
+- Interpretation decisions recorded in `docs/architecture/composition-domain-spec.md` §8.
+- Not implemented (out of scope): Pool split, deferred settlement, HTTP, persistence, payments.
