@@ -27,7 +27,7 @@ async function main(): Promise<number> {
     return 2;
   }
   const fdArg = arg("--passphrase-fd");
-  // Test-only cost reduction; the floor is enforced by the keystore module (2^14).
+  // Test-only cost reduction; the floor is enforced by the keystore module (2^15).
   const nArg = arg("--scrypt-log2n");
   const N = nArg ? 2 ** Number(nArg) : SCRYPT_DEFAULT.N;
   let pass: Buffer | null = null;

@@ -510,3 +510,10 @@ Scope limited to four blockers on PR #4 (owner master plan, Track A).
 - Full suite 340/340 locally; typecheck, lint, build, `npm audit` (0), `git diff --check` clean.
 - Docs: payment-authorization.md §6f, P27 appended, roadmap row 005.5, `docs/operations/testnet-live-procedure.md` (NOT EXECUTED; Gate E1).
 - **Gate A2:** owner review required. Live execution requires explicit owner approval at Gate E1.
+
+## Gate A2 closeout — Task 005.5 (2026-12-19)
+- Owner reviewed PR #8: encrypted keystore approved for the MVP; documented JS memory limitations accepted; no HSM/daemon.
+- Checklist verified by tests (`testnet-signer.test.ts`, now 30): AEAD + scrypt params; unique salt/IV per keystore; safe creation (O_EXCL|O_NOFOLLOW, 0600) and permission checks; malformed parameters refused; explicit operator unlock only (no env/argv); no secrets in logs/CLI/MCP (no MCP tool exposes keystore, unlock or signing); TestNet only; payer identity and address checksum before authorization and signing; no automatic re-sign; signed bytes persisted before submission. Table in payment-authorization.md §6f.
+- Fixed: scrypt floor raised 2^14 → 2^15 (tests use 2^15). New `checkIntentAddresses` in the Algorand payment adapter (checksum + canonical re-encoding) runs in `buildPaymentGroup` and `validatePaymentGroup` and in the keystore backend; it closes a gap where an address with a valid checksum but non-zero padding bits was accepted by the intent check.
+- Full suite 347/347 locally; typecheck, lint, build, `npm audit` (0), `git diff --check` clean. Initial CI 50434441572 success; closeout CI recorded in the PR.
+- Verification status: **VERIFIED_OFFLINE** (not VERIFIED_TESTNET). Live use still needs Gate E1.

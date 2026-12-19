@@ -15,7 +15,7 @@
 //
 // Never: re-signs on its own, falls back to another signer, logs or returns key material.
 import { decodeTransaction, encodeSignedTransaction, encodeTransactionRaw } from "@algorandfoundation/algokit-utils/transact";
-import { algorandSigningMessage, verifyAlgorandSignature } from "./algorand.ts";
+import { algorandSigningMessage, checkIntentAddresses, verifyAlgorandSignature } from "./algorand.ts";
 import type { SignerAudit, SignerAuditVerdict } from "./evidence.ts";
 import { MAINNET_GENESIS_HASH_B64, TESTNET_CAIP2, TESTNET_GENESIS_HASH_B64, TESTNET_GENESIS_ID } from "./keystore.ts";
 import { DefinitiveSigningFailure, type SignedPayment, type SigningBackend, type SigningRequest } from "./signer.ts";
@@ -39,6 +39,11 @@ export class KeystoreSigningBackend implements SigningBackend, SignerAudit {
     if (this.key.locked) refuse("key is locked");
     if (req.intent.network !== TESTNET_CAIP2) refuse("intent is not for Algorand TestNet");
     if (req.intent.payer !== this.key.address) refuse("intent payer is not this key");
+    try {
+      checkIntentAddresses(req.intent);
+    } catch {
+      refuse("an intent address fails its checksum");
+    }
     let raw: Uint8Array;
     let txn: ReturnType<typeof decodeTransaction>;
     try {

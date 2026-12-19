@@ -26,6 +26,7 @@ import {
   Transaction,
   TransactionType,
 } from "@algorandfoundation/algokit-utils/transact";
+import { isValidAlgorandAddress } from "../config.ts";
 import { canonicalJson, sha256Hex } from "./canonical.ts";
 import { intentHash, type PaymentIntent } from "./intent.ts";
 
@@ -117,7 +118,8 @@ export type TxnErrorCode =
   | "TXN_GROUP_INVALID"
   | "TXN_FEE_PAYER_INVALID"
   | "TXN_TXID_MISMATCH"
-  | "TXN_SIGNATURE_INVALID";
+  | "TXN_SIGNATURE_INVALID"
+  | "TXN_ADDRESS_INVALID";
 
 export class TxnError extends Error {
   constructor(
@@ -143,6 +145,29 @@ const amountOf = (i: PaymentIntent) => {
   return v;
 };
 
+/**
+ * Gate A2 closeout: every address in the intent (payer, recipient, fee payer) must be a canonical
+ * 58-char Algorand address whose SHA-512/256 checksum verifies, checked explicitly here (not only
+ * via the SDK's decoder) before a plan is built, authorized or signed.
+ */
+export function checkIntentAddresses(i: PaymentIntent): void {
+  for (const [what, a] of [
+    ["payer", i.payer],
+    ["recipient", i.recipient],
+    ["fee payer", i.feePayer],
+  ] as const) {
+    if (what === "fee payer" && a === undefined) continue;
+    let canonical = false;
+    try {
+      // the SDK re-encoding must reproduce the string exactly (refuses non-zero padding bits)
+      canonical = typeof a === "string" && isValidAlgorandAddress(a) && Address.fromString(a).toString() === a;
+    } catch {
+      canonical = false;
+    }
+    if (!canonical) throw new TxnError("TXN_ADDRESS_INVALID", `${what} address is invalid or fails its checksum`);
+  }
+}
+
 /** Highest lastValid round allowed for this intent given the anchor. */
 export function maxLastValid(i: PaymentIntent, anchor: ChainAnchor): bigint {
   const seconds = i.expiresAt - anchor.timeSec;
@@ -163,6 +188,7 @@ function checkAnchor(view: { anchor: ChainAnchor }, nowSec: number) {
  * inputs always give the same bytes and txId. Validates its own output before returning it.
  */
 export function buildPaymentGroup(i: PaymentIntent, view: ChainView, nowSec: number, limits: TxnLimits = DEFAULT_LIMITS): PaymentPlan {
+  checkIntentAddresses(i);
   const net = network(i);
   if (view.genesisHashB64 !== net.genesisHashB64 || view.genesisId !== net.genesisId) {
     throw new TxnError("TXN_WRONG_NETWORK", "chain view is for another network");
@@ -263,6 +289,7 @@ export function validatePaymentGroup(
   nowSec: number,
   limits: TxnLimits = DEFAULT_LIMITS,
 ): { txId: string; firstValid: bigint; lastValid: bigint; groupIdB64: string | null } {
+  checkIntentAddresses(i);
   if (!(nowSec < i.expiresAt)) throw new TxnError("TXN_INTENT_EXPIRED", "intent has expired");
   let anchor: ChainAnchor;
   try {

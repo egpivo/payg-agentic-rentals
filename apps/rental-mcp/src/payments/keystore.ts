@@ -27,8 +27,14 @@ export const MAINNET_GENESIS_HASH_B64 = "wGHE2Pwdvd7S12BL5FaOP20EGYesN73ktiC1qzk
 
 /** Default scrypt cost: N = 2^17 (≈128 MiB, ≈0.3–1 s on a laptop). */
 export const SCRYPT_DEFAULT = { N: 2 ** 17, r: 8, p: 1 } as const;
-/** Accepted range; below 2^14 is refused (tests use the minimum to stay fast). */
-export const SCRYPT_MIN_N = 2 ** 14;
+/**
+ * Why N = 2^17 by default: it is the cost recommended for interactive logins in current guidance
+ * (OWASP: N ≥ 2^17, r = 8, p = 1), about 128 MiB and well under a second per unlock, which is
+ * acceptable for a once-per-session operator action and makes offline passphrase guessing costly.
+ * Floor: 2^15 (32 MiB) for every keystore. Nothing weaker is ever created or accepted; tests use
+ * the floor to stay fast. r and p are fixed (8, 1); the ceiling 2^20 bounds memory (1 GiB).
+ */
+export const SCRYPT_MIN_N = 2 ** 15;
 export const SCRYPT_MAX_N = 2 ** 20;
 export const MIN_PASSPHRASE_BYTES = 12;
 

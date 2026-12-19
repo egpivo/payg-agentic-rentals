@@ -11,6 +11,7 @@ import { inspect } from "node:util";
 import { decodeSignedTransaction, decodeTransaction, encodeTransactionRaw, Transaction } from "@algorandfoundation/algokit-utils/transact";
 import {
   askChain,
+  checkIntentAddresses,
   checkSignedPayment,
   DefinitiveSigningFailure,
   decryptSeed,
@@ -29,16 +30,18 @@ import {
   type SubmitRequest,
   TESTNET_GENESIS_HASH_B64,
   type TransportResult,
+  TxnError,
   testAddressOf,
   UnlockedKey,
   unlockKeystore,
+  validatePaymentGroup,
   writeKeystoreFile,
   X402ProviderSubmitter,
 } from "../src/payments/index.ts";
 import { privateTempDir, ROOT } from "./helpers.ts";
-import { intent, makeCoordinator, PAYER, planFor } from "./payment-fixtures.ts";
+import { intent, makeCoordinator, NOW, PAYER, planFor } from "./payment-fixtures.ts";
 
-const FAST = { N: 2 ** 14 }; // minimum accepted scrypt cost, to keep tests fast
+const FAST = { N: 2 ** 15 }; // minimum accepted scrypt cost (the floor), to keep tests fast
 const PASS = "correct horse battery staple 005.5";
 const pass = () => Buffer.from(PASS, "utf8");
 const dir = () => privateTempDir("payg-ks-");
@@ -96,7 +99,7 @@ describe("Task 005.5 keystore (encrypted, scrypt + AES-256-GCM)", () => {
       ["iv", (k) => (k.cipher.ivB64 = flip(k.cipher.ivB64)), "KEYSTORE_DECRYPT_FAILED"],
       ["salt", (k) => (k.kdf.saltB64 = flip(k.kdf.saltB64)), "KEYSTORE_DECRYPT_FAILED"],
       ["address", (k) => (k.address = testAddressOf(randomBytes(32))), "KEYSTORE_DECRYPT_FAILED"],
-      ["kdf N", (k) => (k.kdf.N = 2 ** 15), "KEYSTORE_DECRYPT_FAILED"],
+      ["kdf N", (k) => (k.kdf.N = 2 ** 16), "KEYSTORE_DECRYPT_FAILED"],
       ["kdf N too low", (k) => (k.kdf.N = 2 ** 10), "KEYSTORE_UNSUPPORTED"],
       ["unknown field", (k) => (k.extra = 1), "KEYSTORE_CORRUPT"],
       ["version", (k) => (k.version = 2), "KEYSTORE_UNSUPPORTED"],
@@ -479,7 +482,7 @@ describe("Task 005.5 operator CLI keystore-create", () => {
 
   test("creates a 0600 keystore from a fresh key and prints only the public address", async () => {
     const out = join(dir(), "ks.json");
-    const r = run(["--out", out, "--passphrase-fd", "0", "--scrypt-log2n", "14"], `${PASS}\n`);
+    const r = run(["--out", out, "--passphrase-fd", "0", "--scrypt-log2n", "15"], `${PASS}\n`);
     assert.equal(r.status, 0, r.stderr);
     const printed = JSON.parse(r.stdout.trim());
     assert.deepEqual(Object.keys(printed).sort(), ["address", "network"]);
@@ -493,7 +496,7 @@ describe("Task 005.5 operator CLI keystore-create", () => {
     // a signature from the unlocked key does not appear either (no key material anywhere in output)
     key.lock();
     // never overwrites
-    const again = run(["--out", out, "--passphrase-fd", "0", "--scrypt-log2n", "14"], `${PASS}\n`);
+    const again = run(["--out", out, "--passphrase-fd", "0", "--scrypt-log2n", "15"], `${PASS}\n`);
     assert.equal(again.status, 1);
     assert.match(again.stderr, /KEYSTORE_EXISTS/);
     assert.ok(!again.stderr.includes(PASS));
@@ -504,7 +507,7 @@ describe("Task 005.5 operator CLI keystore-create", () => {
     const a = run(["--out", out, "--passphrase", PASS]);
     assert.equal(a.status, 2);
     assert.ok(!a.stderr.includes(PASS));
-    const b = run(["--out", out, "--passphrase-fd", "0", "--scrypt-log2n", "14"], "short\n");
+    const b = run(["--out", out, "--passphrase-fd", "0", "--scrypt-log2n", "15"], "short\n");
     assert.equal(b.status, 1);
     assert.match(b.stderr, /KEYSTORE_WEAK_PASSPHRASE/);
     const c = run(["--out", out], "");
@@ -513,5 +516,136 @@ describe("Task 005.5 operator CLI keystore-create", () => {
     const d = run(["--out", out, "--passphrase-fd", "0", "--scrypt-log2n", "10"], `${PASS}\n`);
     assert.equal(d.status, 1);
     assert.match(d.stderr, /KEYSTORE_UNSUPPORTED/);
+  });
+});
+
+describe("Task 005.5 Gate A2 closeout", () => {
+  test("scrypt floor is 2^15: weaker parameters are never created or accepted", async () => {
+    for (const N of [2 ** 14, 2 ** 10, 2 ** 21, 3 * 2 ** 15, 0, -(2 ** 15), 2 ** 15 + 0.5, Number.NaN]) {
+      await assert.rejects(
+        encryptSeed(randomBytes(32), pass(), { N }),
+        (e: unknown) => e instanceof KeystoreError && e.code === "KEYSTORE_UNSUPPORTED",
+        String(N),
+      );
+    }
+  });
+
+  test("two keystores from the same key and passphrase differ in salt, IV and ciphertext", async () => {
+    const seed = randomBytes(32);
+    const a = await encryptSeed(seed, pass(), FAST);
+    const b = await encryptSeed(seed, pass(), FAST);
+    assert.equal(a.address, b.address);
+    assert.notEqual(a.kdf.saltB64, b.kdf.saltB64);
+    assert.notEqual(a.cipher.ivB64, b.cipher.ivB64);
+    assert.notEqual(a.ciphertextB64, b.ciphertextB64);
+    assert.notEqual(a.cipher.tagB64, b.cipher.tagB64);
+    assert.ok((await decryptSeed(a, pass())).equals(seed));
+    assert.ok((await decryptSeed(b, pass())).equals(seed));
+  });
+
+  test("malformed parameters are rejected (non-integer, negative, huge r/p, wrong lengths, non-base64)", async () => {
+    const orig = await encryptSeed(randomBytes(32), pass(), FAST);
+    const b64len = (n: number) => randomBytes(n).toString("base64");
+    const bad: [string, (k: any) => void][] = [
+      ["N non-integer", (k) => (k.kdf.N = 32768.5)],
+      ["N string", (k) => (k.kdf.N = "32768")],
+      ["N negative", (k) => (k.kdf.N = -32768)],
+      ["r huge", (k) => (k.kdf.r = 2 ** 30)],
+      ["p huge", (k) => (k.kdf.p = 2 ** 30)],
+      ["r zero", (k) => (k.kdf.r = 0)],
+      ["dkLen", (k) => (k.kdf.dkLen = 64)],
+      ["kdf name", (k) => (k.kdf.name = "pbkdf2")],
+      ["cipher name", (k) => (k.cipher.name = "aes-128-gcm")],
+      ["salt short", (k) => (k.kdf.saltB64 = b64len(8))],
+      ["iv long", (k) => (k.cipher.ivB64 = b64len(16))],
+      ["tag short", (k) => (k.cipher.tagB64 = b64len(8))],
+      ["ciphertext long", (k) => (k.ciphertextB64 = b64len(48))],
+      ["salt non-base64", (k) => (k.kdf.saltB64 = "!!!!not*base64!!!!!!!!")],
+      ["iv non-canonical base64", (k) => (k.cipher.ivB64 = `${k.cipher.ivB64.slice(0, -1)}=`)],
+      ["address checksum", (k) => (k.address = `${k.address.slice(0, -1)}${k.address.endsWith("A") ? "B" : "A"}`)],
+      ["missing kdf", (k) => delete k.kdf],
+      ["network", (k) => (k.network = "algorand:other")],
+    ];
+    for (const [name, mutate] of bad) {
+      const k = structuredClone(orig) as any;
+      mutate(k);
+      await assert.rejects(
+        decryptSeed(k, pass()),
+        (e: unknown) => e instanceof KeystoreError && e.code !== "KEYSTORE_DECRYPT_FAILED",
+        name,
+      );
+    }
+  });
+
+  test("keystore creation does not follow symlinks and never writes through an existing path", async () => {
+    const { symlinkSync } = await import("node:fs");
+    const d = dir();
+    const target = join(d, "target");
+    writeFileSync(target, "x", { mode: 0o600 });
+    const link = join(d, "link.json");
+    symlinkSync(target, link);
+    await assert.rejects(keystoreAt(randomBytes(32), link), (e: unknown) => e instanceof KeystoreError && e.code === "KEYSTORE_EXISTS");
+    assert.equal(readFileSync(target, "utf8"), "x");
+    chmodSync(target, 0o600);
+    assert.throws(
+      () => readKeystoreFile(link),
+      (e: unknown) => e instanceof KeystoreError && e.code === "KEYSTORE_NOT_FOUND",
+    ); // O_NOFOLLOW
+  });
+
+  test("addresses with a bad checksum are refused before authorization and before signing", async () => {
+    const flip = (a: string) => `${a.slice(0, -1)}${a.endsWith("A") ? "B" : "A"}`;
+    const good = intent();
+    const plan = planFor(good);
+    const flipMid = (a: string) => `${a.slice(0, 20)}${a[20] === "A" ? "B" : "A"}${a.slice(21)}`;
+    const pad = (a: string) => `${a.slice(0, -1)}${String.fromCharCode(a.charCodeAt(57) ^ 1)}`; // padding bit only
+    const cases = [flip, flipMid, pad].flatMap((f) => (["payer", "recipient", "feePayer"] as const).map((field) => [field, f] as const));
+    for (const [field, f] of cases) {
+      const bad = { ...good, [field]: f(good[field] as string) };
+      assert.throws(
+        () => checkIntentAddresses(bad),
+        (e: unknown) => e instanceof TxnError && e.code === "TXN_ADDRESS_INVALID",
+        field,
+      );
+      assert.throws(
+        () => planFor(bad),
+        (e: unknown) => e instanceof TxnError && e.code === "TXN_ADDRESS_INVALID",
+        field,
+      );
+      assert.throws(
+        () => validatePaymentGroup(plan, bad, NOW),
+        (e: unknown) => e instanceof TxnError && e.code === "TXN_ADDRESS_INVALID",
+        field,
+      );
+    }
+    // coordinator: rejected at intent validation, nothing authorized or signed
+    const home = privateTempDir("payg-ck-home-");
+    const c = makeCoordinator({ home });
+    await assert.rejects(c.coordinator.pay({ ...good, recipient: flip(good.recipient) }), PaymentError);
+    assert.equal(c.backend?.calls.length, 0);
+    // backend: refused definitively even if called directly
+    const be = new KeystoreSigningBackend(await unlockedTestKey());
+    const req = { intent: { ...good, recipient: flip(good.recipient) }, unsignedTxnB64: plan.groupB64[plan.paymentIndex], txId: plan.txId };
+    await assert.rejects(be.sign(req), (e: unknown) => e instanceof DefinitiveSigningFailure);
+  });
+
+  test("no MCP tool or server entrypoint exposes the keystore, unlock or raw signing", () => {
+    for (const f of ["apps/rental-mcp/src/server.ts", "apps/rental-mcp/src/main.ts", "apps/rental-mcp/src/config.ts"]) {
+      const src = readFileSync(join(ROOT, f), "utf8");
+      assert.ok(!/keystore|unlock|signMessage|KeystoreSigningBackend|passphrase/i.test(src), f);
+    }
+    const server = readFileSync(join(ROOT, "apps/rental-mcp/src/server.ts"), "utf8");
+    const tools = [...server.matchAll(/registerTool\(\s*"([^"]+)"/g)].map((m) => m[1]);
+    assert.ok(tools.length > 0);
+    assert.ok(
+      tools.every((t) => !/sign|key|unlock|pay/i.test(t)),
+      tools.join(","),
+    );
+  });
+
+  test("passphrase never accepted from the environment: the CLI ignores PAYG_* passphrase variables", () => {
+    const src = readFileSync(join(ROOT, "apps/rental-mcp/src/cli/keystore-create.ts"), "utf8");
+    assert.ok(!/process\.env/.test(src));
+    assert.ok(!/process\.env/.test(readFileSync(join(ROOT, "apps/rental-mcp/src/payments/unlock.ts"), "utf8")));
   });
 });
