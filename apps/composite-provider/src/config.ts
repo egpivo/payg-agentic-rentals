@@ -1,0 +1,128 @@
+// Composite Provider configuration (Task 007.3). One JSON file per composite provider instance.
+// Nothing here knows what is being composed: every composite resource, its components (by
+// provider URL + resourceId) and their free `role` labels come from the file. The example
+// configuration lives in config/composites/*.example.json.
+//
+// Secrets never live in the file: `introspectSecretEnv` names the env var holding the secret.
+import { readFileSync } from "node:fs";
+import { dirname, isAbsolute, resolve } from "node:path";
+import { isValidAlgorandAddress } from "@x402/avm";
+import { z } from "zod";
+
+export class CompositeConfigError extends Error {}
+
+const id = z.string().regex(/^[a-z0-9][a-z0-9-]{0,62}$/, "lowercase letters, digits and '-' (max 63)");
+const port = z.number().int().min(1).max(65535);
+const baseUnits = z.string().regex(/^[1-9][0-9]{0,18}$/, "USDC base units as a positive decimal string");
+const httpUrl = z
+  .string()
+  .url()
+  .refine((u) => /^https?:\/\//.test(u), "http(s) URL");
+
+const componentSchema = z
+  .object({
+    /** Free label used for routing operations ("<role>/<operation>"); never interpreted otherwise. */
+    role: id,
+    /** Base URL of the component's provider (ordinary rental protocol). */
+    providerUrl: httpUrl,
+    /** Base URL of the component's access endpoint (`POST /device/:resourceId/operations`). */
+    accessUrl: httpUrl,
+    resourceId: id,
+    /** Duration bought from the component; must be one of its price tiers and cover the composite duration + skew. */
+    durationSec: z.number().int().positive(),
+  })
+  .strict();
+
+const compositeResourceSchema = z
+  .object({
+    resourceId: id,
+    type: z.string().min(1).max(64),
+    title: z.string().min(1).max(200),
+    /** Customer price for durationSec (base units); must cover the sum of component prices. */
+    price: baseUnits,
+    durationSec: z.number().int().positive(),
+    /** Upper bound for the customer hold; the effective hold is nested inside every component hold. */
+    holdSec: z.number().int().positive().max(3600),
+    /** Whether another composite may compose/resell this composite (default false). */
+    resaleAllowed: z.boolean().default(false),
+    components: z
+      .array(componentSchema)
+      .min(1)
+      .refine((cs) => new Set(cs.map((c) => c.role)).size === cs.length, "duplicate role within one composite"),
+  })
+  .strict();
+
+export const compositeConfigSchema = z
+  .object({
+    providerId: id,
+    displayName: z.string().min(1).max(200).optional(),
+    /** The base URL customers use; with payTo it forms the canonical provider identity. */
+    publicUrl: httpUrl,
+    payTo: z.string().refine((a) => isValidAlgorandAddress(a), "must be a valid Algorand address"),
+    port,
+    dbPath: z.string().min(1),
+    introspectSecretEnv: z.string().regex(/^[A-Z][A-Z0-9_]{0,127}$/, "environment variable name"),
+    timing: z
+      .object({
+        settleSafetySec: z.number().int().nonnegative().default(15),
+        renewSafetySec: z.number().int().nonnegative().default(45),
+        quoteSec: z.number().int().positive().default(60),
+      })
+      .strict()
+      .default({ settleSafetySec: 15, renewSafetySec: 45, quoteSec: 60 }),
+    composition: z
+      .object({
+        activationBudgetSec: z.number().int().positive().default(20),
+        skewSec: z.number().int().nonnegative().default(5),
+        /** Max age (s) of a component observation that may back access. */
+        obsWindowSec: z.number().int().positive().default(30),
+      })
+      .strict()
+      .default({ activationBudgetSec: 20, skewSec: 5, obsWindowSec: 30 }),
+    /** Only "mock" exists in 007.3: Task 008 provides the real shared financial authority. */
+    settlement: z.object({ mode: z.literal("mock") }).strict(),
+    resources: z
+      .array(compositeResourceSchema)
+      .min(1)
+      .refine((rs) => new Set(rs.map((r) => r.resourceId)).size === rs.length, "duplicate resourceId within one provider"),
+  })
+  .strict();
+
+export type CompositeConfigFile = z.infer<typeof compositeConfigSchema>;
+export type CompositeResourceConfig = CompositeConfigFile["resources"][number];
+export type ComponentConfig = CompositeResourceConfig["components"][number];
+
+export interface CompositeInstance extends CompositeConfigFile {
+  dbPath: string;
+  introspectSecret: string;
+  source: string;
+}
+
+export function parseCompositeConfig(
+  raw: unknown,
+  env: NodeJS.ProcessEnv,
+  source = "<inline>",
+  baseDir = process.cwd(),
+): CompositeInstance {
+  const r = compositeConfigSchema.safeParse(raw);
+  if (!r.success) {
+    const msg = r.error.issues.map((i) => `${i.path.join(".") || "(root)"}: ${i.message}`).join("; ");
+    throw new CompositeConfigError(`${source}: invalid composite config: ${msg}`);
+  }
+  const cfg = r.data;
+  const secret = env[cfg.introspectSecretEnv] ?? "";
+  if (secret.length < 16)
+    throw new CompositeConfigError(`${source}: ${cfg.introspectSecretEnv} must hold a secret of at least 16 characters`);
+  const dbPath = isAbsolute(cfg.dbPath) ? cfg.dbPath : resolve(baseDir, cfg.dbPath);
+  return { ...cfg, dbPath, introspectSecret: secret, source };
+}
+
+export function loadCompositeConfig(file: string, env: NodeJS.ProcessEnv = process.env): CompositeInstance {
+  let raw: unknown;
+  try {
+    raw = JSON.parse(readFileSync(file, "utf8"));
+  } catch (e) {
+    throw new CompositeConfigError(`${file}: cannot read composite config: ${(e as Error).message}`);
+  }
+  return parseCompositeConfig(raw, env, file, dirname(resolve(file)));
+}

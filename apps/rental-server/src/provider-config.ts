@@ -26,6 +26,8 @@ const resourceSchema = z
     pricing: z.array(z.object({ durationSec: z.number().int().positive(), amount: baseUnits }).strict()).min(1),
     holdSec: z.number().int().positive().max(3600),
     operations: z.array(z.string().min(1).max(64)).min(1),
+    /** Explicit permission for composite providers to compose/resell this resource (default false). */
+    resaleAllowed: z.boolean().default(false),
     device: z
       .object({ model: z.string().min(1).max(64), firmware: z.string().min(1).max(64) })
       .strict()
@@ -106,6 +108,7 @@ export function catalogOf(cfg: Pick<ProviderInstance, "catalog" | "payTo">): Res
     holdSec: r.holdSec,
     refundPolicy: "none",
     operations: [...r.operations],
+    resaleAllowed: r.resaleAllowed === true,
   }));
 }
 

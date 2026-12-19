@@ -558,3 +558,26 @@ Scope limited to four blockers on PR #4 (owner master plan, Track A).
 - (d) Quote must cover `durationSec + skewSec`; `BACKING_OBSERVED` refuses with `DURATION_NOT_BACKED` and sets `exclusiveUntil = now + durationSec`.
 - (e) Property test: no unresolved obligation disappears/regresses across random transitions from every state.
 - Commit `6a3ead3`; tests 384/384 (was 375); CI 50437215479 (PR) and 50437211601 (push) success.
+
+## Task 007.3 — Generic Composite Provider (Gate C3) (2026-12-19)
+- Branch `feat/composite-provider` from `main` @ `bd6ded6` (includes merged PR #6 `478f035`, PR #7 `bd6ded6`, PR #8 `4d46b6a`). Roadmap rows 005.5, 007.1 and 007.2 are now MERGED. 007.3 is PR_OPEN (draft).
+- New app `apps/composite-provider`:
+  - `config`, `catalog` (discovery + manifest + `validateManifest` with nested manifests);
+  - `client` (ordinary protocol);
+  - `protocol` (`CompositeProtocol implements RentalProtocol`, wrapping a stock `RentalService`);
+  - `orchestrator` (composition domain driven over HTTP);
+  - `settlement` (MOCK component payer; manual/mock refunds behind interfaces);
+  - `store` (own SQLite: durable customer ↔ component mapping, write-ahead intents, append-only events);
+  - `instance`, `main` (refuses non-loopback facilitator/algod/indexer).
+- Generic rental-server changes:
+  - `RentalProtocol` interface;
+  - `POST /rentals/:id/cancel` (unpaid HELD → EXPIRED `cancelled`, idempotent);
+  - `ServiceHooks.onActivationClaim`, `peek`, `clampHold`, `cancelHeld`, `releaseInternal`;
+  - provider config `resaleAllowed` (default false).
+- Config only: `config/composites/event-production.example.json`, `config/composites/media-campaign.example.json` (depth two), `config/providers/ads.example.json`. The example providers set `resaleAllowed: true`. No example names in `src`.
+- Tests:
+  - `gate-c3.test.ts` (11): three primitive providers + device sims over real loopback HTTP, mock facilitator/chain/algod, one FakeClock, no sleeps.
+  - `depth-two.test.ts` (2).
+  - `rental-server/test/cancel.test.ts` (2).
+- Not done: Task 008 financial authority; composite renewals; component-token re-issue; acquisition timeout.
+- No live network, no secrets, no wallet creation or funding, no transactions. The mock payer key is generated in-process, never funded, and used only against mock facilitators.

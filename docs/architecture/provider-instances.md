@@ -15,7 +15,7 @@ One JSON file per instance (examples: `config/providers/*.example.json`), valida
 | `introspectSecretEnv` | Name of the env var holding this instance's device ↔ server secret (≥16 chars). The secret itself is never in the file |
 | `device` | Optional `{ port, rentalServerUrl? }` for the device simulator (URL defaults to `http://127.0.0.1:<port>`) |
 | `timing` | Optional `settleSafetySec`, `renewSafetySec`, `quoteSec` (defaults 15/45/60) |
-| `catalog` | Resources: `resourceId`, `type`, `title`, `pricing[{durationSec, amount}]` (USDC base units, string), `holdSec`, `operations`, optional `exclusive`, `device{model,firmware}` |
+| `catalog` | Resources: `resourceId`, `type`, `title`, `pricing[{durationSec, amount}]` (USDC base units, string), `holdSec`, `operations`, optional `exclusive`, `device{model,firmware}`, `resaleAllowed` (default `false`; explicit permission for a Composite Provider to compose/resell this resource, Task 007.3) |
 
 `resourceId` only has to be unique within one provider. Two providers can both offer `room-01`; their rentals, holds and tokens live in different databases and never resolve at the other provider.
 

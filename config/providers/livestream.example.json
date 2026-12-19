@@ -16,6 +16,7 @@
         { "durationSec": 900, "amount": "150000" }
       ],
       "holdSec": 120,
+      "resaleAllowed": true,
       "operations": ["start_stream", "self_test"],
       "device": { "model": "SIM-ENC-1", "firmware": "0.9.0-sim" }
     }

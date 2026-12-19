@@ -13,6 +13,7 @@
       "title": "Projector + PA kit for room-01 (simulated)",
       "pricing": [{ "durationSec": 300, "amount": "30000" }],
       "holdSec": 90,
+      "resaleAllowed": true,
       "operations": ["power_on", "self_test"],
       "device": { "model": "SIM-AV-300", "firmware": "2.1.0-sim" }
     }

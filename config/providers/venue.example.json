@@ -13,6 +13,7 @@
       "title": "Meeting Room A (simulated)",
       "pricing": [{ "durationSec": 300, "amount": "40000" }],
       "holdSec": 90,
+      "resaleAllowed": true,
       "operations": ["unlock", "status_check"],
       "device": { "model": "SIM-DOOR-100", "firmware": "1.0.0-sim" }
     }

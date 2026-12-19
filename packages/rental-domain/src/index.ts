@@ -5,7 +5,7 @@ export const ALGORAND_TESTNET = "algorand:SGO1GKSzyE7IEPItTxCByw9x8FmnrCDe" as c
 export const USDC_TESTNET_ASA = "10458941" as const;
 
 export type RentalState = "HELD" | "SETTLING" | "UNKNOWN" | "ACTIVE" | "ENDED" | "EXPIRED";
-export type EndReason = "expired" | "released" | "hold_expired";
+export type EndReason = "expired" | "released" | "hold_expired" | "cancelled";
 export type RenewalState = "QUOTED" | "SETTLING" | "UNKNOWN" | "APPLIED" | "EXPIRED" | "REFUND_DUE";
 export type PaymentStatus = "settling" | "unknown" | "confirmed" | "failed" | "refund_due" | "refunded";
 export type PaymentKind = "activation" | "renewal";
@@ -28,6 +28,11 @@ export interface Resource {
   holdSec: number;
   refundPolicy: "none";
   operations: string[];
+  /**
+   * Explicit provider permission to compose/resell/proxy this resource (composition spec §8 item c).
+   * Absent = false. Holding an ordinary rental never implies it.
+   */
+  resaleAllowed?: boolean;
 }
 
 export interface Rental {
