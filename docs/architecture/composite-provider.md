@@ -169,6 +169,31 @@ Every scenario also checks that no obligation is closed without evidence and tha
 
 How failures propagate: the inner composite ends its customer rental (the outer's component rental) when it degrades. The outer observes that rental as gone on its next forward or reconcile, and degrades on its own. No cross-level signalling exists beyond the ordinary `GET /rentals/:id`. The runbook is `docs/operations/ror-demo.md`.
 
+### Manifest binding (C4-P2-1, PR #12 remediation)
+
+A nested manifest is verified at discovery, but the inner provider can restart with another configuration. The outer composite therefore binds every reservation to what it validated:
+
+- At reservation, each component link stores `bound_ref_hash` (sha256 of the canonical component quote, `ComponentRef`) and, for a composite component, `bound_manifest_id`.
+- **Immediately before any component is reserved**, every component is re-discovered (`GET /resources/:id`, plus `GET /resources/:id/manifest` for a composite). The quote must hash to the bound value, the served manifest must hash to the bound `manifestId` and must still validate (depth 2 / 8 components / 16 leaves, `resaleAllowed`). On any change nothing is reserved and the customer gets `409 MANIFEST_CHANGED` (or `QUOTE_CHANGED`), with no payment possible. If a component cannot be checked, the reservation is refused as `COMPONENT_UNAVAILABLE`.
+- **Before anything is signed for a composite component**, the binding is checked again. A change is a definitive failure (nothing signed). The customer payment is then refunded and every acquired component is released. If the component is unreachable, nothing is signed and acquisition retries until the acquisition deadline.
+- **Before access is granted** (the `ACQUIRING → ACTIVE` transition, every forward and every reconcile of an `ACTIVE` rental), the binding of every composite component is checked again. A change moves the rental to `DEGRADED → REFUND_DUE` (`403 MANIFEST_CHANGED` on the forward) with release obligations. If the binding cannot be checked, access is denied (`503 BACKING_UNVERIFIED`) and the state is unchanged.
+- A restart of the inner composite with the **same** manifest changes nothing.
+- Cycle checks (`SELF_REFERENCE`, `CYCLE`) compare `providerIdentityKey` values: the canonical providerId with loopback aliases (`localhost`, `127.0.0.0/8`, `::1`) folded and a trailing hostname dot ignored. Before, they compared raw strings.
+
+### State propagation (C4-P2-2): polling, latency and limits
+
+There is no push or event channel between levels. The outer composite learns the inner state only by polling the ordinary `GET /rentals/:id` of its component rental:
+
+- **Every forward** re-observes every component and re-checks every composite binding before anything is forwarded. A stale `ACTIVE` can therefore never grant access.
+- **Every reconcile** (the stock `main.ts` runs one every 5 s) re-observes the backing of every `ACTIVE` composite. A loss below is reflected **within one reconcile interval per level**, even without customer traffic. Worst case at depth two: about 2 × 5 s, plus the time the primitive provider takes to end the leaf rental.
+- A composite component's view must carry `composite.manifestId` equal to the bound manifestId and a `composite.state` consistent with the rental state. A missing or mismatched section, or an `ACTIVE` rental whose composite is not `ACTIVE`, counts as `UNOBSERVABLE`: access is denied and nothing is degraded, because unknown is not loss.
+- An inner composite in `DEGRADED`, `REFUND_DUE`, `REFUND_PENDING`, `REFUNDED`, `RECOVERY_REQUIRED`, `REFUSED`, `ENDED` or `EXPIRED` counts as **lost backing** at the outer level: `DEGRADED → REFUND_DUE`, the customer token is revoked, and refund and release obligations are recorded. The outer view shows the inner state as `composite.components[].innerComposite`.
+- An unreachable inner composite fails closed (`503`). The outer stays `ACTIVE` and recovers when the inner composite answers again. It is not refunded on an unknown state.
+- Refunds are per level. An inner refund to the outer composite never completes the outer customer refund. The outer refund completes only with its own verified refund evidence (`REFUND_CONFIRMED`). Release obligations close only with provider evidence (released, cancelled, or observed `ENDED`/`EXPIRED`).
+- **Limitations:** between two polls the outer view may show `ACTIVE` while the inner composite has already degraded. Access is still refused during that window because the forward re-observes first. A forward pays for its safety with one `GET /rentals/:id` per component and two discovery `GET`s per composite component. Fewer `GET`s would need caching or push, which are out of scope.
+
+Evidence: `apps/composite-provider/test/remediation-c4.test.ts`.
+
 ## Limitations (MVP)
 
 - **Mock settlement only.** Secrets in the orchestration DB are encrypted (see §Secrets at rest), but the key file sits next to the DB by default. Task 008 replaces the payer and refunds with the shared financial authority.
@@ -176,4 +201,4 @@ How failures propagate: the inner composite ends its customer rental (the outer'
 - **Lost component token.** If a component's paid-activation reply (which carries the one-time component token) is lost, reconciliation proves the payment (observed `ACTIVE`) but cannot recover the token: the composite stays ACQUIRING (`component.token_missing`), access stays denied, and the deadline then moves it to `REFUND_DUE` with release obligations. Recovering the token needs the provider-side Token Recovery API (PR #9) to be used by the composite client (follow-up).
 - **Unknown component payment after a component rental ended.** If a component rental is observed `ENDED`/`EXPIRED` while our payment to it is unknown, the composite releases and refunds the customer; recovering a possibly-settled component payment from that provider is out of scope (Task 008).
 - **No renewals.** Composite renewals return `409 RENEWAL_NOT_SUPPORTED`.
-- **Polling.** Backing is re-observed on every forward and on reconciliation. There is no push.
+- **Polling.** Backing is re-observed on every forward and on every reconcile (also for `ACTIVE` rentals). There is no push. See §State propagation for the latency bound and its limits.

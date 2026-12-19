@@ -3,11 +3,13 @@
 // provider). A component that is itself a composite publishes `kind: "composite"` and its manifest
 // at GET /resources/:id/manifest; the nested manifests are verified (spec §8 item a) so depth,
 // leaf and cycle limits use verified data. Nothing here assumes a component is primitive.
+import { createHash } from "node:crypto";
 import {
   ALGORAND_TESTNET,
   type ComponentRef,
   type CompositeResource,
   type CompositionManifest,
+  canonicalJson,
   componentKey,
   componentRefFor,
   isCompositeResource,
@@ -139,4 +141,59 @@ export async function discover(cfg: CompositeInstance, client: ProtocolClient, m
     out.set(rc.resourceId, { resource, manifest, nestedManifests: nested, components });
   }
   return out;
+}
+
+// ---------------------------------------------------------------------------------------------
+// C4-P2-1: manifest / quote binding between discovery, reservation and access
+// ---------------------------------------------------------------------------------------------
+
+/** Hash of a component quote (ComponentRef, which carries the nested manifestId of a composite). */
+export function quoteHash(ref: ComponentRef): string {
+  return createHash("sha256").update(canonicalJson(ref), "utf8").digest("hex");
+}
+
+export type RevalidationFailure = "MANIFEST_CHANGED" | "QUOTE_CHANGED" | "UNREACHABLE";
+export type Revalidation = { ok: true } | { ok: false; reason: RevalidationFailure; detail: string };
+
+/**
+ * Re-discover ONE component through the ordinary protocol and check that it still matches what
+ * was validated and bound: same quote hash and, for a composite component, the same manifestId,
+ * a manifest that hashes to it and still validates (depth / component / leaf limits, resale).
+ * UNREACHABLE = could not be checked right now (callers fail closed); anything else = changed.
+ */
+export async function revalidateComponent(
+  client: ProtocolClient,
+  c: Pick<CatalogComponent, "role" | "providerUrl" | "resourceId" | "durationSec">,
+  bound: { refHash: string; manifestId: ManifestId | null },
+  margins: Margins,
+): Promise<Revalidation> {
+  const fail = (reason: RevalidationFailure, detail: string): Revalidation => ({ ok: false, reason, detail });
+  const res = await client.getResource(c.providerUrl, c.resourceId);
+  if (res.status === 0 || res.status >= 500) return fail("UNREACHABLE", `resource HTTP ${res.status}`);
+  if (res.status !== 200 || !res.body || typeof res.body !== "object") return fail("QUOTE_CHANGED", `resource HTTP ${res.status}`);
+  const r = res.body as Resource;
+  const composite = isCompositeResource(r);
+  if (bound.manifestId !== null) {
+    if (!composite || r.manifestId !== bound.manifestId) return fail("MANIFEST_CHANGED", "published manifestId differs from the bound one");
+  } else if (composite) return fail("MANIFEST_CHANGED", "component became a composite");
+  let ref: ComponentRef;
+  try {
+    const amount = priceFor(r, c.durationSec);
+    ref = componentRefFor(providerIdOf(c.providerUrl, r.payTo), r, c.role, c.durationSec, amount.toString());
+  } catch {
+    return fail("QUOTE_CHANGED", "component quote no longer derivable");
+  }
+  if (quoteHash(ref) !== bound.refHash || ref.quote.resaleAllowed !== true)
+    return fail("QUOTE_CHANGED", "component quote differs from the bound one");
+  if (bound.manifestId === null) return { ok: true };
+  const m = await client.getManifest(c.providerUrl, c.resourceId);
+  if (m.status === 0 || m.status >= 500) return fail("UNREACHABLE", `manifest HTTP ${m.status}`);
+  const got = m.body as { manifest?: CompositionManifest; nestedManifests?: Record<string, CompositionManifest> } | null;
+  if (m.status !== 200 || !got?.manifest || manifestId(got.manifest) !== bound.manifestId)
+    return fail("MANIFEST_CHANGED", "served manifest does not hash to the bound manifestId");
+  const nested: Record<ManifestId, CompositionManifest> = {};
+  for (const [id, nm] of Object.entries(got.nestedManifests ?? {})) if (manifestId(nm) === id) nested[id] = nm;
+  const v = validateManifest(got.manifest, { ...margins, nestedManifests: nested });
+  if (!v.ok) return fail("MANIFEST_CHANGED", `bound manifest no longer validates: ${v.errors.map((e) => e.code).join(",")}`);
+  return { ok: true };
 }

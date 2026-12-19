@@ -48,6 +48,8 @@ CREATE TABLE IF NOT EXISTS component_links (
   payment_header       TEXT,
   payment_tx_id        TEXT UNIQUE,        -- one payment per component rental, never re-signed
   access_token         TEXT,
+  bound_ref_hash       TEXT,               -- C4-P2-1: hash of the component quote validated at reservation
+  bound_manifest_id    TEXT,               -- C4-P2-1: manifestId of a composite component, bound at reservation
   PRIMARY KEY (rental_id, key)
 );
 CREATE TABLE IF NOT EXISTS composite_events (
@@ -111,6 +113,10 @@ export interface Link {
   paymentHeader: string | null;
   paymentTxId: string | null;
   accessToken: string | null;
+  /** C4-P2-1: sha256 of the canonical component quote (ComponentRef) validated at reservation. */
+  boundRefHash: string | null;
+  /** C4-P2-1: manifestId of a composite component, bound at reservation (null for a primitive). */
+  boundManifestId: string | null;
 }
 
 const toLink = (r: Record<string, any>): Link => ({
@@ -130,6 +136,8 @@ const toLink = (r: Record<string, any>): Link => ({
   paymentHeader: r.payment_header,
   paymentTxId: r.payment_tx_id,
   accessToken: r.access_token,
+  boundRefHash: r.bound_ref_hash ?? null,
+  boundManifestId: r.bound_manifest_id ?? null,
 });
 
 export interface RefundIntentRow {
@@ -175,6 +183,9 @@ export class CompositeStore {
     this.db.exec(SCHEMA);
     const cols = (this.db.prepare("PRAGMA table_info(composite_rentals)").all() as { name: string }[]).map((c) => c.name);
     if (!cols.includes("acquire_deadline")) this.db.exec("ALTER TABLE composite_rentals ADD COLUMN acquire_deadline INTEGER");
+    const linkCols = (this.db.prepare("PRAGMA table_info(component_links)").all() as { name: string }[]).map((c) => c.name);
+    if (!linkCols.includes("bound_ref_hash")) this.db.exec("ALTER TABLE component_links ADD COLUMN bound_ref_hash TEXT");
+    if (!linkCols.includes("bound_manifest_id")) this.db.exec("ALTER TABLE component_links ADD COLUMN bound_manifest_id TEXT");
     if (onDisk) for (const f of [`${path}-wal`, `${path}-shm`]) if (existsSync(f)) chmodSync(f, 0o600);
     this.sealLegacyPlaintext();
   }
@@ -247,7 +258,8 @@ export class CompositeStore {
   insertOpening(
     meta: RentalMeta,
     rec: CompositeRental,
-    links: Omit<Link, "componentRentalId" | "paymentHeader" | "paymentTxId" | "accessToken">[],
+    links: (Omit<Link, "componentRentalId" | "paymentHeader" | "paymentTxId" | "accessToken" | "boundRefHash" | "boundManifestId"> &
+      Partial<Pick<Link, "boundRefHash" | "boundManifestId">>)[],
   ) {
     this.tx(() => {
       const now = this.now();
@@ -270,7 +282,7 @@ export class CompositeStore {
         );
       const ins = this.db.prepare(
         `INSERT INTO component_links (rental_id, key, role, provider_id, provider_url, access_url, resource_id, duration_sec, amount, pay_to,
-           idempotency_key, renter_key) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`,
+           idempotency_key, renter_key, bound_ref_hash, bound_manifest_id) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
       );
       for (const l of links)
         ins.run(
@@ -286,6 +298,8 @@ export class CompositeStore {
           l.payTo,
           l.idempotencyKey,
           this.seal(l.renterKey, "renter_key", l.rentalId, l.key),
+          l.boundRefHash ?? null,
+          l.boundManifestId ?? null,
         );
       this.event(meta.rentalId, "composite.opening", {
         resourceId: meta.resourceId,

@@ -5,7 +5,7 @@
 import { randomBytes } from "node:crypto";
 import { type CompositeRental, componentKey, projectState, refundLiability } from "@payg/rental-domain";
 import { fail, type HttpResult, ok, type RentalProtocol, type RentalService, sha256 } from "@payg/rental-server";
-import type { CatalogEntry } from "./catalog.ts";
+import { type CatalogEntry, quoteHash } from "./catalog.ts";
 import type { Orchestrator } from "./orchestrator.ts";
 import type { CompositeStore } from "./store.ts";
 
@@ -89,6 +89,9 @@ export class CompositeProtocol implements RentalProtocol {
           payTo: c.payTo,
           idempotencyKey: components[i].requestId,
           renterKey: randomBytes(32).toString("base64url"),
+          // C4-P2-1: bind this reservation to the quote / manifest validated at discovery.
+          boundRefHash: quoteHash(c.ref),
+          boundManifestId: c.ref.declared.manifestId ?? null,
         })),
       );
     }
@@ -105,6 +108,13 @@ export class CompositeProtocol implements RentalProtocol {
   private unavailable(rentalId: string, rec: CompositeRental): HttpResult {
     const l = this.store.get(rentalId)!;
     const owed = refundLiability(rec);
+    // C4-P2-1: a component that changed since discovery is reported explicitly.
+    const changed = this.store.events(rentalId).find((e) => e.event === "component.binding_rejected");
+    if (changed && rec.state === "REFUSED")
+      return fail(409, changed.detail.reason, "a component changed since discovery; reservation refused, nothing paid", {
+        rentalId,
+        component: changed.detail.role,
+      });
     return fail(409, "COMPONENT_UNAVAILABLE", "a backing resource is unavailable", {
       rentalId,
       unavailable: l.links.filter((x) => rec.components.find((c) => c.key === x.key)?.observed?.state !== "HELD").map((x) => x.role),
@@ -183,7 +193,13 @@ export class CompositeProtocol implements RentalProtocol {
       manifestId: rec.manifestId,
       components: l.links.map((x) => {
         const h = rec.components.find((c) => c.key === x.key);
-        return { role: x.role, observed: h?.observed?.state ?? null, paymentStatus: h?.paymentStatus ?? "none" };
+        const inner = (h?.observed as { compositeState?: string } | null | undefined)?.compositeState;
+        return {
+          role: x.role,
+          observed: h?.observed?.state ?? null,
+          paymentStatus: h?.paymentStatus ?? "none",
+          ...(inner ? { innerComposite: inner } : {}),
+        };
       }),
       obligations: rec.obligations.map((o) => ({ kind: o.kind, state: o.state, evidence: o.evidence })),
       refund: { liability: refundLiability(rec), txId: rec.refundTxId },

@@ -328,9 +328,15 @@ describe("Gate C4 — Rentals of Rentals, depth two (mock payments)", () => {
     });
     const outer = await buildOuter(inner);
     const r = await outer.rent();
-    assert.notEqual(r.act!.res.status, 200, "no access while the inner orchestration is interrupted");
+    // PR #11 C3-P2-4: a non-success AFTER the outer signed its payment to the inner is UNKNOWN:
+    // the outer answers 202 (still acquiring), never 409/REFUND_DUE, and never re-signs.
+    assert.equal(r.act!.res.status, 202, JSON.stringify(r.act!.body));
     assert.equal(r.act!.body.accessToken, undefined);
     const ev = linkOf(outer, r.body.rentalId, "event");
+    const outerRec = outer.p.store.get(r.body.rentalId)!.rec;
+    assert.equal(outerRec.state, "ACQUIRING");
+    assert.equal(outerRec.components.find((c) => c.key === ev.key)!.paymentStatus, "unknown");
+    assert.equal(outerRec.obligations.filter((o) => o.kind === "refund_customer").length, 0, "no refund decided on an unknown outcome");
     assert.equal(inner.p.store.get(ev.componentRentalId!)!.rec.state, "ACQUIRING");
     assert.equal(inner.facilitator.settleCalls.length, 1, "outer paid the inner composite once");
     assert.equal(settles().av, 1);

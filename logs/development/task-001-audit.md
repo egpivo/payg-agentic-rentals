@@ -608,3 +608,24 @@ Scope limited to four blockers on PR #4 (owner master plan, Track A).
 - Tests: new `apps/composite-provider/test/remediation-c3.test.ts` (19); updated two `gate-c3.test.ts` cases whose old expectation (post-sign rejection = definitive failure) was the bug; domain tests for the new transitions.
 - API changes relevant to PR #12: `CompositeState` gains `RECOVERY_REQUIRED`; `CompositeEvent` gains two events; `RefundSettlement` gains optional `prepare`/`send`; `CompositeStore` constructor takes optional `StoreOptions`; `OrchestratorDeps.acquisitionDeadlineSec` optional; test `MockRefunds` is now write-ahead (`prepared`, `sends`, `submitted` getter). HTTP routes and `RentalProtocol` unchanged.
 - No live network, no secrets read, no keys, no real signatures, nothing merged.
+
+## PR #12 remediation — C4-P2-1, C4-P2-2 (2026-12-20)
+- Branch `feat/rentals-of-rentals` (PR #12, draft). `origin/feat/composite-provider` (`9b0d3c7`, the PR #11 remediation) was merged forward with a normal merge: no rebase, no history rewrite, nothing merged into `main`. The audit-log and roadmap conflicts were resolved by keeping both entries.
+- Behaviour taken over from #11: `RECOVERY_REQUIRED`, `ACQUISITION_DEADLINE`/`RECOVERY_RESOLVED`, unknown-after-signing (202), 0600 `<path>.key`, and write-ahead `MockRefunds`. In `gate-c4.test.ts` case 8b, the "≠ 200" expectation was tightened to "202 and ACQUIRING, component payment `unknown`, no refund decided". No assertion was weakened.
+- C4-P2-1 (manifest binding):
+  - `component_links.bound_ref_hash` and `bound_manifest_id` are persisted at reservation (`quoteHash(ComponentRef)` and the nested manifestId).
+  - `revalidateComponent` (`catalog.ts`) re-discovers a component and compares it with the bound values. It runs before any component is reserved (on a change, nothing is reserved and the customer gets `409 MANIFEST_CHANGED`/`QUOTE_CHANGED`), before anything is signed for a composite component (a change is definitive and nothing is signed), and before access (`ACQUIRING→ACTIVE`, every forward, every `ACTIVE` reconcile). A change after payment leads to `DEGRADED→REFUND_DUE` with release obligations. An unverifiable binding fails closed with no state change.
+  - The depth, component, leaf and `resaleAllowed` checks are kept: the bound manifest is re-validated.
+  - The cycle and self-reference checks now compare `providerIdentityKey` (loopback aliases and the trailing hostname dot are normalised).
+- C4-P2-2 (propagation, polling only):
+  - `observeEx` requires a bound composite component's view to carry the bound `composite.manifestId` and a consistent `composite.state`. Otherwise the component is `UNOBSERVABLE`: access is denied and nothing degrades.
+  - An inner `DEGRADED`/`REFUND_*`/`RECOVERY_REQUIRED`/... counts as lost backing, so the outer goes to `REFUND_DUE`.
+  - Reconcile now re-observes `ACTIVE` composites, so a loss is reflected within one interval per level even without traffic.
+  - The outer view shows `components[].innerComposite`.
+  - Refund completion stays per level and needs its own evidence.
+  - Latency and limitations are documented in `composite-provider.md` §State propagation and `ror-demo.md`.
+- Tests:
+  - New `apps/composite-provider/test/remediation-c4.test.ts` (9): binding persisted; change before reservation → rejected, no hold, no payment; restart with the same manifest → OK; change while HELD → the inner is never paid, refund owed, obligations kept; change while ACTIVE → 403, refund, release obligations; inner unreachable → 503, no false refund; leaf unknown → denied; inconsistent view → fail closed; inner REFUND_DUE → outer reflects it via reconcile, with no false refund completion.
+  - New domain tests (3) for the identity normalisation.
+  - A mutation check (binding check and inner-loss mapping disabled) makes the new tests fail.
+- No live network, no secrets or keys read, no real signatures, no PR merged.

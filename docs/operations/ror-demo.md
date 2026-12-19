@@ -55,3 +55,10 @@ The customer then uses the ordinary protocol against `http://127.0.0.1:8462`:
 - `component.held` → `customer.payment_claimed` → `component.paid` → `composite.active` in each composite's orchestration DB (`<dbPath>.orchestration`), at both levels.
 - After release, every primitive rental is `ENDED`.
 - `composite.refund.liability` on `GET /rentals/:id` is non-zero only when a refund is owed. It is never cleared without verified evidence.
+
+## Changes and propagation between levels (PR #12 remediation)
+
+- **Manifest binding.** If `event-production` is restarted with a different configuration (for example another price), its manifestId changes. New outer reservations are then refused with `409 MANIFEST_CHANGED` before any hold is taken. An outer rental that is already `HELD` fails before the inner composite is paid: the customer is refunded and every hold is released. An `ACTIVE` outer rental is denied on its next forward or reconcile (`403 MANIFEST_CHANGED`), with a refund owed and every component released. Restarting with the **same** configuration is harmless. To serve new reservations after an intentional change, restart the outer composite so that it re-discovers its components.
+- **Polling latency.** Each composite reconciles every 5 s. A leaf lost under `event-production` is visible at the inner level within one interval and at `media-campaign` within one more, so about 10 s in the worst case. Forwards never wait for that: every operation re-observes first and fails closed.
+- **What to look for:** `component.binding_rejected` (changed) or `component.binding_unverified` (could not check) in the orchestration DB; `composite.degraded` / `composite.degraded_manifest_changed`; `composite.components[].innerComposite` on the outer `GET /rentals/:id`.
+- An inner refund (`REFUNDED` at `event-production`) never marks the outer customer refund as done. Each level needs its own verified refund evidence.
