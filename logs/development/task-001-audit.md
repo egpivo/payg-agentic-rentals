@@ -502,3 +502,11 @@ Scope limited to four blockers on PR #4 (owner master plan, Track A).
 - New: `docs/product/implementation-roadmap.md` (central tracker, separate implementation and verification statuses); `docs/architecture/composition-domain-spec.md` (Task 007.1 specification).
 
 **Gate B1:** owner approval required. No code, no secrets, no network, no transactions.
+
+## Task 005.5 — Encrypted-keystore TestNet signer, offline (Gate A2) (2026-12-19)
+- Scope: offline only. No wallet secret was read, no account created or funded, no network call, no transaction. Tests use ephemeral keys generated in-test, a mock provider transport and a mock indexer client.
+- Added `keystore.ts` (scrypt + AES-256-GCM, versioned JSON, AAD over the header, 0600, TestNet only), `unlock.ts` (operator unlock via TTY/fd, zeroizing `UnlockedKey`), `keystore-backend.ts` (`KeystoreSigningBackend` behind `GuardedSigner`), `provider-submitter.ts` (x402 adapter: persist-and-verify before delivery), `live-evidence.ts` (indexer evidence decision logic, Gate A1.1), `src/cli/keystore-create.ts` (prints only the address).
+- Tests (`apps/rental-mcp/test/testnet-signer.test.ts`, 23): wrong passphrase, tampering (AEAD over ciphertext/tag/IV/salt/address/KDF), permissions, MainNet refusal, sender/payer/txId mismatch, signature verified, persist-before-submit, ambiguous submit keeps state and never re-signs, secret scans of logs/errors/CLI output, A1.1 cases (lagging indexer, partial range, 404, round ≤ lastValid).
+- Full suite 340/340 locally; typecheck, lint, build, `npm audit` (0), `git diff --check` clean.
+- Docs: payment-authorization.md §6f, P27 appended, roadmap row 005.5, `docs/operations/testnet-live-procedure.md` (NOT EXECUTED; Gate E1).
+- **Gate A2:** owner review required. Live execution requires explicit owner approval at Gate E1.
