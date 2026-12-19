@@ -99,6 +99,11 @@ const COUNTED = new Set(["authorized", "signed", "submitted", "unknown", "confir
  * Exposure is released only by evidence: a definitive signing failure (no signature), owner
  * `reauthorize` (signer guarantees no signature) or `void_expired` (chain past lastValid, absent).
  */
+/** Exposure that is not (yet) confirmed spending: it may still execute, so it is risk, not history. */
+export function isOutstanding(p: Pick<PaymentRecord, "state" | "signature" | "outcome" | "authorization">): boolean {
+  return holdsExposure(p) && p.state !== "confirmed";
+}
+
 export function holdsExposure(p: Pick<PaymentRecord, "state" | "signature" | "outcome" | "authorization">): boolean {
   if (p.authorization?.decision !== "allow") return false;
   if (COUNTED.has(p.state)) return true;
@@ -383,6 +388,7 @@ export class PaymentCoordinator {
       const obs = await askChain(this.d.chainEvidence, {
         intent: rec0.intent,
         txId: rec0.transaction?.txId ?? null,
+        firstValidRound: rec0.transaction?.firstValid ?? null,
         lastValidRound: rec0.transaction?.lastValid ?? null,
       });
       chainVerdict = obs.verdict;
@@ -463,7 +469,11 @@ export class PaymentCoordinator {
         if (p.paymentId === r.paymentId || !holdsExposure(p) || !p.authorization) continue;
         const amt = BigInt(p.intent.amount);
         if (p.sessionId === this.d.sessionId) session += amt;
-        if (utcDay(p.authorization.decidedAt) === today) day += amt;
+        // Gate A1.2: daily limit = spending authorized today PLUS every still-outstanding exposure
+        // (unresolved, abandoned or signed-but-unsettled), whatever day or session it came from.
+        // A UTC date change or a new session never makes a possibly executable payment vanish.
+        // Confirmed spending counts only on the day it was authorized.
+        if (utcDay(p.authorization.decidedAt) === today || isOutstanding(p)) day += amt;
       }
       const ev = evaluatePolicy(snap.policy, r.intent, { session, day });
       if (!ev.allowed) {

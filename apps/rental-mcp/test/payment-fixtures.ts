@@ -160,20 +160,21 @@ export class MockSignerAudit implements SignerAudit {
 export class MockChainEvidence implements ChainEvidence {
   answer: "absent_final" | "absent_window_open" | "present" | "unknown" = "unknown";
   observation: ChainObservation | null = null;
-  readonly queries: { txId: string; lastValidRound: string }[] = [];
-  async observe(q: { txId: string; lastValidRound: string }): Promise<ChainObservation> {
-    this.queries.push({ txId: q.txId, lastValidRound: q.lastValidRound });
+  readonly queries: { txId: string; firstValidRound: string; lastValidRound: string }[] = [];
+  async observe(q: { txId: string; firstValidRound: string; lastValidRound: string }): Promise<ChainObservation> {
+    this.queries.push({ txId: q.txId, firstValidRound: q.firstValidRound, lastValidRound: q.lastValidRound });
     if (this.observation) return this.observation;
     const lv = BigInt(q.lastValidRound);
+    const range = { searchedFromRound: q.firstValidRound, searchedToRound: q.lastValidRound };
     switch (this.answer) {
       case "absent_final":
-        return { status: "absent", observedRound: String(lv + 1n) };
+        return { status: "absent", observedRound: String(lv + 1n), ...range };
       case "absent_window_open":
-        return { status: "absent", observedRound: String(lv) };
+        return { status: "absent", observedRound: String(lv), ...range };
       case "present":
-        return { status: "present", observedRound: String(lv) };
+        return { status: "present", observedRound: String(lv), ...range };
       default:
-        return { status: "unknown", observedRound: null };
+        return { status: "unknown", observedRound: null, searchedFromRound: null, searchedToRound: null };
     }
   }
 }

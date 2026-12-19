@@ -8,6 +8,7 @@ import { deferred } from "../../rental-server/test/helpers.ts";
 import {
   askChain,
   buildIntent,
+  type ChainObservation,
   DefinitiveSigningFailure,
   ephemeralTestSeed,
   evaluatePolicy,
@@ -16,6 +17,7 @@ import {
   holdsExposure,
   IntentError,
   intentHash,
+  isOutstanding,
   MockSigningBackend,
   PaymentAuthority,
   PaymentError,
@@ -1260,9 +1262,11 @@ describe("Task 005.4.1: round-based void evidence (A1) and outstanding exposure 
     await assert.rejects(x.coordinator.resolveSigningClaim(PID, VOID), payErr("ROUND_WINDOW_OPEN"));
     assert.ok(journalOf(x.home).payments[0].signingClaim, "claim kept");
     const lv = journalOf(x.home).payments[0].transaction.lastValid as string;
-    chain.observation = { status: "absent", observedRound: lv }; // exactly lastValid: the txn could still confirm
+    const fv = journalOf(x.home).payments[0].transaction.firstValid as string;
+    const win = { searchedFromRound: fv, searchedToRound: lv };
+    chain.observation = { status: "absent", observedRound: lv, ...win }; // exactly lastValid: the txn could still confirm
     await assert.rejects(x.coordinator.resolveSigningClaim(PID, VOID), payErr("ROUND_WINDOW_OPEN"));
-    chain.observation = { status: "absent", observedRound: String(BigInt(lv) + 1n) };
+    chain.observation = { status: "absent", observedRound: String(BigInt(lv) + 1n), ...win };
     const st = await x.coordinator.resolveSigningClaim(PID, VOID);
     assert.equal(st.reason, "VOID_EXPIRED_ABSENT");
     const res = journalOf(x.home).payments[0].claimResolutions[0];
@@ -1275,11 +1279,11 @@ describe("Task 005.4.1: round-based void evidence (A1) and outstanding exposure 
     x.setNow(pastWallClock);
     const chain = x.chainEvidence as MockChainEvidence;
     for (const observation of [
-      { status: "absent" as const, observedRound: null },
-      { status: "absent" as const, observedRound: "-5" },
-      { status: "absent" as const, observedRound: "1e9" },
-      { status: "absent" as const, observedRound: "999999999999999999999999" },
-      { status: "bogus" as unknown as "absent", observedRound: "99999999" },
+      { status: "absent" as const, observedRound: null, searchedFromRound: "0", searchedToRound: "99999999" },
+      { status: "absent" as const, observedRound: "-5", searchedFromRound: "0", searchedToRound: "99999999" },
+      { status: "absent" as const, observedRound: "1e9", searchedFromRound: "0", searchedToRound: "99999999" },
+      { status: "absent" as const, observedRound: "999999999999999999999999", searchedFromRound: "0", searchedToRound: "99999999" },
+      { status: "bogus" as unknown as "absent", observedRound: "99999999", searchedFromRound: "0", searchedToRound: "99999999" },
     ]) {
       chain.observation = observation;
       await assert.rejects(x.coordinator.resolveSigningClaim(PID, VOID), payErr("CHAIN_ABSENCE_UNPROVEN"), JSON.stringify(observation));
@@ -1295,15 +1299,21 @@ describe("Task 005.4.1: round-based void evidence (A1) and outstanding exposure 
   test("A1: askChain classifies only against the journaled lastValid; missing txId/lastValid → unknown", async () => {
     const src = new MockChainEvidence();
     src.answer = "absent_final";
-    assert.equal((await askChain(src, { intent: intent(), txId: null, lastValidRound: "100" })).verdict, "unknown");
-    assert.equal((await askChain(src, { intent: intent(), txId: "TX", lastValidRound: null })).verdict, "unknown");
-    assert.equal((await askChain(undefined, { intent: intent(), txId: "TX", lastValidRound: "100" })).verdict, "unknown");
-    assert.deepEqual(await askChain(src, { intent: intent(), txId: "TX", lastValidRound: "100" }), {
+    assert.equal((await askChain(src, { intent: intent(), txId: null, firstValidRound: "50", lastValidRound: "100" })).verdict, "unknown");
+    assert.equal((await askChain(src, { intent: intent(), txId: "TX", firstValidRound: "50", lastValidRound: null })).verdict, "unknown");
+    assert.equal(
+      (await askChain(undefined, { intent: intent(), txId: "TX", firstValidRound: "50", lastValidRound: "100" })).verdict,
+      "unknown",
+    );
+    assert.deepEqual(await askChain(src, { intent: intent(), txId: "TX", firstValidRound: "50", lastValidRound: "100" }), {
       verdict: "absent_final",
       observedRound: "101",
     });
     src.answer = "absent_window_open";
-    assert.equal((await askChain(src, { intent: intent(), txId: "TX", lastValidRound: "100" })).verdict, "absent_window_open");
+    assert.equal(
+      (await askChain(src, { intent: intent(), txId: "TX", firstValidRound: "50", lastValidRound: "100" })).verdict,
+      "absent_window_open",
+    );
   });
 
   test("A3: an abandoned claim keeps its exposure: later payments are limited as if it may still settle", async () => {
@@ -1348,5 +1358,85 @@ describe("Task 005.4.1: round-based void evidence (A1) and outstanding exposure 
       ["policy denied", { ...base, state: "rejected", authorization: { ...allow, decision: "deny" } }, false],
     ];
     for (const [name, rec, want] of cases) assert.equal(holdsExposure(rec as Parameters<typeof holdsExposure>[0]), want, name);
+  });
+
+  test("Gate A1.1: absence is final only if the source searched the whole [firstValid, lastValid] window and is synced through it", async () => {
+    const x = await lostAfterSigning();
+    x.setNow(pastWallClock);
+    const chain = x.chainEvidence as MockChainEvidence;
+    const t = journalOf(x.home).payments[0].transaction;
+    const fv = BigInt(t.firstValid);
+    const lv = BigInt(t.lastValid);
+    const S = (n: bigint) => String(n);
+    const insufficient: [string, ChainObservation][] = [
+      ["generic 404: no searched range", { status: "absent", observedRound: S(lv + 10n), searchedFromRound: null, searchedToRound: null }],
+      [
+        "search starts after firstValid",
+        { status: "absent", observedRound: S(lv + 10n), searchedFromRound: S(fv + 1n), searchedToRound: S(lv + 10n) },
+      ],
+      [
+        "search ends before lastValid",
+        { status: "absent", observedRound: S(lv + 10n), searchedFromRound: S(fv), searchedToRound: S(lv - 1n) },
+      ],
+      [
+        "lagging source: synced below the end of its claimed search",
+        { status: "absent", observedRound: S(lv + 1n), searchedFromRound: S(fv), searchedToRound: S(lv + 5n) },
+      ],
+      ["malformed range", { status: "absent", observedRound: S(lv + 10n), searchedFromRound: "x", searchedToRound: S(lv) }],
+    ];
+    for (const [name, observation] of insufficient) {
+      chain.observation = observation;
+      await assert.rejects(x.coordinator.resolveSigningClaim(PID, VOID), payErr("CHAIN_ABSENCE_UNPROVEN"), name);
+    }
+    const rec = journalOf(x.home).payments[0];
+    assert.ok(rec.signingClaim, "unresolved state preserved");
+    assert.deepEqual(rec.claimResolutions, []);
+    chain.observation = { status: "absent", observedRound: S(lv + 1n), searchedFromRound: S(fv), searchedToRound: S(lv) };
+    assert.equal((await x.coordinator.resolveSigningClaim(PID, VOID)).reason, "VOID_EXPIRED_ABSENT");
+  });
+
+  test("Gate A1.2: unresolved, abandoned and signed-unsettled exposure survives the UTC day change and a new session; confirmed spending does not", async () => {
+    const pol = new StaticPolicySource(policy({ maxPerSession: "1000000", maxPerDay: "100000" }));
+    const dayEnd = Math.floor(NOW / 86_400) * 86_400 + 86_400; // next UTC midnight
+    const scenario = async (kind: "unknown_claim" | "abandoned" | "confirmed") => {
+      const home = tempHome();
+      let now = dayEnd - 60; // 23:59 UTC
+      const backend = new MockSigningBackend();
+      if (kind !== "confirmed") backend.failAfterSigning = timeout();
+      const s1 = makeCoordinator({ home, policySource: pol, sessionId: "s1", backend, now: () => now });
+      const first = intent({ paymentId: "pay-utc-0001", amount: "80000", createdAt: now, expiresAt: now + 90 });
+      if (kind === "confirmed") assert.equal((await s1.coordinator.pay(first)).state, "confirmed");
+      else await assert.rejects(s1.coordinator.pay(first), payErr("SIGNING_OUTCOME_UNKNOWN"));
+      if (kind === "abandoned") await s1.coordinator.resolveSigningClaim("pay-utc-0001", ABANDON);
+      now = dayEnd + 60; // 00:01 UTC the next day, and a NEW session
+      const s2 = makeCoordinator({ home, policySource: pol, sessionId: "s2", now: () => now });
+      const second = intent({
+        paymentId: "pay-utc-0002",
+        requestId: "req-utc-0002",
+        rentalId: "rnt_utc2",
+        amount: "50000",
+        createdAt: now,
+        expiresAt: now + 90,
+      });
+      return s2.coordinator.pay(second);
+    };
+    for (const kind of ["unknown_claim", "abandoned"] as const) {
+      await assert.rejects(
+        scenario(kind),
+        (e: unknown) => e instanceof PaymentError && e.message.includes("OVER_DAILY_LIMIT"),
+        `${kind}: 80000 outstanding + 50000 > 100000 even on the next UTC day in a new session`,
+      );
+    }
+    assert.equal((await scenario("confirmed")).state, "confirmed", "confirmed spending from yesterday is history, not risk");
+  });
+
+  test("Gate A1.2: isOutstanding separates outstanding exposure from confirmed spending", () => {
+    const allow = { decision: "allow" as const, reasons: [] as string[], policyHash: "0".repeat(64), decidedAt: NOW };
+    const r = (state: string, extra: object = {}) => ({ state, authorization: allow, signature: null, outcome: null, ...extra }) as never;
+    assert.equal(isOutstanding(r("unknown")), true);
+    assert.equal(isOutstanding(r("submitted")), true);
+    assert.equal(isOutstanding(r("rejected", { outcome: { code: "SIGNING_ABANDONED", evidence: null, at: NOW } })), true);
+    assert.equal(isOutstanding(r("confirmed")), false);
+    assert.equal(holdsExposure(r("confirmed")), true, "confirmed still counts toward its own day");
   });
 });

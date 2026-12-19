@@ -31,12 +31,22 @@ export interface SignerAudit {
  */
 export interface ChainObservation {
   status: "absent" | "present" | "unknown";
-  /** Decimal round the answer refers to; required for "absent" to count as final. */
+  /**
+   * Round through which the source is SYNCHRONIZED (e.g. the indexer's own current-round in the
+   * same response). Required for "absent" to count as final.
+   */
   observedRound: string | null;
+  /**
+   * Gate A1.1: the round range the source actually SEARCHED for the txId. "absent" is final only if
+   * it covers the whole validity window [firstValid, lastValid] and the source is synchronized
+   * through its end. A generic 404, a lookup without a range, or a partial range is not evidence.
+   */
+  searchedFromRound: string | null;
+  searchedToRound: string | null;
 }
 export type ChainVerdict = "absent_final" | "absent_window_open" | "present" | "unknown";
 export interface ChainEvidence {
-  observe(q: { intent: PaymentIntent; txId: string; lastValidRound: string }): Promise<ChainObservation>;
+  observe(q: { intent: PaymentIntent; txId: string; firstValidRound: string; lastValidRound: string }): Promise<ChainObservation>;
 }
 
 /**
@@ -61,17 +71,24 @@ const ROUND = /^(0|[1-9][0-9]{0,19})$/;
 /** Classify a chain observation against the journaled lastValid round (fail closed). */
 export async function askChain(
   src: ChainEvidence | undefined,
-  q: { intent: PaymentIntent; txId: string | null; lastValidRound: string | null },
+  q: { intent: PaymentIntent; txId: string | null; firstValidRound: string | null; lastValidRound: string | null },
 ): Promise<{ verdict: ChainVerdict; observedRound: string | null }> {
-  if (!src || !q.txId || !q.lastValidRound || !ROUND.test(q.lastValidRound)) return { verdict: "unknown", observedRound: null };
+  if (!src || !q.txId || !q.lastValidRound || !ROUND.test(q.lastValidRound) || !q.firstValidRound || !ROUND.test(q.firstValidRound))
+    return { verdict: "unknown", observedRound: null };
   let o: ChainObservation;
   try {
-    o = await src.observe({ intent: q.intent, txId: q.txId, lastValidRound: q.lastValidRound });
+    o = await src.observe({ intent: q.intent, txId: q.txId, firstValidRound: q.firstValidRound, lastValidRound: q.lastValidRound });
   } catch {
     return { verdict: "unknown", observedRound: null };
   }
   const round = typeof o?.observedRound === "string" && ROUND.test(o.observedRound) ? o.observedRound : null;
   if (o?.status === "present") return { verdict: "present", observedRound: round };
   if (o?.status !== "absent" || round === null) return { verdict: "unknown", observedRound: round };
-  return { verdict: BigInt(round) > BigInt(q.lastValidRound) ? "absent_final" : "absent_window_open", observedRound: round };
+  if (!(BigInt(round) > BigInt(q.lastValidRound))) return { verdict: "absent_window_open", observedRound: round };
+  // Gate A1.1: the search must cover [firstValid, lastValid] and the source must be synced through it
+  const from = typeof o.searchedFromRound === "string" && ROUND.test(o.searchedFromRound) ? BigInt(o.searchedFromRound) : null;
+  const to = typeof o.searchedToRound === "string" && ROUND.test(o.searchedToRound) ? BigInt(o.searchedToRound) : null;
+  const covered =
+    from !== null && to !== null && from <= BigInt(q.firstValidRound) && to >= BigInt(q.lastValidRound) && BigInt(round) >= to;
+  return { verdict: covered ? "absent_final" : "unknown", observedRound: round };
 }
