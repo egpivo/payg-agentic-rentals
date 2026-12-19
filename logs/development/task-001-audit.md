@@ -440,3 +440,37 @@ The real-process resolution test now also checks the recorded `signerVerdict`. T
 All earlier payment tests now run on real transactions.
 
 **Constraints kept.** No production signer, no keys, no `testnet.env`, no real signatures, no facilitator, no network, no deployment. Rental lifecycle code untouched.
+
+## Task 005.4.1 — Payment safety closeout (2026-12-19)
+
+Scope limited to four blockers on PR #4 (owner master plan, Track A).
+
+**A1 — rounds vs wall clock.**
+- Finding: `void_expired` relied on `now > intent.expiresAt + 120 s` plus a source-labelled `absent_final`. With `MAX_ROUND_SEC = 5` this is an estimate, not proof.
+- Change:
+  - `ChainEvidence.observe` returns `{status, observedRound}` for the journaled txId;
+  - the coordinator classifies `absent_final` only if `observedRound > lastValid`;
+  - new refusals `ROUND_WINDOW_OPEN` and `NO_TRANSACTION_BOUND`;
+  - `claimResolutions[].chainObservedRound` is recorded.
+- The wall-clock check remains a precondition only.
+
+**A2 — signature verification.**
+- Finding: `checkSignedPayment` accepted any 64-byte value.
+- Change: Ed25519 verification over `"TX" ‖ msgpack(txn)` with the sender key (= `intent.payer`); msig, lsig and rekey are refused.
+- The mock backend signs with an ephemeral test key: random per run, env-inherited by child workers, never persisted. `PAYER` in the fixtures is derived from it.
+
+**A3 — exposure.**
+- Finding: `rejected` (including `SIGNING_ABANDONED`) was excluded from cumulative limits.
+- Change: `holdsExposure()` keeps abandoned claims and signed-then-rejected records counted; only evidence releases exposure (definitive failure, `reauthorize`, `void_expired`).
+
+**A4 — test stability.**
+- The 31-failure run was not reproduced.
+- Found: a disk at 100% and 10,160 leaked test temp dirs (1.5 GB) causing `ENOSPC` in an unrelated suite. Both test helpers now remove their temp dirs on exit.
+- The original cause is still **unresolved** (disk exhaustion is a hypothesis).
+
+**Tests.**
+- 7 new tests: A1 ×3 (round window, unusable rounds, classifier), A2 ×1 (six forged or mis-keyed signatures), A3 ×3 (abandoned exposure, release by `void_expired`, classification table).
+- The restart, leak and signed-check tests now use real signatures.
+- Full suite: 314/314, three consecutive local runs (`--test-concurrency=1`, as in CI) with logs; typecheck, lint, build, audit and `git diff --check` clean.
+
+**Constraints kept.** No production signer, no wallet secrets, no `testnet.env`, no facilitator, no network, no transactions, no deployment. Rental lifecycle code untouched; Task 006 documents not committed here.

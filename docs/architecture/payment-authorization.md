@@ -169,7 +169,7 @@ Once `SigningBackend.sign()` has been invoked, a throw does **not** prove that n
 |---|---|---|---|
 | `abandon` | `ownerAcknowledgesSignatureMayExist: true` and an evidence reference | Only the preconditions; it removes the ability to sign and asserts nothing about the chain | — |
 | `reauthorize` | `ownerConfirmsNoSignatureExists: true` and an evidence reference | Intent unexpired **and** `SignerAudit.verdict = "no_signature"`, meaning the signer guarantees it never produced and never will produce a signature for this intent | `REAUTHORIZE_INTENT_EXPIRED`; `REAUTHORIZE_EVIDENCE_INSUFFICIENT` for `signature_exists`, `unknown`, a missing audit source, or a throw or garbage answer |
-| `void_expired` | `ownerConfirmsChainChecked: true` and an evidence reference | `now > intent.expiresAt + VOID_GRACE_SEC` (120 s) **and** `ChainEvidence.verdict = "absent_final"` | `VALIDITY_WINDOW_OPEN` (the chain is not even asked); `CHAIN_ABSENCE_UNPROVEN`; `PAYMENT_ON_CHAIN` (reconcile, do not resolve) |
+| `void_expired` | `ownerConfirmsChainChecked: true` and an evidence reference | **Since Task 005.4.1:** the journaled transaction (txId, lastValid) exists, **and** a chain observation reports the txId absent **at a round strictly greater than lastValid** (classified by the coordinator, §6e). `now > intent.expiresAt + VOID_GRACE_SEC` is only a cheap precondition, never sufficient | `VALIDITY_WINDOW_OPEN` (the chain is not asked); `NO_TRANSACTION_BOUND`; `ROUND_WINDOW_OPEN` (absent, but round ≤ lastValid); `CHAIN_ABSENCE_UNPROVEN`; `PAYMENT_ON_CHAIN` (reconcile, do not resolve) |
 
 **Chain absence is never evidence for `reauthorize`.** Inside the window, absence is only temporary, and a signature that exists could still land. After the window, `void_expired` works because any signature produced for the intent can no longer be valid. That relies on the **backend validity contract**: a transaction signed for an intent must have its validity end (`lastValid`) no later than `intent.expiresAt`.
 
@@ -274,6 +274,57 @@ A mismatch in the backend's output means something was signed that was not autho
 - **After signing.** `signature.txId` must equal `transaction.txId`. `signature.paymentGroupB64` holds the x402 `paymentGroup` (the unsigned fee-payer transaction plus the signed payment), which is submitted and resubmitted unchanged.
 - **Signed payments are never rebuilt.** Recovery uses the stored bytes even if the chain anchor has moved; this is tested. Re-authorizing an **unsigned** payment (after a pre-backend refusal or an owner `reauthorize`) builds a new plan, and history records `replaces unsigned plan <old txId>`.
 
+## 6e. Payment safety closeout (Task 005.4.1)
+
+### A1. Chain rounds, not wall-clock time, close a transaction's window
+Five different times are kept apart:
+- **intent `expiresAt`** (wall clock; the payment request's deadline);
+- **authorization `expiresAt`** (wall clock, 60 s; the authorization's own lifetime);
+- **transaction `firstValid` / `lastValid`** (chain rounds, journaled with the plan);
+- **the observed chain round** (from the evidence source).
+
+`MAX_ROUND_SEC = 5` is a **planning estimate** used to choose `lastValid`. It is not a guarantee, and nothing treats it as proof that a window has closed.
+
+`ChainEvidence` now returns a raw observation `{ status: absent | present | unknown, observedRound }` for the exact journaled txId. The coordinator classifies it:
+- `absent` with `observedRound > lastValid` → `absent_final`;
+- `absent` with `observedRound ≤ lastValid` → `absent_window_open` (refused: `ROUND_WINDOW_OPEN`);
+- a missing or malformed round, a throw, or an unknown answer → `unknown`.
+
+A record without a journaled transaction cannot be voided (`NO_TRANSACTION_BOUND`). The deciding round is recorded in `claimResolutions[].chainObservedRound`.
+
+**Remaining trust:** the observation source must answer txId presence and current round from one consistent view, for example an indexer search that carries its own `current-round` [V Phase 1 server pattern]. No production source is implemented yet.
+
+### A2. Signed transactions are cryptographically verified
+`checkSignedPayment` verifies the Ed25519 signature over Algorand's signing message `"TX" ‖ msgpack(txn)`, against the sender's public key. The bytes are identical to the authorized bytes, and their sender was validated as `intent.payer`.
+
+Refused: multisig, logicsig, rekeyed `authAddress`, a wrong key, a wrong message, a modified signature, and forged 64-byte values. Each is a `TXN_SIGNATURE_INVALID` ambiguous outcome, and the claim is kept.
+
+The mock backend now signs with an **ephemeral test-only Ed25519 key**: 32 random bytes per test run, in memory and in the test process environment only. Child processes of the same run inherit it. It is never written to disk or reused. There is still no production signer.
+
+### A3. Financial exposure is separate from workflow state
+`holdsExposure(record)` decides what counts against the per-session and per-day limits:
+- every live or confirmed state;
+- **abandoned claims** (`SIGNING_ABANDONED`: a signature may exist);
+- **any rejected record whose signed bytes exist**, because a rejection by a provider or facilitator does not destroy bytes that remain valid until `lastValid`.
+
+Exposure is released only by evidence:
+- a definitive signing failure;
+- `reauthorize` (the signer guarantees no signature exists);
+- `void_expired` (the chain is past `lastValid`, and the transaction is absent).
+
+Before this change, an abandoned 0.08 payment stopped counting, so a further 0.05 fit under a 0.10 session cap. It is now refused (`OVER_SESSION_LIMIT`).
+
+**Open:** a signed-then-rejected record has no evidence path that releases its exposure yet. It stays counted. This is conservative.
+
+### A4. Test stability
+- The earlier unexplained run (31 failures right after `npm ci`, output not kept) **could not be reproduced**.
+- During this closeout, one run failed with `ENOSPC: no space left on device` in an unrelated suite (`secrets-store`). At that time:
+  - the disk had less than 2 GiB free;
+  - `$TMPDIR` held 10,160 leaked `payg-*` test directories (1.5 GB), because the test helpers never removed their temp dirs.
+- Fix: both helpers now register their temp dirs and remove them when the test process exits. After that, three consecutive full runs passed and left 0 leftover dirs. Logs, with node version, OS and free space, are kept locally.
+- **Hypothesis, not proven:** the original 31-failure run had the same cause (disk exhaustion). It stays **unresolved**.
+- Ad-hoc runs with default parallel test files (no `--test-concurrency=1`) are also not equivalent to CI and should not be used for stability judgements.
+
 ## 7. Future MCP integration (not implemented)
 A future `activate_rental({rentalId, paymentId})` tool, behind an explicit `pay` capability, would:
 - build the intent from the stored reservation and a freshly fetched quote;
@@ -284,7 +335,7 @@ It would never accept or return transaction bytes, keys or authorizations. Appro
 
 ## 8. Security limitations
 - **No production signer.** Since 005.4 the transactions are real SDK-encoded Algorand transactions, but the mock backend's "signature" is an HMAC, not Ed25519: it would never verify on chain, and no key exists. The submitter adapter to the provider does not exist yet. A production `ChainParamsSource` (algod) does not exist either.
-- **Trusted chain anchor.** `lastValid` is bounded from the anchor (round and block time). A chain source that reports a round **higher** than the real one could stretch validity. Production should cross-check the anchor (two algod sources, or the block header's timestamp). A network stall longer than `MAX_ROUND_SEC` per round also extends wall-clock validity.
+- **Trusted chain anchor.** `lastValid` is bounded from the anchor (round and block time). A chain source that reports a round **higher** than the real one could stretch validity. Production should cross-check the anchor (two algod sources, or the block header's timestamp). A network stall longer than `MAX_ROUND_SEC` per round also extends wall-clock validity. Since Task 005.4.1 this affects only *planning*; voiding requires chain-round evidence (§6e A1).
 - **Signature not verified.** `checkSignedPayment` checks the structure and byte identity, not Ed25519 validity (mock signatures). A production guard should verify the signature against `intent.payer`.
 - **Signed bytes on disk.** `payments.json` is permission-restricted, not encrypted; signed but unsubmitted bytes are sensitive (anyone who reads them could submit them).
 - **Authorizations are lost on restart.** They are in-memory by design, so re-authorization uses the policy current at restart time.
