@@ -46,7 +46,7 @@ Tracks A (payment) and C (composition, mock settlement) run in parallel; they me
 | 005.5 | Local TestNet signer (encrypted keystore, operator unlock) behind GuardedSigner; trusted chain params; x402 submitter | Gate A1 ✔ | IN_PROGRESS | — | — | — | Gate A2: offline signer + adapter acceptance (ephemeral keys) | — | — | 005.6 |
 | 005.6 | `activate_rental`, `operate_device`, `release_rental` | Gate A2 | NOT_STARTED | — | — | — | Gate A3: one provider reserve → pay → use → release via MCP (mock, then approved TestNet) = **fallback demo** | Gate A2 | — | 009.1 |
 | **006.1** | Revised MVP spec, ADRs, roadmap, 007.1 spec | 006 | APPROVED (merge recorded in the next roadmap update) | — | PR #5 | — | Gate B1 ✔ (2026-12-19) | — | — | 007.1 |
-| 007.1 | Chain-independent composition domain | Gate B1 ✔ | READY_FOR_REVIEW | VERIFIED_MOCK (pending CI) | `feat/composition-domain`, PR #7 (draft) | `6738b18` | Gate C1: domain invariant tests pass | Gate B1 | — | 007.3 |
+| 007.1 | Chain-independent composition domain | Gate B1 ✔ | READY_FOR_REVIEW | VERIFIED_MOCK (CI 50437215479 PR + 50437211601 push on `6a3ead3`, 384/384; earlier 50434394603) | `feat/composition-domain`, PR #7 (draft) | `6738b18`, `6a3ead3` | Gate C1: domain invariant tests pass | Gate B1 | — | 007.3 |
 | 007.2 | Independent provider configuration (3 instances) | Gate B1 ✔ | IN_PROGRESS | — | — | — | Gate C2: 3 providers concurrently, no shared state | Gate B1 | — | 007.3 |
 | 007.3 | Generic Composite Provider + orchestration (mock settlement) | C1, C2 | NOT_STARTED | — | — | — | Gate C3: composite lifecycle end-to-end (mock) | — | — | 007.4 |
 | 007.4 | Depth-two composition (mock) | C3 | NOT_STARTED | — | — | — | Gate C4: depth two through the same abstraction | — | — | 008.3 |
