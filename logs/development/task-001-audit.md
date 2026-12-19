@@ -518,3 +518,9 @@ Scope limited to four blockers on PR #4 (owner master plan, Track A).
 - Full suite 347/347 locally; typecheck, lint, build, `npm audit` (0), `git diff --check` clean. Initial CI 50434441572 success; closeout CI recorded in the PR.
 - Verification status: **VERIFIED_OFFLINE** (not VERIFIED_TESTNET). Live use still needs Gate E1.
 - Closeout CI: run 50437236619 on `76353fa`, success.
+
+## Task 005.7 — live network adapters, offline verified (Gate A4) — 2026-12-19
+- Branch `feat/live-adapters` from `4d46b6a`. New `apps/rental-mcp/src/payments/live/` (algod ChainParamsSource, HTTP ProviderTransport, HTTP indexer search client, facilitator adapter, USDC readiness + opt-in builder/validator, `createLiveAdapters`) and gated operator CLI `cli/usdc-optin.ts`.
+- Offline only: tests use local node:http servers on 127.0.0.1 and injected fetch; no algod/indexer/facilitator contacted, no wallet file read, no opt-in, no payment, ephemeral keys only.
+- Fixed TestNet genesis hash constant to `SGO1GKSzyE7IEPItTxCByw9x8FmnrCDexi9/cOUJOiI=` (identical to PR #9's replacement; test asserts equality with @x402/avm).
+- Local: typecheck, lint, build, full suite 375/375, `npm audit` 0, `git diff --check` clean. Status VERIFIED_OFFLINE; live use requires Gate E1.

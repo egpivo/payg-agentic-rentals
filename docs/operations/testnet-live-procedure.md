@@ -2,12 +2,12 @@
 
 > **STATUS: NOT EXECUTED.** This is a plan only. No step below may be run until the owner gives **explicit written approval at Gate E1** for this exact procedure (date, operator, amount and accounts recorded in the audit log). Approval of Gate A2 (Task 005.5, offline) does **not** approve any live step.
 
-Network: **Algorand TestNet only** (genesis `SGO1GKSzyE7IEPItTxCByw9x8FmnrCDe1J4hfqaZv6I=`, `testnet-v1.0`). MainNet is refused by the keystore, the signing backend and the evidence adapter; do not attempt to work around this.
+Network: **Algorand TestNet only** (genesis `SGO1GKSzyE7IEPItTxCByw9x8FmnrCDexi9/cOUJOiI=`, `testnet-v1.0`). MainNet is refused by the keystore, the signing backend and the evidence adapter; do not attempt to work around this.
 Asset: TestNet USDC, ASA **10458941**. Amount: one payment ≤ the P9 per-tx cap (0.05 USDC = 50000 base units).
 
 ## 0. Preconditions (all required)
 1. Gate E1 approval recorded in `logs/development/task-001-audit.md` naming this file and its commit.
-2. A production `ChainParamsSource` (algod) and an HTTP `ProviderTransport` exist, are reviewed and merged (not part of Task 005.5).
+2. The Task 005.7 live adapters (`createLiveAdapters`: algod `ChainParamsSource`, HTTP `ProviderTransport`, indexer client, facilitator client, USDC readiness) are reviewed and merged (Gate A4). They are verified offline only.
 3. The operator works on their own machine, in a terminal (TTY). No CI, no agent session holds the passphrase.
 4. The existing Phase 0 wallet file (`~/.payg-phase0/testnet.env`) is **not** used or read by this procedure.
 5. Spending policy: per-tx 50000, session ≤ 200000, allow-list = the provider's recipient and ASA 10458941 only.
@@ -26,7 +26,14 @@ node --import tsx apps/rental-mcp/src/cli/keystore-create.ts --out ~/.payg-signe
 - USDC: after step 3, obtain ≤ 0.10 TestNet USDC from the Circle faucet. This is the **maximum exposure** of the run.
 
 ## 3. Opt-in to USDC ASA 10458941
-- A 0-amount `axfer` to self for ASA 10458941, signed with the same keystore. This needs an opt-in helper that is **not** implemented (the keystore backend only signs intent-bound payments behind `GuardedSigner`); it must be reviewed before Gate E1, or the opt-in is done with a reviewed external tool that the owner approves explicitly.
+- Only with Gate E1 approval recorded. Operator, in a TTY:
+```
+node --import tsx apps/rental-mcp/src/cli/usdc-optin.ts --i-have-gate-e1-approval \
+  --keystore ~/.payg-signer/testnet.keystore.json --confirm-address <ADDR from step 1> \
+  --algod <approved TestNet algod https URL> --timeout-ms 10000
+```
+- The CLI verifies TestNet genesis (MainNet refused), checks readiness (funded, not already opted in), builds and validates a 0-amount axfer to self for ASA 10458941 with a round-based window, signs once, locks the key and submits once. It never retries or re-signs; an `unknown` outcome prints the txId for checking on chain.
+- Then confirm readiness (`UsdcAccountReadiness`: opted in, USDC ≥ amount) before step 5.
 - Evidence: opt-in txId and confirmed round.
 
 ## 4. Unlock

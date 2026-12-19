@@ -33,7 +33,7 @@ import { intentHash, type PaymentIntent } from "./intent.ts";
 /** Networks this code will build for. Only TestNet; MainNet is intentionally absent. */
 export const NETWORKS: Readonly<Record<string, { genesisHashB64: string; genesisId: string; usdcAsaId: bigint }>> = {
   "algorand:SGO1GKSzyE7IEPItTxCByw9x8FmnrCDe": {
-    genesisHashB64: "SGO1GKSzyE7IEPItTxCByw9x8FmnrCDe1J4hfqaZv6I=",
+    genesisHashB64: "SGO1GKSzyE7IEPItTxCByw9x8FmnrCDexi9/cOUJOiI=",
     genesisId: "testnet-v1.0",
     usdcAsaId: 10458941n,
   },

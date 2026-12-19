@@ -225,7 +225,7 @@ Code: `apps/rental-mcp/src/payments/algorand.ts`, using `@algorandfoundation/alg
 ### Construction (`buildPaymentGroup(intent, chainView, now, limits)`)
 | Item | Value |
 |---|---|
-| Network | `NETWORKS` registry. **TestNet only**: genesis hash `SGO1GKSzyE7IEPItTxCByw9x8FmnrCDe1J4hfqaZv6I=`, genesis id `testnet-v1.0`; the CAIP-2 reference is its prefix. MainNet is absent, so it is refused |
+| Network | `NETWORKS` registry. **TestNet only**: genesis hash `SGO1GKSzyE7IEPItTxCByw9x8FmnrCDexi9/cOUJOiI=`, genesis id `testnet-v1.0`; the CAIP-2 reference is its prefix. MainNet is absent, so it is refused |
 | Group, with a fee payer (x402 `extra.feePayer`, now `intent.feePayer`) | `[fee-payer pay: sender = receiver = feePayer, 0 ALGO, fee = Σ max(feePerByte × size, minFee)]`, then `[payer axfer, fee 0]`, with a group id. `paymentIndex = 1`. Phase 0 shape (axfer fee 0, group fee 2000 µALGO) |
 | Group, without a fee payer | A single axfer whose fee the payer pays. Allowed only under an explicit `maxPayerFee`; the **default ceiling is 0**, so it is refused |
 | Payment | `axfer`, sender = `intent.payer`, receiver = `intent.recipient`, ASA = the network's USDC (**10458941**), amount = `BigInt(intent.amount)`. Must be in `[1, 2^64−1]`; no `Number` conversion anywhere |
@@ -383,6 +383,22 @@ The owner approved the encrypted keystore for the MVP and accepted the documente
 | Signed bytes persisted before submission | adapter refuses unless the journal holds `submitted` + identical bytes | "persist-before-submit" tests |
 
 Fixed during closeout: (1) scrypt floor 2^14 → 2^15; (2) a non-canonical address (valid checksum but non-zero padding bits in the last character) could pass the old intent check; it is now refused.
+
+## 6g. Live network adapters, offline verified (Task 005.7, Gate A4)
+
+All in `apps/rental-mcp/src/payments/live/`; assembled only by `createLiveAdapters({ live: true, network: TestNet, algodUrl, indexerUrl, facilitatorUrl, providerUrls, timeoutMs, ... })`. Nothing selects them by default. Every URL and timeout is explicit (no public-endpoint default); https only (http only on loopback, for local mocks); redirects refused.
+
+| Component | Behaviour |
+|---|---|
+| `AlgodChainParamsSource` | `GET /versions`, `/v2/transactions/params`, `/v2/blocks/{last-round}`; genesis hash **and** id must be TestNet on all three (MainNet refused by name); anchor = chain round + that block's timestamp; firstValid/lastValid from rounds; min-fee ∈ [1000, 5000], fee-per-byte ≤ cap; stale anchor, timeout, non-200, malformed → refusal (`ChainParamsError`), never a default view. |
+| `HttpProviderTransport` | `POST /rentals/{id}/activate` with `PAYMENT-SIGNATURE` (= @x402/core encoding) and `X-Renter-Key`; provider allow-list; header computed once per txId and resent byte-identically; a different payload for a known txId is refused. 200+same txId+confirmed → settled; 202/other txId/timeout/redirect → pending; any error status → refusal **non-definitive** (bytes were disclosed; only chain evidence after lastValid may close the payment). |
+| `HttpIndexerSearchClient` | Identity per search (`/health` healthy + `/v2/blocks/{round}` TestNet genesis); `GET /v2/transactions?txid&min-round&max-round`; current-round from the same response; 404/5xx/timeout/next-token (partial)/wrong network → throw → `unknown`. Lagging indexer → absent_window_open (A1.1 unchanged). |
+| `HttpFacilitatorAdapter` | Same wire format as @x402/core `HTTPFacilitatorClient` (verified by test); settle once, never retried; settled only for `success` + the expected txId; otherwise `unknown`. |
+| `UsdcAccountReadiness` | algod `/v2/accounts/{addr}` after the TestNet identity check: funded, ALGO ≥ min-balance + reserve, opted in to 10458941, not frozen, USDC ≥ needed; doubt → `unknown`. |
+| `buildUsdcOptIn` / `validateUsdcOptIn` | Unsigned 0-amount axfer to self for ASA 10458941, TestNet, round window, fee ≤ 5000, no close/clawback/rekey/lease/group; byte-level validator. |
+| `cli/usdc-optin.ts` | Only signer/submitter of an opt-in. Refuses (exit 2, before any file or network access) without `--i-have-gate-e1-approval` and all of `--keystore --confirm-address --algod --timeout-ms`; one submission, no retry/re-sign. Tests run its logic only against a local mock algod. |
+
+TestNet genesis hash corrected to `SGO1GKSzyE7IEPItTxCByw9x8FmnrCDexi9/cOUJOiI=` (equal to @x402/avm `ALGORAND_TESTNET_GENESIS_HASH`, asserted by test). Status: **VERIFIED_OFFLINE**; live use requires Gate E1.
 
 ## 7. Future MCP integration (not implemented)
 A future `activate_rental({rentalId, paymentId})` tool, behind an explicit `pay` capability, would:
