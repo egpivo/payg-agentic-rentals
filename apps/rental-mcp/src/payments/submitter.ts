@@ -10,6 +10,9 @@ export interface SubmitRequest {
   txId: string;
   signedTxnB64: string;
   intent: PaymentIntent;
+  /** x402 paymentGroup (base64): the fee payer txn(s) unsigned + the signed payment (Task 005.4). */
+  paymentGroupB64: string[];
+  paymentIndex: number;
 }
 
 /** `rejected` must only be returned when it is certain the transaction can never execute. */

@@ -3,8 +3,11 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { Redactor, stderrLogger } from "../src/log.ts";
 import {
+  buildPaymentGroup,
   type ChainEvidence,
+  type ChainParamsSource,
   type ChainVerdict,
+  type ChainView,
   GuardedSigner,
   MockSigningBackend,
   PaymentAuthority,
@@ -29,6 +32,11 @@ export const ASA = "10458941";
 export const PAYER = "IH5PMMLNOSN7LVXVFN37MZBCMF5ZQALZXTEJIPKBV7P6HST6JIT3RBGEKU";
 export const RECIPIENT = "VRCQ32CWGQVZIIUWZQGW26VIRTJPLTFPEM4KMFPZ3WSKRW5WH723ZSRMGI";
 export const OTHER = "ZQROFSY6EJVL73V2HQERXMMEAANDJTGMPR2DIOBLZBPWVLGBNOSCD7W7OE";
+/** Fee payer (facilitator) of the sponsored group, as in Phase 0 (axfer fee 0). Random-derived. */
+export const FEE_PAYER = "3EKMVQCJPVY4YGOQAHIXEYLJEYT6U7HSN6IJRPSBADABFKMXQRKRTFGXKI";
+export const TESTNET_GENESIS_B64 = "SGO1GKSzyE7IEPItTxCByw9x8FmnrCDe1J4hfqaZv6I=";
+/** Round anchor used by default: an (arbitrary) TestNet round, produced 2 s before NOW. */
+export const ANCHOR_ROUND = 70_301_000n;
 export const NOW = 1_800_000_000;
 
 export const policy = (over: Partial<SpendingPolicy> = {}): SpendingPolicy => ({
@@ -57,8 +65,30 @@ export const intent = (over: Partial<PaymentIntent> = {}): PaymentIntent => ({
   expiresAt: NOW + 90,
   purpose: "rental_activation",
   createdAt: NOW,
+  feePayer: FEE_PAYER,
   ...over,
 });
+
+/** Unsigned plan for an intent from the default mock chain view (real SDK encoding). */
+export const planFor = (i: PaymentIntent, now = NOW, view?: ChainView) => buildPaymentGroup(i, view ?? new MockChainParams().current, now);
+
+/** TEST ONLY chain parameters (no algod, no network). Mutable for tests. */
+export class MockChainParams implements ChainParamsSource {
+  calls = 0;
+  fail: Error | null = null;
+  current: ChainView = {
+    genesisHashB64: TESTNET_GENESIS_B64,
+    genesisId: "testnet-v1.0",
+    anchor: { round: ANCHOR_ROUND, timeSec: NOW - 2 },
+    minFee: 1000n,
+    feePerByte: 0n,
+  };
+  async view(): Promise<ChainView> {
+    this.calls++;
+    if (this.fail) throw this.fail;
+    return { ...this.current, anchor: { ...this.current.anchor } };
+  }
+}
 
 type Behavior = (req: SubmitRequest) => Promise<SubmitResult>;
 
@@ -139,6 +169,7 @@ export function makeCoordinator(opts: {
   syncDir?: (dir: string) => Promise<void>;
   signerAudit?: SignerAudit;
   chainEvidence?: ChainEvidence;
+  chain?: ChainParamsSource;
 }) {
   const lines: string[] = [];
   const redactor = new Redactor();
@@ -152,6 +183,7 @@ export function makeCoordinator(opts: {
   const submitter = opts.submitter ?? new MockSubmitter();
   const signerAudit = opts.signerAudit ?? new MockSignerAudit({ backend });
   const chainEvidence = opts.chainEvidence ?? new MockChainEvidence();
+  const chain = opts.chain ?? new MockChainParams();
   const coordinator = new PaymentCoordinator({
     journal,
     policy: policySource,
@@ -165,8 +197,9 @@ export function makeCoordinator(opts: {
     redactor,
     signerAudit,
     chainEvidence,
+    chain,
   });
-  return { coordinator, journal, authority, signer, backend, submitter, lines, redactor, signerAudit, chainEvidence };
+  return { coordinator, journal, authority, signer, backend, submitter, lines, redactor, signerAudit, chainEvidence, chain };
 }
 
 /**

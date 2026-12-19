@@ -125,6 +125,8 @@ export const Authorization = z.strictObject({
   paymentId: z.string(),
   intentHash: z.string().regex(/^[0-9a-f]{64}$/),
   policyHash: z.string().regex(/^[0-9a-f]{64}$/),
+  /** Task 005.4: sha256 of the exact unsigned transaction group + anchor (planHash). */
+  txnHash: z.string().regex(/^[0-9a-f]{64}$/),
   decidedAt: z.number().int(),
   expiresAt: z.number().int(),
   /** HMAC-SHA256 by the authority's in-memory key. Not valid across restarts (re-authorize). */

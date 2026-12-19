@@ -26,14 +26,24 @@ export interface SignerAudit {
  */
 export type ChainVerdict = "absent_final" | "present" | "unknown";
 export interface ChainEvidence {
-  verdict(q: { intent: PaymentIntent; notBefore: number; validUntil: number; nowSec: number }): Promise<ChainVerdict>;
+  verdict(q: {
+    intent: PaymentIntent;
+    notBefore: number;
+    validUntil: number;
+    nowSec: number;
+    /** Task 005.4: the exact txId any signature under the claim would have, and its lastValid round. */
+    txId: string | null;
+    lastValidRound: string | null;
+  }): Promise<ChainVerdict>;
 }
 
 /**
- * Backend validity contract: a transaction signed for an intent must not be valid after
- * intent.expiresAt (its lastValid round must fall before that time). VOID_GRACE_SEC absorbs clock
- * and round-time skew; only after expiresAt + VOID_GRACE_SEC may an unseen signature be treated
- * as void, and only together with "absent_final" chain evidence.
+ * Validity: since Task 005.4 the bound lastValid ≤ intent.expiresAt is ENFORCED on the decoded
+ * transaction bytes (algorand.ts, at build time and in GuardedSigner right before signing), under
+ * the assumption that a round takes at most MAX_ROUND_SEC. VOID_GRACE_SEC absorbs clock and
+ * round-time skew; only after expiresAt + VOID_GRACE_SEC may an unseen signature be treated as
+ * void, and only together with "absent_final" chain evidence (which can be checked against the
+ * exact txId and lastValid round now journaled with the claim).
  */
 export const VOID_GRACE_SEC = 120;
 export const signatureValidUntil = (i: PaymentIntent) => i.expiresAt + VOID_GRACE_SEC;

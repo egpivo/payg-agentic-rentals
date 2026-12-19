@@ -5,10 +5,25 @@
 //   2. an authorization is present and its MAC verifies (issued by the PaymentAuthority)
 //   3. the intent is valid and unexpired, and its hash equals the authorized hash
 //   4. the current policy is the authorized policy (same hash) and its static rules still pass
-// Only then is the backend asked to sign. Key material never passes through this module; a
+//   5. (Task 005.4) the transaction plan is the authorized one (planHash = authorization.txnHash)
+//      and its BYTES decode to exactly the intent's payment (validatePaymentGroup), including
+//      lastValid ≤ the intent expiry bound
+// Only then is the backend asked to sign exactly those unsigned bytes. Its output must be a signed
+// transaction whose inner bytes are identical to them, with the authorized txId; anything else is
+// an ambiguous outcome (a signature over something exists). Key material never passes through this module; a
 // production backend (wallet, KMS, hardware) is out of scope for this task.
-import { createHash, createHmac, randomBytes } from "node:crypto";
-import { canonicalJson } from "./canonical.ts";
+import { createHmac, randomBytes } from "node:crypto";
+import { decodeTransaction, encodeSignedTransaction, type Transaction } from "@algorandfoundation/algokit-utils/transact";
+import {
+  checkSignedPayment,
+  DEFAULT_LIMITS,
+  type PaymentPlan,
+  planHash,
+  submissionGroup,
+  TxnError,
+  type TxnLimits,
+  validatePaymentGroup,
+} from "./algorand.ts";
 import { IntentError, intentHash, type PaymentIntent, validateIntent } from "./intent.ts";
 import { type Authorization, loadPolicySnapshot, type PolicySource, staticViolations } from "./policy.ts";
 
@@ -29,10 +44,29 @@ export class DefinitiveSigningFailure extends Error {
   override readonly name = "DefinitiveSigningFailure";
 }
 
-/** The only thing a backend is asked: sign exactly this (already validated) intent. */
+/** What a backend is asked to sign: exactly these (already validated) unsigned bytes. */
+export interface SigningRequest {
+  intent: PaymentIntent;
+  /** base64 of the raw unsigned payment transaction (the bytes to sign). */
+  unsignedTxnB64: string;
+  /** txId of those bytes, for the backend's own audit log. */
+  txId: string;
+}
+
 export interface SigningBackend {
   readonly id: string;
-  sign(intent: PaymentIntent): Promise<SignedPayment>;
+  /**
+   * Return the signed transaction (base64 msgpack SignedTransaction) for exactly
+   * request.unsignedTxnB64. Validity contract: never alter the transaction.
+   */
+  sign(request: SigningRequest): Promise<SignedPayment>;
+}
+
+/** What the guard returns after verifying the backend's output. */
+export interface GuardedSignature extends SignedPayment {
+  /** x402 paymentGroup for submission (fee payer txn unsigned + this signed payment). */
+  paymentGroupB64: string[];
+  paymentIndex: number;
 }
 
 export type SignerErrorCode =
@@ -44,7 +78,9 @@ export type SignerErrorCode =
   | "SIGNER_OUTCOME_UNKNOWN"
   | "INTENT_ALTERED"
   | "INTENT_EXPIRED"
-  | "INTENT_INVALID";
+  | "INTENT_INVALID"
+  | "TXN_ALTERED"
+  | "TXN_INVALID";
 
 /** Codes the guard raises BEFORE the backend is invoked (provably nothing was signed). */
 export const PRE_BACKEND_CODES: ReadonlySet<SignerErrorCode> = new Set([
@@ -55,6 +91,8 @@ export const PRE_BACKEND_CODES: ReadonlySet<SignerErrorCode> = new Set([
   "INTENT_ALTERED",
   "INTENT_EXPIRED",
   "INTENT_INVALID",
+  "TXN_ALTERED",
+  "TXN_INVALID",
 ]);
 
 export class SignerError extends Error {
@@ -72,9 +110,14 @@ export class GuardedSigner {
     private readonly policy: PolicySource,
     private readonly verify: (a: Authorization) => boolean,
     private readonly nowSec: () => number,
+    private readonly limits: TxnLimits = DEFAULT_LIMITS,
   ) {}
 
-  async sign(intent: PaymentIntent, authorization: Authorization | null | undefined): Promise<SignedPayment> {
+  async sign(
+    intent: PaymentIntent,
+    plan: PaymentPlan | null | undefined,
+    authorization: Authorization | null | undefined,
+  ): Promise<GuardedSignature> {
     if (!this.backend) throw new SignerError("SIGNER_UNAVAILABLE", "no signing backend is configured");
     if (!authorization || !this.verify(authorization)) throw new SignerError("SIGNER_UNAUTHORIZED", "missing or invalid authorization");
     let valid: PaymentIntent;
@@ -96,9 +139,21 @@ export class GuardedSigner {
     }
     if (staticViolations(snap.policy, valid).length > 0) throw new SignerError("SIGNER_POLICY_DENIED", "policy denies this intent");
 
+    // Task 005.4: the exact authorized bytes, re-validated by decoding them, right before signing.
+    if (!plan || planHash(plan) !== authorization.txnHash) {
+      throw new SignerError("TXN_ALTERED", "transaction differs from the authorized transaction");
+    }
+    try {
+      validatePaymentGroup(plan, valid, this.nowSec(), this.limits);
+    } catch (e) {
+      if (e instanceof TxnError && e.code === "TXN_INTENT_EXPIRED") throw new SignerError("INTENT_EXPIRED", "intent has expired");
+      throw new SignerError("TXN_INVALID", `transaction rejected by the signer (${e instanceof TxnError ? e.code : "TXN_MALFORMED"})`);
+    }
+    const unsignedTxnB64 = plan.groupB64[plan.paymentIndex];
+
     let out: SignedPayment;
     try {
-      out = await this.backend.sign(valid);
+      out = await this.backend.sign({ intent: valid, unsignedTxnB64, txId: plan.txId });
     } catch (e) {
       // Only the backend's explicit, contractual guarantee proves that nothing was signed.
       if (e instanceof DefinitiveSigningFailure) throw new SignerError("SIGNER_FAILED", "signing backend refused; nothing was signed");
@@ -108,13 +163,27 @@ export class GuardedSigner {
       // The backend ran and returned something unusable: a signature may still exist.
       throw new SignerError("SIGNER_OUTCOME_UNKNOWN", "signing backend returned an invalid result");
     }
-    return { txId: out.txId, signedTxnB64: out.signedTxnB64, signerId: this.backend.id };
+    try {
+      // The signed transaction must be exactly the authorized bytes, with the authorized txId.
+      checkSignedPayment(plan, out.signedTxnB64, out.txId);
+    } catch {
+      // Something was signed, but not what was authorized (or not verifiably): fail closed.
+      throw new SignerError("SIGNER_OUTCOME_UNKNOWN", "signed transaction does not match the authorized transaction");
+    }
+    return {
+      txId: plan.txId,
+      signedTxnB64: out.signedTxnB64,
+      signerId: this.backend.id,
+      paymentGroupB64: submissionGroup(plan, out.signedTxnB64),
+      paymentIndex: plan.paymentIndex,
+    };
   }
 }
 
 /**
- * TEST ONLY. Deterministic mock: "signs" by HMAC over the canonical intent with a random
- * in-memory seed. Produces no Algorand transaction and holds no real key.
+ * TEST ONLY. Decodes the unsigned bytes with the real SDK and wraps them in a real msgpack
+ * SignedTransaction whose 64-byte "signature" is an HMAC under a random in-memory seed: it is NOT
+ * an Ed25519 signature, would never verify on chain, and no private key exists anywhere.
  */
 export class MockSigningBackend implements SigningBackend {
   readonly id = "mock";
@@ -125,25 +194,30 @@ export class MockSigningBackend implements SigningBackend {
   failAfterSigning: Error | null = null;
   /** Returned AFTER the signature was produced, instead of the result. */
   malformedAfterSigning: unknown = undefined;
+  /** Misbehaviour: sign an altered copy of the transaction instead of the requested bytes. */
+  tamper: ((t: Transaction) => Transaction) | null = null;
+  /** Misbehaviour: report this txId instead of the real one. */
+  reportTxId: string | null = null;
   /** Every signature actually produced (whether or not the caller received it). */
   readonly produced: string[] = [];
   readonly producedFor: string[] = [];
   constructor(private readonly seed: Buffer = randomBytes(32)) {}
-  async sign(intent: PaymentIntent): Promise<SignedPayment> {
-    this.calls.push(intent.paymentId);
+  async sign(req: SigningRequest): Promise<SignedPayment> {
+    this.calls.push(req.intent.paymentId);
     if (this.fail) throw this.fail;
-    const out = this.produce(intent);
+    const out = this.produce(req);
     this.produced.push(out.txId);
-    this.producedFor.push(intent.paymentId);
+    this.producedFor.push(req.intent.paymentId);
     if (this.failAfterSigning) throw this.failAfterSigning;
     if (this.malformedAfterSigning !== undefined) return this.malformedAfterSigning as SignedPayment;
-    return out;
+    return this.reportTxId ? { ...out, txId: this.reportTxId } : out;
   }
-  private produce(intent: PaymentIntent): SignedPayment {
-    const body = canonicalJson(intent);
-    const sig = createHmac("sha256", this.seed).update(body).digest("base64");
-    const signedTxnB64 = Buffer.from(`${body}.${sig}`).toString("base64");
-    const txId = createHash("sha256").update(signedTxnB64).digest("base64url").replace(/[-_]/g, "X").toUpperCase().slice(0, 52);
-    return { txId, signedTxnB64, signerId: this.id };
+  private produce(req: SigningRequest): SignedPayment {
+    let txn = decodeTransaction(new Uint8Array(Buffer.from(req.unsignedTxnB64, "base64")));
+    if (this.tamper) txn = this.tamper(txn);
+    const mac = (k: string) => createHmac("sha256", this.seed).update(k).update(req.unsignedTxnB64).digest();
+    const sig = new Uint8Array(Buffer.concat([mac("a"), mac("b")])); // 64 bytes, not a signature
+    const signedTxnB64 = Buffer.from(encodeSignedTransaction({ txn, sig })).toString("base64");
+    return { txId: txn.txId(), signedTxnB64, signerId: this.id };
   }
 }

@@ -15,20 +15,21 @@
 
 import { once } from "node:events";
 import { appendFileSync } from "node:fs";
-import { MockSigningBackend, type PaymentIntent } from "../../src/payments/index.ts";
+import { MockSigningBackend, type SigningRequest } from "../../src/payments/index.ts";
 import { intent, MockSignerAudit, MockSubmitter, makeCoordinator, NOW } from "../payment-fixtures.ts";
 
 const [mode, home, ledgerFile, signLog] = process.argv.slice(2);
 
 class LoggedBackend extends MockSigningBackend {
-  override async sign(i: PaymentIntent) {
+  override async sign(req: SigningRequest) {
+    const i = req.intent;
     appendFileSync(signLog, `${process.pid} ${i.paymentId}\n`);
     if (mode === "pay-gated") {
       process.stdout.write("SIGNING\n");
       await once(process.stdin, "data");
       process.stdin.destroy(); // do not keep the event loop alive
     }
-    const out = await super.sign(i);
+    const out = await super.sign(req);
     appendFileSync(`${signLog}.produced`, `${process.pid} ${i.paymentId} ${out.txId}\n`); // a signature now exists
     if (mode === "pay-signed-crash") {
       process.stdout.write("SIGNED\n");

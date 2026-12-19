@@ -17,6 +17,7 @@ import {
   PaymentAuthority,
   PaymentError,
   PaymentJournal,
+  planHash,
   policyHash,
   SignerError,
   StaticPolicySource,
@@ -38,6 +39,7 @@ import {
   OTHER,
   PAYER,
   PROVIDER,
+  planFor,
   policy,
   RECIPIENT,
 } from "./payment-fixtures.ts";
@@ -233,61 +235,64 @@ describe("signer boundary", () => {
     const p = over.pol ?? policy();
     const signer = new GuardedSigner(backend, new StaticPolicySource(p), authority.verifier(), () => NOW);
     const i = intent();
+    const plan = planFor(i);
     const auth = authority.issue({
       paymentId: i.paymentId,
       intentHash: intentHash(i),
       policyHash: policyHash(p),
+      txnHash: planHash(plan),
       decidedAt: NOW,
       expiresAt: i.expiresAt,
     });
-    return { authority, backend, signer, i, auth, p };
+    return { authority, backend, signer, i, auth, p, plan };
   };
   const signErr = (code: string) => (e: unknown) => e instanceof SignerError && e.code === code;
 
   test("signs a validated, authorized intent", async () => {
-    const { signer, i, auth } = setup();
-    const s = await signer.sign(i, auth);
+    const { signer, i, auth, plan } = setup();
+    const s = await signer.sign(i, plan, auth);
     assert.ok(s.txId && s.signedTxnB64);
   });
 
   test("signer called without authorization, or with a forged one", async () => {
-    const { signer, i, auth, backend } = setup();
-    await assert.rejects(signer.sign(i, null), signErr("SIGNER_UNAUTHORIZED"));
-    await assert.rejects(signer.sign(i, { ...auth, mac: "0".repeat(64) }), signErr("SIGNER_UNAUTHORIZED"));
+    const { signer, i, auth, backend, plan } = setup();
+    await assert.rejects(signer.sign(i, plan, null), signErr("SIGNER_UNAUTHORIZED"));
+    await assert.rejects(signer.sign(i, plan, { ...auth, mac: "0".repeat(64) }), signErr("SIGNER_UNAUTHORIZED"));
     const other = new PaymentAuthority().issue({ ...auth, mac: undefined } as never);
-    await assert.rejects(signer.sign(i, other), signErr("SIGNER_UNAUTHORIZED"));
+    await assert.rejects(signer.sign(i, plan, other), signErr("SIGNER_UNAUTHORIZED"));
     assert.equal((backend as MockSigningBackend).calls.length, 0);
   });
 
   test("intent altered after authorization", async () => {
-    const { signer, i, auth, backend } = setup();
+    const { signer, i, auth, backend, plan } = setup();
     for (const altered of [{ amount: "50001" }, { recipient: OTHER }, { asset: { asaId: "31566704" } }, { paymentId: "pay-000000002" }]) {
-      await assert.rejects(signer.sign({ ...i, ...altered }, auth), signErr("INTENT_ALTERED"));
+      await assert.rejects(signer.sign({ ...i, ...altered }, plan, auth), signErr("INTENT_ALTERED"));
     }
     assert.equal((backend as MockSigningBackend).calls.length, 0);
   });
 
   test("expired intent, changed policy, policy now denying, no backend", async () => {
-    const { authority, i, p } = setup();
+    const { authority, i, p, plan } = setup();
     const auth = (x = i) =>
       authority.issue({
         paymentId: x.paymentId,
         intentHash: intentHash(x),
         policyHash: policyHash(p),
+        txnHash: planHash(plan),
         decidedAt: NOW,
         expiresAt: x.expiresAt,
       });
     const late = new GuardedSigner(new MockSigningBackend(), new StaticPolicySource(p), authority.verifier(), () => NOW + 1000);
-    await assert.rejects(late.sign(i, auth()), signErr("INTENT_EXPIRED"));
+    await assert.rejects(late.sign(i, plan, auth()), signErr("INTENT_EXPIRED"));
     const changed = new GuardedSigner(
       new MockSigningBackend(),
       new StaticPolicySource(policy({ maxPerTx: "1" })),
       authority.verifier(),
       () => NOW,
     );
-    await assert.rejects(changed.sign(i, auth()), signErr("SIGNER_POLICY_CHANGED"));
+    await assert.rejects(changed.sign(i, plan, auth()), signErr("SIGNER_POLICY_CHANGED"));
     const none = new GuardedSigner(null, new StaticPolicySource(p), authority.verifier(), () => NOW);
-    await assert.rejects(none.sign(i, auth()), signErr("SIGNER_UNAVAILABLE"));
+    await assert.rejects(none.sign(i, plan, auth()), signErr("SIGNER_UNAVAILABLE"));
   });
 
   test("signer failure: payment rejected, nothing submitted, no automatic fallback", async () => {
@@ -456,6 +461,7 @@ describe("journal and coordinator", () => {
         state: "proposed",
         authorization: null,
         signingClaim: null,
+        transaction: null,
         claimResolutions: [],
         signature: null,
         submission: { attempts: 0, lastAttemptAt: null, lastResult: null },
@@ -490,6 +496,7 @@ describe("journal and coordinator", () => {
         state: "authorized",
         authorization: { decision: "allow", reasons: [], policyHash: "0".repeat(64), decidedAt: NOW },
         signingClaim: null,
+        transaction: null,
         claimResolutions: [],
         signature: null,
         submission: { attempts: 0, lastAttemptAt: null, lastResult: null },
@@ -612,10 +619,12 @@ describe("Task 005.3.1: policy snapshot consistency", () => {
     // an authorization issued now is useless to a signer AUTHORIZATION_TTL_SEC later
     const authority = new PaymentAuthority();
     const i = intent({ expiresAt: NOW + 3600 });
+    const plan = planFor(i);
     const auth = authority.issue({
       paymentId: i.paymentId,
       intentHash: intentHash(i),
       policyHash: policyHash(policy()),
+      txnHash: planHash(plan),
       decidedAt: NOW,
       expiresAt: NOW + AUTHORIZATION_TTL_SEC,
     });
@@ -625,7 +634,7 @@ describe("Task 005.3.1: policy snapshot consistency", () => {
       authority.verifier(),
       () => NOW + AUTHORIZATION_TTL_SEC,
     );
-    await assert.rejects(later.sign(i, auth), (e: unknown) => e instanceof SignerError && e.code === "INTENT_EXPIRED");
+    await assert.rejects(later.sign(i, plan, auth), (e: unknown) => e instanceof SignerError && e.code === "INTENT_EXPIRED");
   });
 });
 
@@ -723,6 +732,7 @@ describe("Task 005.3.1: expired intents and existing payments", () => {
       state: "proposed",
       authorization: null,
       signingClaim: null,
+      transaction: null,
       claimResolutions: [],
       signature: null,
       outcome: null,
@@ -846,7 +856,12 @@ describe("Task 005.3.2: ambiguous signing outcomes", () => {
     backend.failAfterSigning = timeout();
     const { coordinator, lines } = makeCoordinator({ home, backend });
     const err = await coordinator.pay(intent()).catch((e) => e);
-    const real = await new MockSigningBackend(Buffer.alloc(32, 7)).sign(intent());
+    const plan = planFor(intent());
+    const real = await new MockSigningBackend(Buffer.alloc(32, 7)).sign({
+      intent: intent(),
+      unsignedTxnB64: plan.groupB64[plan.paymentIndex],
+      txId: plan.txId,
+    });
     const text = lines.join("\n") + JSON.stringify(err) + err.message;
     assert.ok(!text.includes(real.signedTxnB64));
     assert.ok(!text.includes(real.txId));
@@ -870,6 +885,7 @@ describe("Task 005.3.3: owner resolution races", () => {
         state: "authorized",
         authorization: { decision: "allow", reasons: [], policyHash: policyHash(policy()), decidedAt: NOW },
         signingClaim: { claimId: "c-1", claimedAt: NOW, policyHash: policyHash(policy()), status: "signing", ...claim },
+        transaction: null,
         claimResolutions: [],
         signature: null,
         submission: { attempts: 0, lastAttemptAt: null, lastResult: null },

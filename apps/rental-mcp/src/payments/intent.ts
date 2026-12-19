@@ -33,6 +33,12 @@ export const PaymentIntent = z.strictObject({
   expiresAt: z.number().int().positive(),
   purpose: z.literal("rental_activation"),
   createdAt: z.number().int().positive(),
+  /**
+   * Task 005.4: the facilitator's fee payer from the quote (x402 `extra.feePayer`). When set, the
+   * transaction is a sponsored group and the payer pays 0 ALGO in fees. Optional: absent from the
+   * canonical JSON (and so from the hash) when not used.
+   */
+  feePayer: Address.optional(),
 });
 export type PaymentIntent = z.infer<typeof PaymentIntent>;
 
@@ -46,6 +52,8 @@ export const PaymentQuote = z.strictObject({
   amount: z.string(),
   /** Unix seconds after which the quote must not be paid. */
   expiresAt: z.number().int(),
+  /** x402 `extra.feePayer`, if the facilitator sponsors fees. */
+  feePayer: z.string().optional(),
 });
 export type PaymentQuote = z.infer<typeof PaymentQuote>;
 
@@ -120,6 +128,7 @@ export function buildIntent(args: {
       expiresAt,
       purpose: "rental_activation",
       createdAt: nowSec,
+      ...(q.feePayer ? { feePayer: q.feePayer } : {}),
     },
     nowSec,
   );
@@ -130,4 +139,7 @@ export function assertBinding(i: PaymentIntent, b: { providerUrl: string; networ
   if (i.providerUrl !== b.providerUrl) throw new IntentError("INTENT_PROVIDER_MISMATCH", "intent is for another provider");
   if (i.network !== b.network) throw new IntentError("INTENT_NETWORK_MISMATCH", "intent is for another network");
   if (i.payer !== b.payer) throw new IntentError("INTENT_PAYER_MISMATCH", "intent payer is not this wallet");
+  if (i.feePayer !== undefined && i.feePayer === i.payer) {
+    throw new IntentError("INTENT_INVALID", "the payer cannot be its own fee payer");
+  }
 }

@@ -40,8 +40,21 @@ export const SigningClaim = z.strictObject({
   status: z.enum(["signing", "outcome_unknown"]).default("signing"),
 });
 
+/** The exact unsigned transaction group authorized for this payment (Task 005.4). */
+export const TransactionPlan = z.strictObject({
+  groupB64: z.array(z.string()).min(1).max(16),
+  paymentIndex: z.number().int().nonnegative(),
+  txId: z.string(),
+  groupIdB64: z.string().nullable(),
+  firstValid: z.string().regex(/^[0-9]+$/),
+  lastValid: z.string().regex(/^[0-9]+$/),
+  anchor: z.strictObject({ round: z.string().regex(/^[0-9]+$/), timeSec: z.number().int() }),
+});
+
 export const ClaimResolutionEntry = z.strictObject({
   claim: SigningClaim,
+  /** txId of the transaction the resolved claim was for (null for pre-005.4 records). */
+  txId: z.string().nullable().default(null),
   disposition: z.enum(["abandon", "reauthorize", "void_expired"]),
   evidence: z.string(),
   signerVerdict: z.enum(["no_signature", "signature_exists", "unknown"]),
@@ -75,9 +88,25 @@ export const PaymentRecord = z.strictObject({
    * backend was called. A claim left by a crashed process is never taken over automatically.
    */
   signingClaim: SigningClaim.nullable().default(null),
+  /**
+   * The authorized unsigned group (Task 005.4). Written atomically with the authorization and
+   * claim; its txId is the txId of any signature for this claim. Replaced only by a NEW
+   * authorization of an unsigned payment (after a pre-backend refusal or owner reauthorize).
+   */
+  transaction: TransactionPlan.nullable().default(null),
   /** Append-only audit of every owner resolution of a signing claim (Task 005.3.4). */
   claimResolutions: z.array(ClaimResolutionEntry).default([]),
-  signature: z.strictObject({ txId: z.string(), signedTxnB64: z.string(), signerId: z.string(), signedAt: z.number().int() }).nullable(),
+  signature: z
+    .strictObject({
+      txId: z.string(),
+      signedTxnB64: z.string(),
+      signerId: z.string(),
+      signedAt: z.number().int(),
+      /** x402 paymentGroup for submission: unsigned fee payer txn(s) + the signed payment. */
+      paymentGroupB64: z.array(z.string()).default([]),
+      paymentIndex: z.number().int().nonnegative().default(0),
+    })
+    .nullable(),
   submission: z.strictObject({
     attempts: z.number().int(),
     lastAttemptAt: z.number().int().nullable(),

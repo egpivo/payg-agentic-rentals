@@ -30,6 +30,7 @@ import { randomUUID } from "node:crypto";
 import { hostname } from "node:os";
 import type { Logger, Redactor } from "../log.ts";
 import { StoreError } from "../protected-file.ts";
+import { buildPaymentGroup, type ChainParamsSource, DEFAULT_LIMITS, planHash, TxnError, type TxnLimits } from "./algorand.ts";
 import { askChain, askSigner, type ChainEvidence, type SignerAudit, signatureValidUntil } from "./evidence.ts";
 import { assertBinding, IntentError, intentHash, type PaymentIntent, validateIntent } from "./intent.ts";
 import { type JournalData, PaymentJournal, type PaymentRecord } from "./journal.ts";
@@ -100,6 +101,10 @@ export interface CoordinatorDeps {
   nowSec: () => number;
   log: Logger;
   redactor: Redactor;
+  /** Chain parameters (genesis, round anchor, fees) for building the transaction (Task 005.4). */
+  chain: ChainParamsSource;
+  /** Payer fee ceiling; default: 0 µALGO (only fee-payer-sponsored groups). */
+  txnLimits?: TxnLimits;
   /** Signer-side audit evidence for owner resolution (absent → "unknown", fail closed). */
   signerAudit?: SignerAudit;
   /** Chain-side evidence for owner resolution (absent → "unknown", fail closed). */
@@ -217,6 +222,7 @@ export class PaymentCoordinator {
         state: "proposed",
         authorization: null,
         signingClaim: null,
+        transaction: null,
         claimResolutions: [],
         signature: null,
         submission: { attempts: 0, lastAttemptAt: null, lastResult: null },
@@ -351,7 +357,14 @@ export class PaymentCoordinator {
     } else if (ack.disposition === "void_expired") {
       const validUntil = signatureValidUntil(rec0.intent);
       if (!(now > validUntil)) refuse("VALIDITY_WINDOW_OPEN");
-      chainVerdict = await askChain(this.d.chainEvidence, { intent: rec0.intent, notBefore: claim0.claimedAt, validUntil, nowSec: now });
+      chainVerdict = await askChain(this.d.chainEvidence, {
+        intent: rec0.intent,
+        notBefore: claim0.claimedAt,
+        validUntil,
+        nowSec: now,
+        txId: rec0.transaction?.txId ?? null,
+        lastValidRound: rec0.transaction?.lastValid ?? null,
+      });
       if (chainVerdict === "present") refuse("PAYMENT_ON_CHAIN");
       if (chainVerdict !== "absent_final") refuse("CHAIN_ABSENCE_UNPROVEN");
     }
@@ -366,6 +379,7 @@ export class PaymentCoordinator {
       const at = this.d.nowSec();
       r.claimResolutions.push({
         claim: { ...(r.signingClaim as NonNullable<PaymentRecord["signingClaim"]>) },
+        txId: r.transaction?.txId ?? null,
         disposition: ack.disposition,
         evidence,
         signerVerdict,
@@ -400,6 +414,18 @@ export class PaymentCoordinator {
       );
     });
     const now = this.d.nowSec();
+    // 1b. the exact unsigned transaction group, built from the intent and a chain anchor and
+    //     validated by decoding its bytes (no state change if this fails: nothing is authorized)
+    const view = await this.d.chain.view().catch(() => {
+      throw new PaymentError("CHAIN_UNAVAILABLE", "chain parameters are unavailable", true, rec.paymentId);
+    });
+    let plan: ReturnType<typeof buildPaymentGroup>;
+    try {
+      plan = buildPaymentGroup(rec.intent, view, now, this.d.txnLimits ?? DEFAULT_LIMITS);
+    } catch (e) {
+      const code = e instanceof TxnError ? e.code : "TXN_MALFORMED";
+      throw new PaymentError(code, "the payment transaction could not be built for this intent", false, rec.paymentId);
+    }
     const claimId = randomUUID();
     // 2. AUTHORIZATION LINEARIZATION POINT: one locked journal update evaluates the frozen policy
     //    snapshot with cumulative spend, records the decision and takes the signing claim.
@@ -424,14 +450,23 @@ export class PaymentCoordinator {
         return { record: r, auth: null };
       }
       const ph = snap.hash as string;
-      PaymentJournal.transition(r, "authorized", now, {
-        authorization: { decision: "allow", reasons: [], policyHash: ph, decidedAt: now },
-        signingClaim: { claimId, pid: process.pid, host: HOST, claimedAt: now, policyHash: ph, status: "signing" },
-      });
+      const replaced = r.transaction && r.transaction.txId !== plan.txId ? r.transaction.txId : null;
+      PaymentJournal.transition(
+        r,
+        "authorized",
+        now,
+        {
+          authorization: { decision: "allow", reasons: [], policyHash: ph, decidedAt: now },
+          signingClaim: { claimId, pid: process.pid, host: HOST, claimedAt: now, policyHash: ph, status: "signing" },
+          transaction: plan,
+        },
+        replaced ? `plan ${plan.txId} (replaces unsigned plan ${replaced})` : `plan ${plan.txId}`,
+      );
       const auth = this.d.authority.issue({
         paymentId: r.paymentId,
         intentHash: r.intentHash,
         policyHash: ph,
+        txnHash: planHash(plan),
         decidedAt: now,
         expiresAt: Math.min(r.intent.expiresAt, now + AUTHORIZATION_TTL_SEC),
       });
@@ -456,7 +491,8 @@ export class PaymentCoordinator {
     // 3. sign as the claim owner (the signer re-validates everything independently)
     let signed: Awaited<ReturnType<GuardedSigner["sign"]>>;
     try {
-      signed = await this.d.signer.sign(decision.record.intent, decision.auth);
+      // sign exactly the plan written at the linearization point
+      signed = await this.d.signer.sign(decision.record.intent, decision.record.transaction, decision.auth);
     } catch (e) {
       const code = e instanceof SignerError ? e.code : "SIGNER_OUTCOME_UNKNOWN"; // unexpected throw: ambiguous
       const preBackend = e instanceof SignerError && PRE_BACKEND_CODES.has(e.code);
@@ -511,6 +547,8 @@ export class PaymentCoordinator {
         const r = d.payments.find((p) => p.paymentId === rec.paymentId) as PaymentRecord;
         if (r.signingClaim?.claimId !== claimId)
           throw new PaymentError("SIGNING_CLAIM_LOST", "signing claim no longer held", false, rec.paymentId);
+        // unreachable (the guard checked it); a mismatch keeps the claim (fail closed)
+        if (r.transaction?.txId !== signed.txId) throw new Error("signed txId is not the journaled txId");
         PaymentJournal.transition(r, "signed", this.d.nowSec(), {
           signingClaim: null,
           signature: { ...signed, signedAt: this.d.nowSec() },
@@ -541,6 +579,8 @@ export class PaymentCoordinator {
       txId: rec.signature.txId,
       signedTxnB64: rec.signature.signedTxnB64,
       intent: rec.intent,
+      paymentGroupB64: rec.signature.paymentGroupB64,
+      paymentIndex: rec.signature.paymentIndex,
     };
 
     if (mode === "lookup") {
