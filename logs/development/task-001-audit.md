@@ -270,3 +270,24 @@ Payment routes use manual facilitator settlement. The transaction-ID claim uses 
 - The atomic write, rename and permission checks are unchanged.
 
 **Verification.** A real directory fsync succeeds on Darwin 27.2 (local) and on the Linux CI runner (test "real directory fsync succeeds on this platform"). Injected `EINVAL` is tolerated; 11 other codes, and an error with no code, fail closed.
+
+## Task 006 / 006.1 — Composable Rental Protocol: MVP architecture (2026-12-19)
+
+**Task 006.**
+- Read: the four PAYG articles; `payg-service-contracts@089cdd2`; metering-chain; this repo.
+- Wrote the first MVP specification and decisions. They were left untracked in the PR #4 checkout, and are moved here unchanged as the basis for this revision.
+
+**Task 006.1 (owner master plan).**
+- Revised the spec to rev 2:
+  - generic Composite Provider;
+  - settlement strategy boundary (back-to-back MVP; Pool split and settlement windows future);
+  - recursive composition with bounded limits and a mandatory depth-two mock test;
+  - shared financial authority with a refund-solvency preflight;
+  - observation-based routing;
+  - truthful refund states;
+  - the lineage table (inherited / new / future).
+- Replaced invariants C1–C11 with B/N/M/R/F/K/O/P/E.
+- Decisions M1–M22, including a conflict table against P9, P14, P18, P20, P24 and P27.
+- New: `docs/product/implementation-roadmap.md` (central tracker, separate implementation and verification statuses); `docs/architecture/composition-domain-spec.md` (Task 007.1 specification).
+
+**Gate B1:** owner approval required. No code, no secrets, no network, no transactions.

@@ -1,0 +1,74 @@
+# Implementation Roadmap — Composable Rental Protocol
+
+The central tracker. It is updated by every task PR. Implementation status and verification status are **separate** columns: a Draft PR with green CI is neither merged nor live-verified.
+
+**Statuses:**
+- implementation: `NOT_STARTED` · `DESIGN_READY` · `IN_PROGRESS` · `BLOCKED` · `READY_FOR_REVIEW` · `APPROVED` · `MERGED`;
+- verification: `—` · `VERIFIED_MOCK` · `VERIFIED_TESTNET`.
+
+**Deadline:** 2026-12-31 18:29 UTC per the DoraHacks countdown [V `docs/research/hackathon-requirements.md`]; **target submission 2026-12-30**. Progress is measured by gates and working capabilities, not test counts.
+
+Last updated: 2026-12-19 (Task 006.1).
+
+## Dependency graph
+```mermaid
+flowchart LR
+  A1[005.4.1 payment closeout] -->|Gate A1| A2[005.5 TestNet signer + provider adapter]
+  A2 -->|Gate A2| A3[005.6 primitive MCP lifecycle]
+  A3 -->|Gate A3: fallback demo| E1
+  B1[006.1 spec revision] -->|Gate B1| C1[007.1 composition domain]
+  B1 --> C2[007.2 provider configuration]
+  C1 -->|Gate C1| C3[007.3 Composite Provider]
+  C2 -->|Gate C2| C3
+  C3 -->|Gate C3| C4[007.4 depth two]
+  C3 --> D1[008.1 shared financial authority]
+  A1 --> D1
+  D1 -->|Gate D1| D2[008.2 back-to-back settlement]
+  A2 -.real signer, not needed for mock.-> D2
+  D2 -->|Gate D2| D3[008.3 failure + recovery acceptance]
+  C4 -->|Gate C4| D3
+  D3 -->|Gate D3| E1[009.1 TestNet readiness]
+  E1 -->|Gate E1 owner approval| E2[009.2 live TestNet acceptance]
+  E2 -->|Gate E2| E3[009.3 demo + submission]
+```
+Tracks A (payment) and C (composition, mock settlement) run in parallel; they meet at 008.1 (needs the approved payment core) and at 009.x (needs the live signer).
+
+## Tasks
+| Task | Objective | Depends on | Impl. status | Verification | Branch / PR | Commit | Gate / acceptance | Blockers | Owner decision | Next |
+|---|---|---|---|---|---|---|---|---|---|---|
+| 001–003.2 | Research, domain, product decisions | — | MERGED (docs) | — | main | — | — | — | — | — |
+| Phase 0 | x402 USDC on TestNet feasibility | — | done (spike, outside repo) | VERIFIED_TESTNET (2 transfers) | — | — | — | — | — | — |
+| 004 / Phase 1 | Primitive rental server, settlement, reconciliation | — | MERGED | VERIFIED_MOCK | PR #1 | `bbc230b` | — | — | — | — |
+| 005.1 | Client renterKey | 004 | MERGED | VERIFIED_MOCK | PR #2 | `4b5d31e` | — | — | — | — |
+| 005.2–005.2.2 | stdio MCP, read + reserve, secrets store | 005.1 | MERGED | VERIFIED_MOCK | PR #3 | `5f39d4f` (squash) | — | — | — | — |
+| 005.3–005.4 | Payment core, signing claims, txn construction/validation | 005.2 | READY_FOR_REVIEW (Draft) | VERIFIED_MOCK | PR #4 | `7cd80a8` | — | — | — | 005.4.1 |
+| **005.4.1** | Payment safety closeout (A1–A4) | 005.4 | READY_FOR_REVIEW (Draft) | VERIFIED_MOCK | PR #4 | `e9920f2`, `e1428cf` | **Gate A1**: owner review before merging PR #4 | — | review PR #4 | 005.5 |
+| 005.5 | Local TestNet signer behind GuardedSigner; trusted chain params; x402 submitter | Gate A1 | NOT_STARTED | — | — | — | Gate A2: offline signer + adapter acceptance (ephemeral keys) | Gate A1 | signer key storage design | 005.6 |
+| 005.6 | `activate_rental`, `operate_device`, `release_rental` | Gate A2 | NOT_STARTED | — | — | — | Gate A3: one provider reserve → pay → use → release via MCP (mock, then approved TestNet) = **fallback demo** | Gate A2 | — | 009.1 |
+| **006.1** | Revised MVP spec, ADRs, roadmap, 007.1 spec | 006 | READY_FOR_REVIEW (Draft) | — | docs PR (this) | — | **Gate B1**: owner approves architecture + ADRs | — | B1 approval; M17, M15 limits | 007.1 |
+| 007.1 | Chain-independent composition domain | Gate B1 | DESIGN_READY | — | — | — | Gate C1: domain invariant tests pass | Gate B1 | — | 007.3 |
+| 007.2 | Independent provider configuration (3 instances) | Gate B1 | NOT_STARTED | — | — | — | Gate C2: 3 providers concurrently, no shared state | Gate B1 | — | 007.3 |
+| 007.3 | Generic Composite Provider + orchestration (mock settlement) | C1, C2 | NOT_STARTED | — | — | — | Gate C3: composite lifecycle end-to-end (mock) | — | — | 007.4 |
+| 007.4 | Depth-two composition (mock) | C3 | NOT_STARTED | — | — | — | Gate C4: depth two through the same abstraction | — | — | 008.3 |
+| 008.1 | Shared financial authority, exposure ledger, refund liquidity | C3, Gate A1 | NOT_STARTED | — | — | — | Gate D1: budget + solvency invariants | — | M17 | 008.2 |
+| 008.2 | Back-to-back settlement integration | D1 | NOT_STARTED | — | — | — | Gate D2: full mock settlement with the approved payment core | — | — | 008.3 |
+| 008.3 | Twelve failure and recovery scenarios | D2, C4 | NOT_STARTED | — | — | — | Gate D3: all pass (deterministic barriers) | — | — | 009.1 |
+| 009.1 | TestNet readiness (accounts, funding, policies, max exposure, evidence script) | D3, A3 | NOT_STARTED | — | — | — | Gate E1: owner approves the exact plan | — | **accounts, funding, secrets, live calls** | 009.2 |
+| 009.2 | Live TestNet acceptance (7 steps, 4 edges) | E1 | NOT_STARTED | — | — | — | Gate E2: verified live evidence | — | — | 009.3 |
+| 009.3 | Demo, README, submission | E2 | NOT_STARTED | — | — | — | Gate E3: owner approves submission | — | — | — |
+
+## Schedule (target, re-estimated 2026-12-19)
+| Date | Payment track | Composition track |
+|---|---|---|
+| Dec 19 | 005.4.1 ✔ (pending review) | 006.1 ✔ (pending review) |
+| Dec 20–21 | 005.5 signer (after Gate A1) | 007.1 domain ‖ 007.2 providers (after Gate B1) |
+| Dec 22–23 | 005.6 primitive MCP | 007.3 Composite Provider |
+| **Dec 24** | **Checkpoint:** live single-provider path ready? | 007.4 depth two |
+| Dec 25–26 | single-provider TestNet run (approved) | 008.1–008.2 |
+| Dec 27 | 009.1 readiness | 008.3 |
+| Dec 28–29 | 009.2 live run (approved) | evidence |
+| Dec 30 | 009.3 recording + submission | |
+
+**Buffer:** none. Every owner gate that takes more than about half a day moves the end date.
+
+**Dec 24 checkpoint rule:** if the live payment path or the primitive MCP lifecycle is not ready, finish the single-provider live demo first. Composition is then shown with mock evidence only, clearly labeled.
