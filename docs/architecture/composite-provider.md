@@ -93,7 +93,25 @@ Nothing assumes that a component is primitive:
 - release reaches every primitive;
 - a third level is rejected with `DEPTH_EXCEEDED`.
 
-Task 007.4 owns the full Gate C4 evidence set, including failure propagation and recovery at depth two.
+### Gate C4 evidence (Task 007.4)
+
+The hierarchy exists only in configuration (`config/composites/media-campaign.example.json` names the `event-production` composite as an ordinary component). Both levels run the same `apps/composite-provider` code. `apps/composite-provider/test/gate-c4.test.ts` covers:
+
+| # | Property | Test |
+|---|---|---|
+| 1 | Discovery + reservation via the ordinary protocol (`GET /resources`, `POST /rentals`, 402 → signed payment) | `1–5` |
+| 2 | Recursive acquisition: the inner composite and every leaf hold exactly one rental | `1–5` |
+| 3 | Hold windows nest (outer < inner < leaf); access windows nest with `skewSec` at each level | `1–5` |
+| 4 | `event/<leaf>/<op>` and `ads/<op>` reach each primitive device with its own rental | `1–5` |
+| 5 | Release reaches every primitive through the inner composite | `1–5` |
+| 6 | Cycle (A ⊃ B ⊃ A) refused at manifest validation (`CYCLE`); a third level refused (`DEPTH_EXCEEDED`); no holds taken | `6a`, `6b` |
+| 7 | Leaf lost while ACTIVE → inner `REFUND_DUE`; outer fails closed, `REFUND_DUE`, refund owed at both levels; surviving backing released | `7` |
+| 8 | Crash + restart (same DB) of the outer and of the inner orchestration; no duplicate payment at any level | `8a`, `8b` |
+| 9 | Leaf hold refused at reservation → refused at both levels, no payment anywhere, all acquired holds cancelled | `9` |
+
+Every scenario also checks that no obligation is closed without evidence and that every open obligation or owed refund stays in `store.unfinished()`.
+
+How failures propagate: the inner composite ends its customer rental (the outer's component rental) when it degrades. The outer observes that rental as gone on its next forward or reconcile, and degrades on its own. No cross-level signalling exists beyond the ordinary `GET /rentals/:id`. The runbook is `docs/operations/ror-demo.md`.
 
 ## Limitations (MVP)
 

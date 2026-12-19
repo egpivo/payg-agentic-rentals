@@ -581,3 +581,20 @@ Scope limited to four blockers on PR #4 (owner master plan, Track A).
   - `rental-server/test/cancel.test.ts` (2).
 - Not done: Task 008 financial authority; composite renewals; component-token re-issue; acquisition timeout.
 - No live network, no secrets, no wallet creation or funding, no transactions. The mock payer key is generated in-process, never funded, and used only against mock facilitators.
+
+## Task 007.4 — Rentals of Rentals, depth two (Gate C4) (2026-12-19)
+- Branch `feat/rentals-of-rentals`, stacked on `feat/composite-provider` (PR #11, head `e5cd487`, CI 50439990394 / 50439952882). Draft PR; do not merge without owner authorization.
+- New `apps/composite-provider/test/gate-c4.test.ts` (7 tests). Media Campaign → {Event Production → {Venue, AV, Livestream}, Ads}; both composites run the same Composite Provider code; the hierarchy comes only from config. Covers:
+  - ordinary-protocol discovery and reservation;
+  - recursive acquisition (exactly one rental per provider);
+  - nested hold and access windows with skew;
+  - two-level forwarding;
+  - release to every primitive;
+  - cycle (`CYCLE`) and depth (`DEPTH_EXCEEDED`) rejection, with no holds;
+  - leaf loss while ACTIVE (REFUND_DUE at both levels, fail closed);
+  - crash and restart at the outer and inner level (no duplicate payment);
+  - refused leaf hold (no payment, all holds cancelled);
+  - no-lost-obligation invariant.
+- No changes to 007.3 production code were needed: depth two exposed no generic bug.
+- Docs: `composite-provider.md` §Depth two (Gate C4 evidence table), `docs/operations/ror-demo.md` (mock-only runbook), roadmap rows 007.3 and 007.4.
+- No live network, secrets, wallets, funding or transactions.
