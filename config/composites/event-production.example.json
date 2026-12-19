@@ -6,7 +6,7 @@
   "port": 8442,
   "dbPath": "../../data/event-production.sqlite",
   "introspectSecretEnv": "EVENT_PRODUCTION_INTROSPECT_SECRET",
-  "composition": { "activationBudgetSec": 20, "skewSec": 5, "obsWindowSec": 30 },
+  "composition": { "activationBudgetSec": 20, "skewSec": 5, "obsWindowSec": 30, "acquisitionDeadlineSec": 120 },
   "settlement": { "mode": "mock" },
   "resources": [
     {

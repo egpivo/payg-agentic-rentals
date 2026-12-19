@@ -29,7 +29,7 @@ export async function createCompositeProvider(cfg: CompositeInstance, deps: Comp
     skewSec: cfg.composition.skewSec,
   };
   const client = new ProtocolClient(`composite:${cfg.providerId}`.slice(0, 64), deps.fetchImpl);
-  const store = new CompositeStore(orchestrationDbPath(cfg.dbPath), deps.clock);
+  const store = new CompositeStore(orchestrationDbPath(cfg.dbPath), deps.clock, { secretsKeyFile: cfg.secretsKeyFile });
   let catalog: Map<string, CatalogEntry>;
   try {
     catalog = await discover(cfg, client, margins);
@@ -87,6 +87,7 @@ export async function createCompositeProvider(cfg: CompositeInstance, deps: Comp
     log: deps.log,
     margins,
     obsWindowSec: cfg.composition.obsWindowSec,
+    acquisitionDeadlineSec: cfg.composition.acquisitionDeadlineSec,
     faults: deps.faults,
   });
   hooks.onActivationClaim = (rentalId, txId) => orchestrator.onActivationClaim(rentalId, txId);

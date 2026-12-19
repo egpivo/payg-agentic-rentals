@@ -714,9 +714,41 @@ describe("Obligations (K1, K2)", () => {
   test("refundLiability: full price when owed, 0 otherwise", () => {
     const states: CompositeState[] = [...COMPOSITE_STATES];
     for (const s of states) {
-      const want = s === "REFUND_DUE" || s === "REFUND_PENDING" ? "3500" : "0";
+      const want = s === "REFUND_DUE" || s === "REFUND_PENDING" || s === "RECOVERY_REQUIRED" ? "3500" : "0";
       assert.equal(refundLiability({ state: s, price: "3500" }), want, s);
     }
+  });
+});
+
+describe("Acquisition deadline / RECOVERY_REQUIRED (C3-P2-2)", () => {
+  test("deadline with unknown component outcome → RECOVERY_REQUIRED with refund + release obligations; never ACTIVE", () => {
+    const r = transition(acquiring(), { type: "ACQUISITION_DEADLINE", unresolved: true }, NOW);
+    assert.equal(r.state, "RECOVERY_REQUIRED");
+    assert.ok(openObligations(r.obligations).some((o) => o.kind === "refund_customer"));
+    assert.equal(openObligations(r.obligations).filter((o) => o.kind === "release_component").length, r.components.length);
+    assert.equal(refundLiability(r), r.price);
+    assert.deepEqual(projectState("RECOVERY_REQUIRED"), { error: "REFUND_OWED" });
+    throwsCode(
+      () => transition(r, { type: "BACKING_OBSERVED", obsWindow: OBS, margins: MARGINS, durationSec: 300 }, NOW),
+      "INVALID_TRANSITION",
+    );
+    throwsCode(() => transition(r, { type: "REFUND_SUBMITTED", txId: "RTX" }, NOW), "INVALID_TRANSITION");
+    throwsCode(() => transition(r, { type: "RECOVERY_RESOLVED" }, NOW), "RECOVERY_UNRESOLVED");
+    let done = r;
+    for (const o of r.obligations.filter((x) => x.kind === "release_component"))
+      done = { ...done, obligations: advanceObligation(done.obligations, o.id, "done", "cancelled:1") };
+    const due = transition(done, { type: "RECOVERY_RESOLVED" }, NOW);
+    assert.equal(due.state, "REFUND_DUE");
+    assert.equal(openObligations(due.obligations).filter((o) => o.kind === "refund_customer").length, 1, "refund obligation kept");
+  });
+  test("deadline with every outcome known → REFUND_DUE directly", () => {
+    const r = transition(acquiring(), { type: "ACQUISITION_DEADLINE", unresolved: false }, NOW);
+    assert.equal(r.state, "REFUND_DUE");
+    assert.ok(openObligations(r.obligations).some((o) => o.kind === "refund_customer"));
+  });
+  test("ACQUISITION_DEADLINE outside ACQUIRING is invalid", () => {
+    throwsCode(() => transition(heldRental(), { type: "ACQUISITION_DEADLINE", unresolved: true }, NOW), "INVALID_TRANSITION");
+    throwsCode(() => transition(active(), { type: "ACQUISITION_DEADLINE", unresolved: false }, NOW), "INVALID_TRANSITION");
   });
 });
 

@@ -308,20 +308,37 @@ describe("Gate C3 — generic Composite Provider (mock settlement)", () => {
     }
   });
 
-  test("component payment fails after customer paid → REFUND_DUE; refund is never reported complete without verified evidence", async () => {
+  test("component payment rejected after signing → UNKNOWN (not failed) → deadline → recovery → REFUND_DUE; refund never complete without evidence", async () => {
     const refunds = new MockRefunds();
     prims.livestream.facilitator.verifyImpl = async () => ({ isValid: false, invalidReason: "mock_rejected" });
     const c = await w.composite("event-production", comps(), { refunds });
     const r = await c.rent();
-    assert.equal(r.act!.res.status, 409);
-    assert.equal(r.act!.body.error, "COMPONENT_UNAVAILABLE");
-    assert.deepEqual(r.act!.body.refund, { status: "owed", amount: "150000" });
+    // C3-P2-4: a rejection AFTER the component payment was signed is unknown, never definitive.
+    assert.equal(r.act!.res.status, 202);
     assert.equal(r.act!.body.accessToken, undefined, "no access without backing");
+    assert.equal(c.p.store.get(r.body.rentalId)!.rec.state, "ACQUIRING");
+    // C3-P2-2: the acquisition deadline moves it to an explicit recovery path.
+    w.clock.advance(c.cfg.composition.acquisitionDeadlineSec);
+    await c.p.reconciler.runOnce();
+    const act2 = await c.activate(r.body.rentalId, r.renterKey, r.signed!.header);
+    assert.equal(act2.res.status, 409);
+    assert.equal(act2.body.error, "COMPONENT_UNAVAILABLE");
+    assert.deepEqual(act2.body.refund, { status: "owed", amount: "150000" });
+    assert.equal(act2.body.accessToken, undefined);
     const L = links(c, r.body.rentalId);
     // av was paid before livestream failed: released. venue never paid: its hold cancelled.
     assert.equal((await prims.av.view(L.av.componentRentalId!, L.av.renterKey)).state, "ENDED");
-    assert.equal((await prims.venue.view(L.venue.componentRentalId!, L.venue.renterKey)).endReason, "cancelled");
+    assert.ok(
+      ["ENDED", "EXPIRED"].includes((await prims.venue.view(L.venue.componentRentalId!, L.venue.renterKey)).state),
+      "unpaid venue hold ended",
+    );
+    assert.ok(["ENDED", "EXPIRED"].includes((await prims.livestream.view(L.livestream.componentRentalId!, L.livestream.renterKey)).state));
     assert.deepEqual(settles(), [0, 1, 0]);
+    assert.equal(
+      c.p.store.events(r.body.rentalId).filter((e) => e.event === "component.payment_intent").length,
+      2,
+      "av + livestream signed once each; never re-signed",
+    );
 
     // Refund submitted, evidence unknown → still owed.
     let rec = c.p.store.get(r.body.rentalId)!.rec;
@@ -348,7 +365,8 @@ describe("Gate C3 — generic Composite Provider (mock settlement)", () => {
     prims.av.facilitator.verifyImpl = async () => ({ isValid: false, invalidReason: "mock_rejected" });
     const c = await w.composite("event-production", comps());
     const r = await c.rent();
-    assert.equal(r.act!.res.status, 409);
+    assert.equal(r.act!.res.status, 202, "rejected after signing = unknown");
+    w.clock.advance(c.cfg.composition.acquisitionDeadlineSec);
     await c.p.reconciler.runOnce();
     const rec = c.p.store.get(r.body.rentalId)!.rec;
     assert.equal(rec.state, "REFUND_DUE");

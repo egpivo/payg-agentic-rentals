@@ -61,6 +61,12 @@ export const compositeConfigSchema = z
     payTo: z.string().refine((a) => isValidAlgorandAddress(a), "must be a valid Algorand address"),
     port,
     dbPath: z.string().min(1),
+    /**
+     * C3-P2-3: file holding the 32-byte key (base64 or hex) that encrypts component renterKeys and
+     * access tokens at rest. Must be mode 0600. Default: `<dbPath>.orchestration.key`, created
+     * 0600 on first start. A key file, never an env var.
+     */
+    secretsKeyFile: z.string().min(1).optional(),
     introspectSecretEnv: z.string().regex(/^[A-Z][A-Z0-9_]{0,127}$/, "environment variable name"),
     timing: z
       .object({
@@ -76,9 +82,14 @@ export const compositeConfigSchema = z
         skewSec: z.number().int().nonnegative().default(5),
         /** Max age (s) of a component observation that may back access. */
         obsWindowSec: z.number().int().positive().default(30),
+        /**
+         * C3-P2-2: max seconds a paid composite may stay ACQUIRING. Persisted per rental when
+         * acquisition starts; on expiry → RECOVERY_REQUIRED / REFUND_DUE (never ACTIVE).
+         */
+        acquisitionDeadlineSec: z.number().int().positive().max(86_400).default(120),
       })
       .strict()
-      .default({ activationBudgetSec: 20, skewSec: 5, obsWindowSec: 30 }),
+      .default({ activationBudgetSec: 20, skewSec: 5, obsWindowSec: 30, acquisitionDeadlineSec: 120 }),
     /** Only "mock" exists in 007.3: Task 008 provides the real shared financial authority. */
     settlement: z.object({ mode: z.literal("mock") }).strict(),
     resources: z
@@ -94,6 +105,7 @@ export type ComponentConfig = CompositeResourceConfig["components"][number];
 
 export interface CompositeInstance extends CompositeConfigFile {
   dbPath: string;
+  secretsKeyFile?: string;
   introspectSecret: string;
   source: string;
 }
@@ -114,7 +126,13 @@ export function parseCompositeConfig(
   if (secret.length < 16)
     throw new CompositeConfigError(`${source}: ${cfg.introspectSecretEnv} must hold a secret of at least 16 characters`);
   const dbPath = isAbsolute(cfg.dbPath) ? cfg.dbPath : resolve(baseDir, cfg.dbPath);
-  return { ...cfg, dbPath, introspectSecret: secret, source };
+  const secretsKeyFile =
+    cfg.secretsKeyFile === undefined
+      ? undefined
+      : isAbsolute(cfg.secretsKeyFile)
+        ? cfg.secretsKeyFile
+        : resolve(baseDir, cfg.secretsKeyFile);
+  return { ...cfg, dbPath, secretsKeyFile, introspectSecret: secret, source };
 }
 
 export function loadCompositeConfig(file: string, env: NodeJS.ProcessEnv = process.env): CompositeInstance {

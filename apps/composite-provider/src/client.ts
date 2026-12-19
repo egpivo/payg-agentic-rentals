@@ -12,6 +12,25 @@ export interface Reply {
 
 export type FetchLike = typeof fetch;
 
+/**
+ * Outcome classification (C3-P2-4). Only two non-success classes exist:
+ *  - "definitive_rejection": the provider contract PROVES nothing happened — an explicit typed
+ *    rejection (4xx with a string `error` code) received while NO payment had been signed for
+ *    the request.
+ *  - "unknown": everything else that is not a success — transport failure / lost response
+ *    (status 0), any 5xx, an untyped 4xx, and ANY non-success once a payment was signed or sent.
+ *    Unknown is never failure: the caller keeps the component unresolved, keeps its obligations
+ *    and reconciles later by re-observing the rental (original txId, never a new signature).
+ */
+export type Outcome = "success" | "definitive_rejection" | "unknown";
+
+export function classifyOutcome(r: Reply, opts: { success: readonly number[]; paymentSigned: boolean }): Outcome {
+  if (opts.success.includes(r.status)) return "success";
+  if (opts.paymentSigned) return "unknown";
+  if (r.status >= 400 && r.status < 500 && typeof r.body?.error === "string" && r.body.error !== "TRANSPORT") return "definitive_rejection";
+  return "unknown";
+}
+
 export class ProtocolClient {
   constructor(
     private readonly agentRef: string,

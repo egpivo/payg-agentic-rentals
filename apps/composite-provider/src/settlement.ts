@@ -57,14 +57,34 @@ export class MockComponentPayer implements ComponentPayer {
   }
 }
 
+/** A refund built and signed but not yet sent (C3-P2-1). `payload` is opaque to the orchestrator. */
+export interface RefundIntent {
+  txId: string;
+  payload: string;
+}
+
+export type RefundRequest = { rentalId: string; amount: string; to: string; customerPaymentTxId: string | null };
+
 /**
  * Customer refunds (obligation `refund_customer`). A refund is only reported complete after
  * `verify` returns "confirmed" for the SAME txid that was submitted (spec §8 items 15, 17).
+ *
+ * Write-ahead (C3-P2-1): an implementation SHOULD provide `prepare` + `send`. The orchestrator
+ * persists the prepared intent (txId + payload) BEFORE calling `send`, and after a crash resends
+ * exactly that intent; it never prepares a second refund for the same rental unless the first
+ * txId was superseded with owner-approved evidence. An implementation that only has the legacy
+ * one-step `submit` gets a durable `submit_started` marker before the call; if the process dies
+ * inside `submit` the outcome is unknown and the orchestrator never calls `submit` again for
+ * that rental automatically (operator reconciliation required).
  */
 export interface RefundSettlement {
   readonly mode: "manual" | "mock";
-  /** Submit a refund; null = not submitted (stays REFUND_DUE, obligation open). */
-  submit(o: { rentalId: string; amount: string; to: string; customerPaymentTxId: string | null }): Promise<{ txId: string } | null>;
+  /** Build + sign a refund WITHOUT sending it; null = cannot refund now (stays REFUND_DUE). */
+  prepare?(o: RefundRequest): Promise<RefundIntent | null>;
+  /** Send (or resend) exactly this intent. Must be idempotent per txId. "unknown" = maybe sent. */
+  send?(intent: RefundIntent): Promise<"sent" | "unknown">;
+  /** Legacy one-step submit; null = definitively not submitted (stays REFUND_DUE, obligation open). */
+  submit(o: RefundRequest): Promise<{ txId: string } | null>;
   /** Evidence lookup for a submitted refund. "unknown" never closes the obligation. */
   verify(txId: string): Promise<"confirmed" | "unknown">;
 }
@@ -72,6 +92,12 @@ export interface RefundSettlement {
 /** Default: no automatic refunds. The obligation stays open and the liability stays visible. */
 export class ManualRefundSettlement implements RefundSettlement {
   readonly mode = "manual" as const;
+  async prepare() {
+    return null;
+  }
+  async send() {
+    return "unknown" as const;
+  }
   async submit() {
     return null;
   }

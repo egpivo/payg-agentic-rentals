@@ -6,11 +6,14 @@
 // idempotencyKey before reserve; the signed component payment before it is sent), so a restart
 // replays the same request and the component provider deduplicates it.
 //
-// Secrets at rest (MVP limitation, documented): component renterKeys and access tokens, and the
-// MOCK payer key, are stored in this file; protect it like the provider's keystore directory.
+// Secrets at rest (C3-P2-3): component renterKeys, component access tokens, the withheld customer
+// token and the MOCK payer key are sealed with AES-256-GCM (secrets.ts) under a key from a 0600
+// key file. The DB file (and -wal/-shm) is created 0600 and refused when group/other-accessible.
+import { chmodSync, existsSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { type CompositeRental, TERMINAL_COMPOSITE_STATES } from "@payg/rental-domain";
 import { immediate } from "@payg/rental-server";
+import { assertPrivateFile, createPrivateFile, loadOrCreateKeyFile, SecretBox } from "./secrets.ts";
 
 export type Db = DatabaseSync;
 
@@ -61,6 +64,18 @@ CREATE TABLE IF NOT EXISTS catalog_snapshot (
   manifest_id  TEXT NOT NULL,
   entry_json   TEXT NOT NULL,
   saved_at     INTEGER NOT NULL
+);
+-- C3-P2-1: write-ahead customer refund intent, persisted BEFORE submission. A restart resends the
+-- SAME intent (same txId); it never prepares a new one unless the old txId was superseded with
+-- owner-approved evidence. state: prepared | sent | submit_started (legacy one-step submit whose
+-- outcome is unknown: never resubmitted automatically).
+CREATE TABLE IF NOT EXISTS refund_intents (
+  rental_id   TEXT PRIMARY KEY REFERENCES composite_rentals(rental_id),
+  tx_id       TEXT,
+  payload     TEXT,
+  state       TEXT NOT NULL CHECK (state IN ('prepared','sent','submit_started')),
+  created_at  INTEGER NOT NULL,
+  updated_at  INTEGER NOT NULL
 );
 -- MOCK settlement only: the never-funded payer key, kept so a restart pays with the same payer.
 CREATE TABLE IF NOT EXISTS mock_payer (
@@ -117,6 +132,22 @@ const toLink = (r: Record<string, any>): Link => ({
   accessToken: r.access_token,
 });
 
+export interface RefundIntentRow {
+  rentalId: string;
+  txId: string | null;
+  payload: string | null;
+  state: "prepared" | "sent" | "submit_started";
+}
+
+export interface StoreOptions {
+  /** 32-byte secrets key (tests). Otherwise read from / created at `secretsKeyFile`. */
+  secretsKey?: Buffer;
+  /** Default `<path>.key`. */
+  secretsKeyFile?: string;
+}
+
+const aad = (col: string, rentalId: string, key = "") => `${col}\u0000${rentalId}\u0000${key}`;
+
 export interface Loaded {
   meta: RentalMeta;
   rec: CompositeRental;
@@ -125,15 +156,69 @@ export interface Loaded {
 
 export class CompositeStore {
   readonly db: Db;
+  private readonly box: SecretBox;
   constructor(
     path: string,
     private readonly now: () => number,
+    opts: StoreOptions = {},
   ) {
+    const onDisk = path !== ":memory:" && !path.startsWith("file:");
+    if (onDisk) {
+      for (const f of [path, `${path}-wal`, `${path}-shm`]) assertPrivateFile(f);
+      createPrivateFile(path);
+    }
+    this.box = new SecretBox(opts.secretsKey ?? loadOrCreateKeyFile(opts.secretsKeyFile ?? `${path}.key`));
     this.db = new DatabaseSync(path);
     this.db.exec("PRAGMA journal_mode = WAL");
     this.db.exec("PRAGMA busy_timeout = 5000");
     this.db.exec("PRAGMA foreign_keys = ON");
     this.db.exec(SCHEMA);
+    const cols = (this.db.prepare("PRAGMA table_info(composite_rentals)").all() as { name: string }[]).map((c) => c.name);
+    if (!cols.includes("acquire_deadline")) this.db.exec("ALTER TABLE composite_rentals ADD COLUMN acquire_deadline INTEGER");
+    if (onDisk) for (const f of [`${path}-wal`, `${path}-shm`]) if (existsSync(f)) chmodSync(f, 0o600);
+    this.sealLegacyPlaintext();
+  }
+
+  private seal(v: string, col: string, rentalId: string, key?: string) {
+    return this.box.seal(v, aad(col, rentalId, key));
+  }
+  private open(v: string | null, col: string, rentalId: string, key?: string): string | null {
+    if (v === null || v === undefined) return null;
+    return this.box.open(v, aad(col, rentalId, key));
+  }
+
+  /** One-time migration: a DB written before C3-P2-3 has plaintext secrets; seal them in place. */
+  private sealLegacyPlaintext() {
+    this.tx(() => {
+      const links = this.db.prepare("SELECT rental_id, key, renter_key, access_token FROM component_links").all() as any[];
+      const upd = this.db.prepare("UPDATE component_links SET renter_key = ?, access_token = ? WHERE rental_id = ? AND key = ?");
+      for (const l of links) {
+        const rk = SecretBox.isSealed(l.renter_key) ? l.renter_key : this.seal(l.renter_key, "renter_key", l.rental_id, l.key);
+        const at =
+          l.access_token === null || SecretBox.isSealed(l.access_token)
+            ? l.access_token
+            : this.seal(l.access_token, "access_token", l.rental_id, l.key);
+        if (rk !== l.renter_key || at !== l.access_token) upd.run(rk, at, l.rental_id, l.key);
+      }
+      const pend = this.db.prepare("SELECT rental_id, pending_token FROM composite_rentals WHERE pending_token IS NOT NULL").all() as any[];
+      for (const p of pend)
+        if (!SecretBox.isSealed(p.pending_token))
+          this.db
+            .prepare("UPDATE composite_rentals SET pending_token = ? WHERE rental_id = ?")
+            .run(this.seal(p.pending_token, "pending_token", p.rental_id), p.rental_id);
+      const mk = this.db.prepare("SELECT key_b64 FROM mock_payer WHERE id = 1").get() as { key_b64: string } | undefined;
+      if (mk && !SecretBox.isSealed(mk.key_b64))
+        this.db.prepare("UPDATE mock_payer SET key_b64 = ? WHERE id = 1").run(this.seal(mk.key_b64, "mock_payer", "1"));
+    });
+  }
+
+  private toLink(r: Record<string, any>): Link {
+    const l = toLink(r);
+    return {
+      ...l,
+      renterKey: this.open(r.renter_key, "renter_key", r.rental_id, r.key)!,
+      accessToken: this.open(r.access_token, "access_token", r.rental_id, r.key),
+    };
   }
 
   close() {
@@ -200,7 +285,7 @@ export class CompositeStore {
           l.amount,
           l.payTo,
           l.idempotencyKey,
-          l.renterKey,
+          this.seal(l.renterKey, "renter_key", l.rentalId, l.key),
         );
       this.event(meta.rentalId, "composite.opening", {
         resourceId: meta.resourceId,
@@ -213,7 +298,9 @@ export class CompositeStore {
   get(rentalId: string): Loaded | null {
     const r = this.db.prepare("SELECT * FROM composite_rentals WHERE rental_id = ?").get(rentalId) as Record<string, any> | undefined;
     if (!r) return null;
-    const links = (this.db.prepare("SELECT * FROM component_links WHERE rental_id = ? ORDER BY role").all(rentalId) as any[]).map(toLink);
+    const links = (this.db.prepare("SELECT * FROM component_links WHERE rental_id = ? ORDER BY role").all(rentalId) as any[]).map((x) =>
+      this.toLink(x),
+    );
     return {
       meta: {
         rentalId: r.rental_id,
@@ -251,7 +338,9 @@ export class CompositeStore {
       paymentTxId: "payment_tx_id",
       accessToken: "access_token",
     };
-    const entries = Object.entries(patch).filter(([, v]) => v !== undefined);
+    const entries = Object.entries(patch)
+      .filter(([, v]) => v !== undefined)
+      .map(([k, v]) => [k, k === "accessToken" && v !== null ? this.seal(v as string, "access_token", rentalId, key) : v] as const);
     if (entries.length === 0) return;
     this.db
       .prepare(`UPDATE component_links SET ${entries.map(([k]) => `${cols[k]} = ?`).join(", ")} WHERE rental_id = ? AND key = ?`)
@@ -259,7 +348,9 @@ export class CompositeStore {
   }
 
   setPendingToken(rentalId: string, token: string) {
-    this.db.prepare("UPDATE composite_rentals SET pending_token = ? WHERE rental_id = ? AND pending_token IS NULL").run(token, rentalId);
+    this.db
+      .prepare("UPDATE composite_rentals SET pending_token = ? WHERE rental_id = ? AND pending_token IS NULL")
+      .run(this.seal(token, "pending_token", rentalId), rentalId);
   }
   takePendingToken(rentalId: string): string | null {
     return this.tx(() => {
@@ -267,7 +358,7 @@ export class CompositeStore {
         | { pending_token: string | null }
         | undefined;
       if (r?.pending_token) this.db.prepare("UPDATE composite_rentals SET pending_token = NULL WHERE rental_id = ?").run(rentalId);
-      return r?.pending_token ?? null;
+      return r?.pending_token ? this.open(r.pending_token, "pending_token", rentalId) : null;
     });
   }
   dropPendingToken(rentalId: string) {
@@ -308,10 +399,55 @@ export class CompositeStore {
   loadMockPayerKey(generate: () => string): string {
     return this.tx(() => {
       const r = this.db.prepare("SELECT key_b64 FROM mock_payer WHERE id = 1").get() as { key_b64: string } | undefined;
-      if (r) return r.key_b64;
+      if (r) return this.open(r.key_b64, "mock_payer", "1")!;
       const k = generate();
-      this.db.prepare("INSERT INTO mock_payer (id, key_b64, note) VALUES (1, ?, 'MOCK settlement only; never funded')").run(k);
+      this.db
+        .prepare("INSERT INTO mock_payer (id, key_b64, note) VALUES (1, ?, 'MOCK settlement only; never funded')")
+        .run(this.seal(k, "mock_payer", "1"));
       return k;
     });
+  }
+
+  // ------------------------------------------------------------------ acquisition deadline (C3-P2-2)
+  /** Record the ACQUIRING deadline once; an existing (persisted) deadline is kept across restarts. */
+  ensureAcquireDeadline(rentalId: string, at: number): number {
+    return this.tx(() => {
+      this.db
+        .prepare("UPDATE composite_rentals SET acquire_deadline = ? WHERE rental_id = ? AND acquire_deadline IS NULL")
+        .run(at, rentalId);
+      return this.acquireDeadline(rentalId)!;
+    });
+  }
+  acquireDeadline(rentalId: string): number | null {
+    const r = this.db.prepare("SELECT acquire_deadline FROM composite_rentals WHERE rental_id = ?").get(rentalId) as
+      | { acquire_deadline: number | null }
+      | undefined;
+    return r?.acquire_deadline ?? null;
+  }
+
+  // ------------------------------------------------------------------ refund intents (C3-P2-1)
+  refundIntent(rentalId: string): RefundIntentRow | null {
+    const r = this.db.prepare("SELECT * FROM refund_intents WHERE rental_id = ?").get(rentalId) as Record<string, any> | undefined;
+    return r ? { rentalId: r.rental_id, txId: r.tx_id, payload: r.payload, state: r.state } : null;
+  }
+  /** Write-ahead: insert (or replace a superseded) intent. */
+  putRefundIntent(i: RefundIntentRow, detail: object = {}) {
+    this.tx(() => {
+      this.db
+        .prepare(
+          `INSERT INTO refund_intents (rental_id, tx_id, payload, state, created_at, updated_at) VALUES (?,?,?,?,?,?)
+           ON CONFLICT(rental_id) DO UPDATE SET tx_id = excluded.tx_id, payload = excluded.payload, state = excluded.state, updated_at = excluded.updated_at`,
+        )
+        .run(i.rentalId, i.txId, i.payload, i.state, this.now(), this.now());
+      this.event(i.rentalId, "refund.intent", { txId: i.txId, state: i.state, ...detail });
+    });
+  }
+  markRefundIntent(rentalId: string, patch: { txId?: string; state: RefundIntentRow["state"] }) {
+    this.db
+      .prepare("UPDATE refund_intents SET tx_id = COALESCE(?, tx_id), state = ?, updated_at = ? WHERE rental_id = ?")
+      .run(patch.txId ?? null, patch.state, this.now(), rentalId);
+  }
+  dropRefundIntent(rentalId: string) {
+    this.db.prepare("DELETE FROM refund_intents WHERE rental_id = ?").run(rentalId);
   }
 }

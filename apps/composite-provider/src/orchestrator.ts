@@ -13,6 +13,15 @@
 //             obligations; the customer token is revoked.
 //   access:   every forward re-observes every component; unknown backing fails closed (O1).
 //   release:  composite ENDED → release obligation per component, retried until evidence.
+//
+// Outcome classification (C3-P2-4, client.ts classifyOutcome): a component reply is a success,
+// a definitive_rejection (typed 4xx BEFORE any payment was signed) or unknown. Once a component
+// payment is signed, every non-success is unknown: the component stays unresolved (paymentStatus
+// "unknown"), is never re-signed or replaced, keeps its obligations, and is reconciled by
+// re-observing the component rental and resending the SAME persisted payment.
+// Acquisition deadline (C3-P2-2): persisted when ACQUIRING starts; on expiry → RECOVERY_REQUIRED
+// (some component outcome unknown) or REFUND_DUE, with refund + release obligations; never ACTIVE.
+// RECOVERY_REQUIRED → REFUND_DUE only once every release obligation is closed with evidence.
 // Obligations are only closed with evidence (advanceObligation enforces it).
 import {
   advanceObligation,
@@ -32,13 +41,18 @@ import {
 import { type Clock, fail, type HttpResult, type Logger, ok, type RentalService } from "@payg/rental-server";
 import type { CatalogEntry, Margins } from "./catalog.ts";
 import { OP_SEPARATOR } from "./catalog.ts";
-import type { ProtocolClient } from "./client.ts";
+import { classifyOutcome, type ProtocolClient } from "./client.ts";
 import type { ComponentPayer, RefundSettlement } from "./settlement.ts";
 import type { CompositeStore, Link, Loaded } from "./store.ts";
 
 /** Test-only fault injection: throwing here simulates a crash at that point. */
 export type FaultHook = (point: FaultPoint, info: { rentalId: string; role?: string }) => void;
-export type FaultPoint = "after_component_reserved" | "after_component_payment_intent" | "after_component_paid" | "before_backing_observed";
+export type FaultPoint =
+  | "after_component_reserved"
+  | "after_component_payment_intent"
+  | "after_component_paid"
+  | "before_backing_observed"
+  | "after_refund_intent";
 
 export interface OrchestratorDeps {
   store: CompositeStore;
@@ -51,8 +65,12 @@ export interface OrchestratorDeps {
   log: Logger;
   margins: Margins;
   obsWindowSec: number;
+  /** C3-P2-2: max seconds in ACQUIRING (default 120). */
+  acquisitionDeadlineSec?: number;
   faults?: FaultHook;
 }
+
+export const DEFAULT_ACQUISITION_DEADLINE_SEC = 120;
 
 const RENTAL_STATES: readonly string[] = ["HELD", "SETTLING", "UNKNOWN", "ACTIVE", "ENDED", "EXPIRED"];
 const DEFINITELY_GONE: readonly string[] = ["ENDED", "EXPIRED"];
@@ -165,8 +183,17 @@ export class Orchestrator {
         });
         this.d.faults?.("after_component_reserved", { rentalId, role: link.role });
       } else {
-        refused.push(link.key);
-        this.d.store.event(rentalId, "component.refused", { role: link.role, status: r.status, error: r.body?.error ?? null });
+        // No payment is involved in a reserve. A definitive rejection means no component rental
+        // exists. An unknown outcome may have created one: it is NOT marked refused, so its release
+        // obligation is kept and runObligations replays the same idempotent reserve to find it.
+        const outcome = classifyOutcome(r, { success: [200, 201], paymentSigned: false });
+        if (outcome === "definitive_rejection") refused.push(link.key);
+        this.d.store.event(rentalId, outcome === "definitive_rejection" ? "component.refused" : "component.reserve_unknown", {
+          role: link.role,
+          status: r.status,
+          error: r.body?.error ?? null,
+          classification: outcome,
+        });
       }
     }
     l = this.load(rentalId);
@@ -181,6 +208,7 @@ export class Orchestrator {
         return { ...c, rentalId: link.componentRentalId, observed: customerHeld ? (obs.get(c.key) ?? null) : null };
       }),
     };
+    // An unknown reserve outcome refuses the composite too (fail closed), but keeps its release obligation.
     const rec = openComposite(base, { refusedKeys: refused }, this.now, this.d.margins);
     if (rec.state === "HELD") {
       const holdUntil = this.d.inner.clampHold(rentalId, rec.holdUntil!);
@@ -307,7 +335,11 @@ export class Orchestrator {
         this.endCustomerAccess(rentalId);
         break;
     }
-    if (rec.state === "ACQUIRING") rec = await this.acquireUnlocked(rentalId);
+    if (rec.state === "ACQUIRING") {
+      // Persisted once; a restart keeps the original deadline (C3-P2-2).
+      this.d.store.ensureAcquireDeadline(rentalId, this.now + (this.d.acquisitionDeadlineSec ?? DEFAULT_ACQUISITION_DEADLINE_SEC));
+      rec = await this.acquireUnlocked(rentalId);
+    }
     await this.runObligationsUnlocked(rentalId);
     return this.load(rentalId).rec;
   }
@@ -318,10 +350,28 @@ export class Orchestrator {
     this.d.store.dropPendingToken(rentalId);
   }
 
+  private deadlinePassed(rentalId: string): boolean {
+    const d = this.d.store.acquireDeadline(rentalId);
+    return d !== null && this.now >= d;
+  }
+
+  /** C3-P2-2: deadline expired. Never ACTIVE; obligations recorded; unknown stays unresolved. */
+  private deadlineExpired(rec: CompositeRental): CompositeRental {
+    const l = this.load(rec.rentalId);
+    const unresolved = rec.components.filter((c) => c.paymentStatus === "settling" || c.paymentStatus === "unknown");
+    const next = this.apply(rec, { type: "ACQUISITION_DEADLINE", unresolved: unresolved.length > 0 }, "composite.acquisition_deadline", {
+      deadline: this.d.store.acquireDeadline(rec.rentalId),
+      unresolved: l.links.filter((x) => unresolved.some((c) => c.key === x.key)).map((x) => x.role),
+    });
+    this.endCustomerAccess(rec.rentalId);
+    return next;
+  }
+
   /** Pay every component (mock payer) and verify ACTIVE backing. Resumable after a crash. */
   private async acquireUnlocked(rentalId: string): Promise<CompositeRental> {
     let l = this.load(rentalId);
     let rec = l.rec;
+    if (this.deadlinePassed(rentalId)) return this.deadlineExpired(rec);
     const failed: string[] = [];
     for (const link0 of l.links) {
       if (failed.length > 0) break; // stop paying once any component failed; the rest are released
@@ -332,13 +382,28 @@ export class Orchestrator {
         continue;
       }
       let link = this.load(rentalId).links.find((x) => x.key === link0.key)!;
+      if (!link.paymentHeader && rec.components.some((c) => c.paymentStatus === "unknown" || c.paymentStatus === "settling")) {
+        // Never sign a NEW component payment while another component's outcome is unresolved.
+        this.d.store.event(rentalId, "component.payment_deferred", { role: link.role, reason: "another_component_unresolved" });
+        continue;
+      }
       if (!link.paymentHeader) {
         const r402 = await this.d.client.activate(link.providerUrl, link.componentRentalId!, link.renterKey);
         const pr = r402.headers?.get("PAYMENT-REQUIRED");
-        if (r402.status === 0) continue; // transport failure: retry later
         if (r402.status !== 402 || !pr) {
+          // Nothing signed yet: only an explicit typed rejection is definitive.
+          const outcome = classifyOutcome(r402, { success: [], paymentSigned: false });
+          if (outcome === "unknown") {
+            this.d.store.event(rentalId, "component.prepay_unknown", { role: link.role, status: r402.status, classification: outcome });
+            continue; // nothing signed: retry later (bounded by the acquisition deadline)
+          }
           rec = this.patchHolding(rec, link.key, { paymentStatus: "failed" });
-          this.d.store.save(rec, "component.payment_refused", { role: link.role, status: r402.status, error: r402.body?.error ?? null });
+          this.d.store.save(rec, "component.payment_refused", {
+            role: link.role,
+            status: r402.status,
+            error: r402.body?.error ?? null,
+            classification: outcome,
+          });
           failed.push(link.key);
           continue;
         }
@@ -346,8 +411,13 @@ export class Orchestrator {
         try {
           intent = await this.d.payer.pay(pr, { payTo: link.payTo, amount: link.amount });
         } catch (e) {
+          // The payer refused to sign (e.g. quote mismatch): nothing was signed, definitive.
           rec = this.patchHolding(rec, link.key, { paymentStatus: "failed" });
-          this.d.store.save(rec, "component.payment_refused", { role: link.role, reason: (e as Error).message.slice(0, 120) });
+          this.d.store.save(rec, "component.payment_refused", {
+            role: link.role,
+            reason: (e as Error).message.slice(0, 120),
+            classification: "definitive_rejection",
+          });
           failed.push(link.key);
           continue;
         }
@@ -362,9 +432,31 @@ export class Orchestrator {
         });
         this.d.faults?.("after_component_payment_intent", { rentalId, role: link.role });
         link = this.load(rentalId).links.find((x) => x.key === link0.key)!;
+      } else if (h.paymentStatus === "unknown") {
+        // C3-P2-4 reconciliation: provider evidence first (re-observe the component rental).
+        const seen = await this.observe(link);
+        rec = this.withObservations(rec, new Map([[link.key, seen]]));
+        if (DEFINITELY_GONE.includes(seen.state)) {
+          // The component rental ended without becoming our backing: the composite cannot be
+          // backed. The payment outcome stays recorded as unknown; release + refund obligations follow.
+          this.d.store.save(rec, "component.lost_while_unknown", { role: link.role, txId: link.paymentTxId, observed: seen.state });
+          failed.push(link.key);
+          continue;
+        }
+        if (seen.state === "ACTIVE" && link.accessToken) {
+          rec = this.patchHolding(rec, link.key, { paymentStatus: "confirmed" });
+          this.d.store.save(rec, "component.reconciled", { role: link.role, txId: link.paymentTxId, evidence: "observed:ACTIVE" });
+          continue;
+        }
+        if (seen.state !== "HELD" && seen.state !== "ACTIVE") {
+          this.d.store.save(rec, "component.still_unknown", { role: link.role, txId: link.paymentTxId, observed: seen.state });
+          continue; // SETTLING / UNKNOWN / UNOBSERVABLE: wait, never re-sign
+        }
+        // HELD (payment not applied yet) or ACTIVE without our token: resend the SAME signed payment.
       }
       const res = await this.d.client.activate(link.providerUrl, link.componentRentalId!, link.renterKey, link.paymentHeader!);
-      if (res.status === 200) {
+      const outcome = classifyOutcome(res, { success: [200], paymentSigned: true });
+      if (outcome === "success") {
         if (typeof res.body?.accessToken === "string") this.d.store.updateLink(rentalId, link.key, { accessToken: res.body.accessToken });
         rec = this.patchHolding(rec, link.key, { paymentStatus: "confirmed" });
         this.d.store.save(rec, "component.paid", {
@@ -372,26 +464,34 @@ export class Orchestrator {
           txId: link.paymentTxId,
           tokenReceived: typeof res.body?.accessToken === "string",
         });
-      } else if (res.status === 202 || res.status === 0 || res.status >= 500) {
-        rec = this.patchHolding(rec, link.key, { paymentStatus: "unknown" });
-        this.d.store.save(rec, "component.payment_unknown", { role: link.role, txId: link.paymentTxId, status: res.status });
       } else {
-        rec = this.patchHolding(rec, link.key, { paymentStatus: "failed" });
-        this.d.store.save(rec, "component.payment_failed", {
+        // Signed payment + any non-success (202, lost response, 4xx, 5xx) = UNKNOWN, never failed.
+        rec = this.patchHolding(rec, link.key, { paymentStatus: "unknown" });
+        this.d.store.save(rec, "component.payment_unknown", {
           role: link.role,
           txId: link.paymentTxId,
           status: res.status,
-          error: res.body?.error ?? null,
+          error: typeof res.body?.error === "string" ? res.body.error : null,
+          classification: outcome,
         });
-        failed.push(link.key);
       }
       this.d.faults?.("after_component_paid", { rentalId, role: link.role });
     }
     if (failed.length > 0) return this.componentFailed(rec, failed);
-    if (rec.components.some((c) => c.paymentStatus !== "confirmed")) return rec; // stays ACQUIRING; reconciler resumes
+    if (rec.components.some((c) => c.paymentStatus !== "confirmed")) {
+      if (this.deadlinePassed(rentalId)) return this.deadlineExpired(rec);
+      return rec; // stays ACQUIRING; reconciler resumes
+    }
+    l = this.load(rentalId);
+    const tokenless = l.links.filter((x) => !x.accessToken);
+    if (tokenless.length > 0) {
+      // Paid but no component token (lost response): cannot operate; never ACTIVE without it.
+      this.d.store.event(rentalId, "component.token_missing", { roles: tokenless.map((x) => x.role) });
+      if (this.deadlinePassed(rentalId)) return this.deadlineExpired(rec);
+      return rec;
+    }
 
     this.d.faults?.("before_backing_observed", { rentalId });
-    l = this.load(rentalId);
     const obs = await this.observeAll(l);
     rec = this.withObservations(rec, obs);
     const gone = l.links.filter((x) => {
@@ -403,6 +503,7 @@ export class Orchestrator {
         rec,
         gone.map((x) => x.key),
       );
+    if (this.deadlinePassed(rentalId)) return this.deadlineExpired(rec);
     try {
       return this.apply(
         rec,
@@ -515,17 +616,41 @@ export class Orchestrator {
       const link = l.links.find((x) => x.key === o.target);
       if (!link) continue;
       if (!link.componentRentalId) {
-        // No reservation of ours exists (refused, or never answered: an unpaid hold lapses by itself).
-        rec = this.close(rec, o.id, "no_component_rental", "obligation.done", { role: link.role });
-        continue;
+        const reserveUnknown = this.d.store
+          .events(rentalId)
+          .some((e) => e.event === "component.reserve_unknown" && e.detail?.role === link.role);
+        if (!reserveUnknown) {
+          // Definitively refused: no reservation of ours exists.
+          rec = this.close(rec, o.id, "no_component_rental", "obligation.done", { role: link.role });
+          continue;
+        }
+        // Reserve outcome unknown: replay the SAME idempotent reserve to learn whether a rental exists.
+        const rr = await this.d.client.reserve(link.providerUrl, link.renterKey, {
+          resourceId: link.resourceId,
+          durationSec: link.durationSec,
+          payer: this.d.payer.payer,
+          idempotencyKey: link.idempotencyKey,
+        });
+        const outcome = classifyOutcome(rr, { success: [200, 201], paymentSigned: false });
+        if (outcome === "definitive_rejection") {
+          rec = this.close(rec, o.id, `no_component_rental:${rr.body.error}`, "obligation.done", { role: link.role });
+          continue;
+        }
+        if (outcome === "unknown" || typeof rr.body?.rentalId !== "string") {
+          this.d.store.event(rentalId, "obligation.retry_later", { obligation: o.id, role: link.role, status: rr.status });
+          continue;
+        }
+        this.d.store.updateLink(rentalId, link.key, { componentRentalId: rr.body.rentalId });
+        link.componentRentalId = rr.body.rentalId;
       }
-      const rel = await this.d.client.release(link.providerUrl, link.componentRentalId, link.renterKey);
+      const crId = link.componentRentalId as string;
+      const rel = await this.d.client.release(link.providerUrl, crId, link.renterKey);
       if (rel.status === 200) {
         rec = this.close(rec, o.id, `released:${rel.body?.endedAt ?? "?"}`, "obligation.done", { role: link.role, via: "release" });
         continue;
       }
       if (rel.status !== 0) {
-        const can = await this.d.client.cancel(link.providerUrl, link.componentRentalId, link.renterKey);
+        const can = await this.d.client.cancel(link.providerUrl, crId, link.renterKey);
         if (can.status === 200) {
           rec = this.close(rec, o.id, `cancelled:${can.body?.endedAt ?? "?"}`, "obligation.done", { role: link.role, via: "cancel" });
           continue;
@@ -543,28 +668,66 @@ export class Orchestrator {
       }
       this.d.store.event(rentalId, "obligation.retry_later", { obligation: o.id, role: link.role, status: rel.status });
     }
-    // Customer refund (only when owed). Never reported complete without a confirmed refund txid.
     l = this.load(rentalId);
     rec = l.rec;
-    if (rec.state === "REFUND_DUE") {
-      const sub = await this.d.refunds.submit({
-        rentalId,
-        amount: rec.price,
-        to: l.meta.payer,
-        customerPaymentTxId: rec.customerPaymentTxId,
-      });
-      if (sub)
-        rec = this.apply(rec, { type: "REFUND_SUBMITTED", txId: sub.txId }, "refund.submitted", {
-          txId: sub.txId,
-          mode: this.d.refunds.mode,
-        });
-    }
+    // C3-P2-2: leave RECOVERY_REQUIRED only once every component release has evidence.
+    if (rec.state === "RECOVERY_REQUIRED" && rec.obligations.every((o) => o.kind !== "release_component" || o.state === "done"))
+      rec = this.apply(rec, { type: "RECOVERY_RESOLVED" }, "composite.recovery_resolved");
+    // Customer refund (only when owed). Never reported complete without a confirmed refund txid.
+    if (rec.state === "REFUND_DUE") rec = await this.submitRefund(rec, l.meta.payer);
     if (rec.state === "REFUND_PENDING" && rec.refundTxId) {
       const v = await this.d.refunds.verify(rec.refundTxId);
       if (v === "confirmed")
         this.apply(rec, { type: "REFUND_CONFIRMED", txId: rec.refundTxId }, "refund.confirmed", { txId: rec.refundTxId });
       else this.d.store.event(rentalId, "refund.unverified", { txId: rec.refundTxId });
     }
+  }
+
+  /**
+   * C3-P2-1 write-ahead refund: the intent (txId + payload) is persisted BEFORE it is sent; a
+   * restart resends the SAME intent and never prepares a new one (unless the old txId was
+   * superseded with owner-approved evidence, REFUND_ABSENT).
+   */
+  private async submitRefund(rec: CompositeRental, payer: string): Promise<CompositeRental> {
+    const rentalId = rec.rentalId;
+    const req = { rentalId, amount: rec.price, to: payer, customerPaymentTxId: rec.customerPaymentTxId };
+    const refunds = this.d.refunds;
+    let intent = this.d.store.refundIntent(rentalId);
+    const superseded = intent?.txId && (rec.supersededRefundTxIds ?? []).some((s) => s.txId === intent!.txId);
+    if (intent?.state === "submit_started" && !intent.txId) {
+      // Legacy one-step submit interrupted: outcome unknown → never submit again automatically.
+      this.d.store.event(rentalId, "refund.submit_outcome_unknown", { mode: refunds.mode });
+      return rec;
+    }
+    if (!intent || superseded) {
+      if (refunds.prepare && refunds.send) {
+        const p = await refunds.prepare(req);
+        if (!p) return rec;
+        this.d.store.putRefundIntent({ rentalId, txId: p.txId, payload: p.payload, state: "prepared" }, { mode: refunds.mode });
+      } else {
+        this.d.store.putRefundIntent({ rentalId, txId: null, payload: null, state: "submit_started" }, { mode: refunds.mode });
+        this.d.faults?.("after_refund_intent", { rentalId });
+        const sub = await refunds.submit(req);
+        if (!sub) {
+          this.d.store.dropRefundIntent(rentalId); // definitively not submitted
+          return rec;
+        }
+        this.d.store.markRefundIntent(rentalId, { txId: sub.txId, state: "sent" });
+        return this.apply(rec, { type: "REFUND_SUBMITTED", txId: sub.txId }, "refund.submitted", { txId: sub.txId, mode: refunds.mode });
+      }
+      this.d.faults?.("after_refund_intent", { rentalId });
+      intent = this.d.store.refundIntent(rentalId)!;
+    }
+    if (!intent.txId) return rec;
+    if (intent.payload && refunds.send) {
+      const sent = await refunds.send({ txId: intent.txId, payload: intent.payload });
+      if (sent !== "sent") {
+        this.d.store.event(rentalId, "refund.send_unknown", { txId: intent.txId });
+        return rec; // stays REFUND_DUE; the SAME intent is resent next time
+      }
+    }
+    this.d.store.markRefundIntent(rentalId, { state: "sent" });
+    return this.apply(rec, { type: "REFUND_SUBMITTED", txId: intent.txId }, "refund.submitted", { txId: intent.txId, mode: refunds.mode });
   }
 
   // ------------------------------------------------------------------ reconciliation

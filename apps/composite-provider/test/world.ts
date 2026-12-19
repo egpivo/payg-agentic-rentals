@@ -173,6 +173,8 @@ export class World {
     opts: {
       refunds?: RefundSettlement;
       faults?: CompositeDeps["faults"];
+      /** Wraps the composite's outbound fetch (to component providers) for fault injection. */
+      fetchImpl?: CompositeDeps["fetchImpl"];
       resourceOverrides?: Record<string, unknown>;
       patch?: (raw: any) => any;
     } = {},
@@ -203,6 +205,7 @@ export class World {
         reconcileGraceSec: 30,
         algodUrl: this.algod.url,
         refunds: opts.refunds,
+        fetchImpl: opts.fetchImpl,
         faults,
       });
     const holder = { provider: await build(opts.faults) };
@@ -280,17 +283,47 @@ export class World {
   }
 }
 
-/** Mock refund settlement whose evidence the test controls. */
+/** Mock write-ahead refund settlement (prepare → persist → send) whose evidence the test controls. */
 export class MockRefunds implements RefundSettlement {
   readonly mode = "mock" as const;
-  submitted: string[] = [];
+  /** Every refund txId ever PREPARED (signed). One per rental is the invariant. */
+  prepared: string[] = [];
+  /** Every send call (resends of the same intent included). */
+  sends: string[] = [];
+  /** Distinct txIds that were sent at least once. */
+  get submitted(): string[] {
+    return [...new Set(this.sends)];
+  }
   evidence: "confirmed" | "unknown" = "unknown";
+  sendResult: "sent" | "unknown" = "sent";
+  private n = 0;
+  async prepare(o: { rentalId: string }) {
+    const txId = `MOCK-REFUND-${o.rentalId}-${++this.n}`;
+    this.prepared.push(txId);
+    return { txId, payload: `signed:${txId}` };
+  }
+  async send(i: { txId: string; payload: string }) {
+    this.sends.push(i.txId);
+    return this.sendResult;
+  }
+  async submit(): Promise<{ txId: string } | null> {
+    throw new Error("write-ahead settlement: submit must not be called");
+  }
+  async verify() {
+    return this.evidence;
+  }
+}
+
+/** Legacy one-step refund settlement (submit only), to test the submit_started marker. */
+export class LegacyRefunds implements RefundSettlement {
+  readonly mode = "mock" as const;
+  submitted: string[] = [];
   async submit(o: { rentalId: string }) {
-    const txId = `MOCK-REFUND-${o.rentalId}`;
+    const txId = `LEGACY-REFUND-${o.rentalId}-${this.submitted.length + 1}`;
     this.submitted.push(txId);
     return { txId };
   }
   async verify() {
-    return this.evidence;
+    return "unknown" as const;
   }
 }
