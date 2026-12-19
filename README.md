@@ -76,4 +76,5 @@ Known limitations (Phase 1):
 - Architecture approved (Tasks 003–003.2). Phase 0 verified x402 on TestNet (`docs/research/phase0-results.md`).
 - Phase 1 (provider-side rental server): implemented and merged into `main` (PR #1).
 - Task 005.1: client-generated renterKey, so a reservation can be recovered after a lost response.
+- Task 005.3: payment authorization and signing foundation (mocks only; no production signer, no payment tool) — `docs/architecture/payment-authorization.md`.
 - Phase 2 (agent-side MCP): Task 005.2 foundation (read tools + recoverable reservation) in review; activation, renewal, release, device operation and payment signing are not implemented yet.

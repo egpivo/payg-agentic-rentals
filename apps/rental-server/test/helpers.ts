@@ -1,7 +1,7 @@
 // Test harness: real SQLite file, mock facilitator, mock chain, local mock algod (suggested
 // params only) so the stock @x402 client builds real signed transactions offline.
 import { generateKeyPairSync, randomBytes } from "node:crypto";
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -22,6 +22,21 @@ import { PaymentGateway } from "../src/payments.ts";
 import { Reconciler } from "../src/reconciler.ts";
 import { RentalService } from "../src/service.ts";
 import { type Logger, redact } from "../src/util.ts";
+
+/**
+ * Temp dirs created by this test process are removed when it exits (Task 005.4.1, A4: leaked temp
+ * dirs filled the disk and produced ENOSPC failures in unrelated tests). Child processes spawned
+ * by a test only use dirs created by their parent, which outlives them.
+ */
+const createdTempDirs: string[] = [];
+process.once("exit", () => {
+  for (const d of createdTempDirs) rmSync(d, { recursive: true, force: true });
+});
+export const privateTempDir = (prefix: string) => {
+  const d = mkdtempSync(join(tmpdir(), prefix));
+  createdTempDirs.push(d);
+  return d;
+};
 
 export const FEE_PAYER = "ZMFK2OI7ZBD2U27ISERZC4S6LKM6WMFJPZQ4MYNJDZ2VNBNMBA67RA22AA";
 export const INTROSPECT_SECRET = "test-introspect-secret-0123456789";
@@ -171,7 +186,7 @@ export function makeHarness(
     catalog?: (payTo: string) => Resource[];
   } = {},
 ): Harness {
-  const dbPath = opts.dbPath ?? join(mkdtempSync(join(tmpdir(), "payg-")), "rental.sqlite");
+  const dbPath = opts.dbPath ?? join(privateTempDir("payg-"), "rental.sqlite");
   const db = openDb(dbPath);
   const clock = opts.clock ?? new FakeClock();
   const facilitator = opts.facilitator ?? new MockFacilitator();

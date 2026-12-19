@@ -3,8 +3,10 @@
 Status: revision 2. Specification: [`mvp-architecture-spec.md`](mvp-architecture-spec.md). These records **add to** the consolidated ADRs (`docs/decisions/product-architecture-decisions.md`, P1–P27) and do not edit them. Conflicts with existing ADRs are listed explicitly in the last section.
 
 Status key:
-- **Owner-directed**: given in the Task 006.1 master plan; formally recorded at Gate B1.
-- **Proposed**: awaiting owner review.
+- **Accepted (Gate B1, 2026-12-19)**: the owner approved the architecture direction, M15 (limits) and M17 (account model). Rows marked "Owner-directed" are Accepted.
+- **Proposed**: implementation-level detail, to be confirmed by the task that implements it.
+
+The M15 limits are **MVP configuration limits**, not fundamental restrictions of the protocol.
 
 ## Decisions
 | ID | Decision | Status |
@@ -23,7 +25,7 @@ Status key:
 | **M12** | December 24 checkpoint: if the live payment path or the primitive MCP lifecycle is not ready, finish the single-provider live demo; composition is shown with labeled mock evidence only | Owner-directed |
 | **M13** | Access goes through the Composite Provider's gateway using component tokens; no token delegation (metering-chain-style delegation is future) | Proposed |
 | **M14** | Payments on-chain; composite state attested by the Composite Provider; component state attested by each provider; no contracts | Owner-directed (P3/P22 extended) |
-| **M15** | **Recursive composition:** a depth-two mock integration test is mandatory and a live depth-two run is optional. Limits: `MAX_DEPTH = 2`, `MAX_COMPONENTS = 8`, `MAX_LEAVES = 16`. Self-reference and duplicates are rejected locally; cycles via declared `compositionPath` and the `X-Composition-Path` hop guard, **among cooperating composites only** | Owner-directed (test); limits Proposed |
+| **M15** | **Recursive composition:** a depth-two mock integration test is mandatory and a live depth-two run is optional. Limits: `MAX_DEPTH = 2`, `MAX_COMPONENTS = 8`, `MAX_LEAVES = 16`. Self-reference and duplicates are rejected locally; cycles via declared `compositionPath` and the `X-Composition-Path` hop guard, **among cooperating composites only** | Accepted (test and limits as MVP configuration) |
 | **M16** | **Shared financial authority:** one exposure ledger and lock per Composite Provider spans all component providers; credential stores stay per provider. The existing provider-bound payment journals are unchanged; the ledger is a new, separate locked file consulted at the authorization linearization point | Owner-directed (principle); design Proposed |
 | **M17** | **Account model:** the revenue account receives customer payments and is never counted as liquidity. The payer account (the only spending key) pays components and refunds from owner-funded working capital `W`. Preflight: `E_out + R_res + R_due + Σc + P ≤ W − feeReserve` | Proposed |
 | **M18** | **Exposure persistence:** unknown, ambiguous and abandoned payments count against limits until evidence releases them (implemented for the single payer in Task 005.4.1 A3; extended to the ledger in 008.1) | Owner-directed |
@@ -59,9 +61,9 @@ Status key:
 | **P8** (eight MCP tools) | No new customer tool; a `publish_composite` tool is a stretch goal | Unchanged unless the stretch goal is approved |
 | **Task 006 rev 1, C1–C11** | Replaced by B/N/M/R/F/K/O/P/E | Rev 1 is superseded by this document |
 
-## Owner questions (only those that block work)
-1. **Gate B1:** approve this revision (spec, decisions, roadmap, 007.1 specification).
-2. **M17 account model:** a single spending key for components and refunds (recommended), or refunds from the revenue account (a second spending key).
-3. **M15 limits:** `MAX_DEPTH = 2`, `MAX_COMPONENTS = 8`, `MAX_LEAVES = 16`.
-4. **Task 005.5 signer design** (key storage for the customer and the unattended Composite Provider). This is needed before Gate A2.
-5. Account creation and funding, secret access and live transactions: each needs a separate approval at Gate E1.
+## Owner decisions recorded at Gate B1 (2026-12-19)
+- Architecture direction approved. M15 is approved as MVP configuration limits. M17 is approved: **one** agency spending signer for component payments and customer refunds.
+- Task 005.5 signer direction is approved: a dedicated low-value TestNet local signer with an **encrypted keystore**, unlocked by an explicit operator action, with no plaintext password stored beside it.
+
+## Still open
+- Account creation and funding, secret access, a real signer, a live facilitator and transactions: each needs a separate approval at Gate E1.

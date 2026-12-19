@@ -8,7 +8,7 @@ The central tracker. It is updated by every task PR. Implementation status and v
 
 **Deadline:** 2026-12-31 18:29 UTC per the DoraHacks countdown [V `docs/research/hackathon-requirements.md`]; **target submission 2026-12-30**. Progress is measured by gates and working capabilities, not test counts.
 
-Last updated: 2026-12-19 (Task 006.1).
+Last updated: 2026-12-19 (Gate A1 closed, PR #4 merged; Gate B1 approved).
 
 ## Dependency graph
 ```mermaid
@@ -41,16 +41,16 @@ Tracks A (payment) and C (composition, mock settlement) run in parallel; they me
 | 004 / Phase 1 | Primitive rental server, settlement, reconciliation | — | MERGED | VERIFIED_MOCK | PR #1 | `bbc230b` | — | — | — | — |
 | 005.1 | Client renterKey | 004 | MERGED | VERIFIED_MOCK | PR #2 | `4b5d31e` | — | — | — | — |
 | 005.2–005.2.2 | stdio MCP, read + reserve, secrets store | 005.1 | MERGED | VERIFIED_MOCK | PR #3 | `5f39d4f` (squash) | — | — | — | — |
-| 005.3–005.4 | Payment core, signing claims, txn construction/validation | 005.2 | READY_FOR_REVIEW (Draft) | VERIFIED_MOCK | PR #4 | `7cd80a8` | — | — | — | 005.4.1 |
-| **005.4.1** | Payment safety closeout (A1–A4) | 005.4 | READY_FOR_REVIEW (Draft) | VERIFIED_MOCK | PR #4 | `e9920f2`, `e1428cf` | **Gate A1**: owner review before merging PR #4 | — | review PR #4 | 005.5 |
-| 005.5 | Local TestNet signer behind GuardedSigner; trusted chain params; x402 submitter | Gate A1 | NOT_STARTED | — | — | — | Gate A2: offline signer + adapter acceptance (ephemeral keys) | Gate A1 | signer key storage design | 005.6 |
+| 005.3–005.4 | Payment core, signing claims, txn construction/validation | 005.2 | MERGED | VERIFIED_MOCK | PR #4 | merge `042d3cd` | — | — | — | — |
+| **005.4.1** | Payment safety closeout (A1–A4) + Gate A1 checks (A1.1 absence coverage, A1.2 UTC exposure) | 005.4 | MERGED | VERIFIED_MOCK (CI 50432965943, 317/317; main CI 50433155082) | PR #4 | `f2b62bc`, `042b06b`; merge `042d3cd` | Gate A1 ✔ | historical 31-failure run unresolved (ENOSPC plausible, unproven) | — | 005.5 |
+| 005.5 | Local TestNet signer (encrypted keystore, operator unlock) behind GuardedSigner; trusted chain params; x402 submitter | Gate A1 ✔ | IN_PROGRESS | — | — | — | Gate A2: offline signer + adapter acceptance (ephemeral keys) | — | — | 005.6 |
 | 005.6 | `activate_rental`, `operate_device`, `release_rental` | Gate A2 | NOT_STARTED | — | — | — | Gate A3: one provider reserve → pay → use → release via MCP (mock, then approved TestNet) = **fallback demo** | Gate A2 | — | 009.1 |
-| **006.1** | Revised MVP spec, ADRs, roadmap, 007.1 spec | 006 | READY_FOR_REVIEW (Draft) | — | docs PR (this) | — | **Gate B1**: owner approves architecture + ADRs | — | B1 approval; M17, M15 limits | 007.1 |
-| 007.1 | Chain-independent composition domain | Gate B1 | DESIGN_READY | — | — | — | Gate C1: domain invariant tests pass | Gate B1 | — | 007.3 |
-| 007.2 | Independent provider configuration (3 instances) | Gate B1 | NOT_STARTED | — | — | — | Gate C2: 3 providers concurrently, no shared state | Gate B1 | — | 007.3 |
+| **006.1** | Revised MVP spec, ADRs, roadmap, 007.1 spec | 006 | APPROVED (merge recorded in the next roadmap update) | — | PR #5 | — | Gate B1 ✔ (2026-12-19) | — | — | 007.1 |
+| 007.1 | Chain-independent composition domain | Gate B1 ✔ | IN_PROGRESS | — | — | — | Gate C1: domain invariant tests pass | Gate B1 | — | 007.3 |
+| 007.2 | Independent provider configuration (3 instances) | Gate B1 ✔ | IN_PROGRESS | — | — | — | Gate C2: 3 providers concurrently, no shared state | Gate B1 | — | 007.3 |
 | 007.3 | Generic Composite Provider + orchestration (mock settlement) | C1, C2 | NOT_STARTED | — | — | — | Gate C3: composite lifecycle end-to-end (mock) | — | — | 007.4 |
 | 007.4 | Depth-two composition (mock) | C3 | NOT_STARTED | — | — | — | Gate C4: depth two through the same abstraction | — | — | 008.3 |
-| 008.1 | Shared financial authority, exposure ledger, refund liquidity | C3, Gate A1 | NOT_STARTED | — | — | — | Gate D1: budget + solvency invariants | — | M17 | 008.2 |
+| 008.1 | Shared financial authority, exposure ledger, refund liquidity | C3, Gate A1 ✔ | NOT_STARTED | — | — | — | Gate D1: budget + solvency invariants | — | — | 008.2 |
 | 008.2 | Back-to-back settlement integration | D1 | NOT_STARTED | — | — | — | Gate D2: full mock settlement with the approved payment core | — | — | 008.3 |
 | 008.3 | Twelve failure and recovery scenarios | D2, C4 | NOT_STARTED | — | — | — | Gate D3: all pass (deterministic barriers) | — | — | 009.1 |
 | 009.1 | TestNet readiness (accounts, funding, policies, max exposure, evidence script) | D3, A3 | NOT_STARTED | — | — | — | Gate E1: owner approves the exact plan | — | **accounts, funding, secrets, live calls** | 009.2 |

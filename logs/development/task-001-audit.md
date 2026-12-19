@@ -271,6 +271,217 @@ Payment routes use manual facilitator settlement. The transaction-ID claim uses 
 
 **Verification.** A real directory fsync succeeds on Darwin 27.2 (local) and on the Linux CI runner (test "real directory fsync succeeds on this platform"). Injected `EINVAL` is tolerated; 11 other codes, and an error with no code, fail closed.
 
+---
+
+# Task 005.3 — payment authorization and signing foundation (2026-12-18)
+
+**Baseline.** `main` at `5f39d4f` (PR #3 merged). Branch `feat/payment-authorization`.
+
+**Scope.** Agent-side payment core with mocks only: intent, policy, authority, guarded signer, journal, submitter interface and coordinator. There is no production signer, no MCP payment tool, no network, no facilitator and no deployment; `testnet.env` was not read and no key was accessed.
+
+**Commits.**
+- Refactor: `ProtectedJsonFile` extracted from `SecretsStore`, behavior-preserving; all existing tests pass unchanged.
+- Payment foundation and tests.
+- Documentation: `payment-authorization.md` and ADR P27 (Proposed).
+
+**Tests.** Added:
+- intent binding and mismatches;
+- every policy denial, including big-integer limits, inclusive limits and concurrent authorization;
+- signer refusals (no or forged authorization, altered intent, expired intent, changed policy, no backend, backend failure);
+- duplicate paymentId, persistence failure before submission, lost response, timeout, late results and duplicate recovery;
+- altered journal, and re-authorization after a restart;
+- provider binding and leakage;
+- three real child-process restart scenarios: SIGKILL mid-submission followed by two concurrent recoveries, a lost response then lookup, and a timeout then resubmission of the same bytes.
+
+## Task 005.3.1: cross-process signing and authorization hardening (2026-12-18)
+
+**Cross-process signing.**
+- A durable `signingClaim` is taken atomically with the authorization, and only the claim owner signs.
+- Other processes get `SIGNING_IN_PROGRESS`; orphaned claims fail closed (`SIGNING_CLAIM_UNRESOLVED`) until the owner calls `resolveSigningClaim`.
+- Claims are released only by persisting the signed bytes, by a guard refusal before the backend call, by rejection, or by the owner.
+
+**Policy.**
+- Snapshots are frozen and hashed.
+- The authorization lasts 60 s.
+- A policy change seen by the signer voids the authorization and releases the claim; the retry re-authorizes and re-evaluates spend limits.
+- Linearization points are documented in `payment-authorization.md` §6b.
+
+**Expiry.** Existing payments are matched by paymentId and intent hash before expiry is checked. Signed, submitted and unknown payments recover with their original bytes. Unsigned expired intents are rejected; new expired intents are not recorded.
+
+**P24.** Documented that this implementation never re-signs and never creates a replacement paymentId; replacement needs an owner decision.
+
+**Tests.** 10 new tests:
+- 2 real OS-process tests: a race to sign controlled by a stdin barrier, and SIGKILL during signing followed by fail-closed behavior and owner resolution;
+- policy changed after loading, and between authorization and signer verification (deferred barrier and load hooks);
+- frozen snapshots and the authorization TTL;
+- recovery after expiry (unknown, and signed but unsent);
+- expired unsigned intents rejected;
+- altered intents after expiry;
+- a persistence failure leaving the claim in place.
+
+The full suite passes 242/242 in 3 consecutive runs. There was no production signer, no keys, no network, no facilitator and no deployment.
+
+## Task 005.3.2: ambiguous signing outcome hardening (2026-12-18)
+
+**Problem.** A backend error after `SigningBackend.sign()` was invoked used to reject the payment and release the claim, even though a signature might exist.
+
+**Fix.**
+- Added the `DefinitiveSigningFailure` contract: only that error, meaning no signature was or will be produced, releases the claim and rejects the payment.
+- Every other throw, timeout, lost response, malformed result or unexpected error is `SIGNER_OUTCOME_UNKNOWN`. The claim is kept as `outcome_unknown`, the call returns `SIGNING_OUTCOME_UNKNOWN` (not retryable), signing is never retried, and owner resolution is required.
+- Unchanged: persisting before submission, the claim kept on persistence failure, the safe release on a policy change, recovery with the original bytes, and no replacement paymentId.
+
+**Tests.** 8 new tests:
+- definitive failure before signing;
+- an ordinary error with no proof;
+- a response lost after signing;
+- four malformed results after signing;
+- owner resolution required, with three invalid acknowledgements refused;
+- no leakage;
+- 2 real-process tests: SIGKILL after the backend completed, followed by two concurrent processes refused; and an ambiguous outcome in one process, after which a later process cannot sign.
+
+There are no sleeps. Mocks only.
+
+## Task 005.3.3: owner resolution race hardening (2026-12-18)
+
+**Problem.** `resolveSigningClaim` only checked the in-process flight map, so another process could release a claim while its holder was still signing.
+
+**Fix.**
+- The resolution decision now runs inside one locked journal update.
+- Same host: refused with `CLAIM_OWNER_ALIVE` while the holder PID is alive, or while this process's own flight is running.
+- Cross host: never inferred; `remoteSignerConfirmedStopped` is required (`REMOTE_EVIDENCE_REQUIRED`).
+- Mandatory input: `ownerConfirmsNoSignatureExists: true`, an evidence reference, and a disposition.
+  - `abandon` → `SIGNING_ABANDONED`.
+  - `reauthorize` → the claim and the authorization are cleared, and the next `pay()` needs a fresh authorization.
+- Concurrent resolvers serialize; the losers get `NO_UNRESOLVED_CLAIM`.
+- There is still no automatic takeover, and `pay()` / `recover()` cannot bypass a claim.
+- The evidence required before confirming is documented in `payment-authorization.md` §6a.2.
+
+**Tests.** 7 new tests, with no sleeps; the existing resolution tests were updated to the new input.
+- 1 real-process test:
+  1. A holds the claim behind a stdin barrier.
+  2. B's resolutions are refused while A is alive.
+  3. A is killed.
+  4. A third process cannot sign; resolution without confirmation is refused.
+  5. Two concurrent resolvers run: exactly one wins.
+  6. Fresh authorization, then exactly one signature produced and one ledger transaction.
+- 6 in-process tests: cross-host claims; an `outcome_unknown` claim with a live holder; the own process mid-flight; 9 incorrect confirmations; concurrent resolvers followed by concurrent `pay()` with no duplicate signing; `abandon` is never re-signed.
+
+## Task 005.3.4: signing claim resolution safety review (2026-12-18)
+
+**Problem.** `reauthorize` accepted the owner's attestation alone, even when an earlier signature might still be valid.
+
+**Fix.**
+- New `SignerAudit` and `ChainEvidence` interfaces (`evidence.ts`, fail closed: a missing source, a throw or garbage all mean `unknown`).
+- `reauthorize` now requires an unexpired intent and signer verdict `no_signature`; chain absence is never accepted for it.
+- New `void_expired` disposition: requires `now > intent.expiresAt + VOID_GRACE_SEC` and chain `absent_final`. The chain is never asked inside the window. It rejects with `VOID_EXPIRED_ABSENT` and `replacementPermitted`; a replacement needs a new paymentId from the owner.
+- `abandon` is unchanged as the conservative path; its owner statement is now `ownerAcknowledgesSignatureMayExist`.
+- Signed, submitted and unknown payments remain unresolvable and are recovered with their original bytes.
+- The append-only `claimResolutions` log records the claim, the verdicts, the evidence reference and the resolver.
+- No rental lifecycle code was touched.
+
+**Tests.** 10 new in-process tests:
+- signature produced, response lost;
+- not yet submitted;
+- submitted but unconfirmed;
+- inside the validity window (the chain is not consulted);
+- absent after definitive expiry, plus unknown and present chain answers;
+- signer confirms `no_signature`;
+- no or broken signer audit;
+- concurrent reauthorization with a barrier, followed by concurrent `pay()`;
+- reauthorization followed by recovery;
+- abandoned payments are never re-signed.
+
+The real-process resolution test now also checks the recorded `signerVerdict`. There are no sleeps. Mocks only.
+
+## Task 005.4: Algorand transaction construction and guarded validation (2026-12-19)
+
+**Inspected.**
+- Payment docs, ADR P27 and `src/payments/`.
+- Phase 0 results (read-only spike): the axfer had fee 0, and the GoPlausible fee payer paid 2000 µALGO in an atomic group.
+- `@x402/avm` 2.34.0 client and facilitator (group construction, payload encoding, facilitator checks).
+- The SDK pinned transitively: `@algorandfoundation/algokit-utils` 10.0.0-alpha.46.
+
+**Dependency.** algokit-utils 10.0.0-alpha.46 is now an exact dependency of `rental-mcp`. The lockfile gained one line for the workspace entry; no new packages.
+
+**Added.** `src/payments/algorand.ts`:
+- TestNet-only network registry.
+- `buildPaymentGroup`: the x402 sponsored group, or a single axfer under an explicit fee ceiling (default 0). Integer-only; `lastValid` bounded from a chain anchor; lease = H(intent); fixed note.
+- `validatePaymentGroup`: decodes the bytes; requires a byte-identical canonical re-encoding (closes SDK field smuggling); checks every field, the fees, the validity window against the expiry, the group id and the txId.
+- `checkSignedPayment`: the inner bytes must be identical, with a plain signature and the authorized txId.
+
+**Integrated.**
+- Intent and quote: optional `feePayer`.
+- Authorization: `txnHash`.
+- Journal: `transaction` plan written at the linearization point; `signature.paymentGroupB64` and `paymentIndex`; `claimResolutions[].txId`.
+- `GuardedSigner`: plan hash plus byte re-validation before the backend; output verification. The backend interface now receives the exact unsigned bytes.
+- `ChainEvidence` queries carry the txId and `lastValid`.
+- `ChainParamsSource` interface, with a mock.
+- The mock signer wraps the real bytes in a msgpack SignedTransaction with an HMAC "signature" (not Ed25519; no key).
+
+**Tests.** `test/algorand-txn.test.ts`, 40 tests:
+- valid group decoded with the SDK;
+- no-fee-payer mode;
+- u64 boundaries and 2^53+1 precision;
+- validity window and boundary, lifetime cap, short window, future anchor;
+- expired intent;
+- 19 forged-field cases (genesis, sender, receiver, ASA, amount ±1, type, fees, rekey, close-to, clawback, lease, note, fee payer);
+- intent binding;
+- group integrity, txId and metadata lies, malformed bytes, field smuggling;
+- every single-bit flip in both transactions (more than 900);
+- altered bytes after authorization (`TXN_ALTERED`, backend never called);
+- signer re-validation;
+- signed-output checks;
+- journal binding;
+- backend tampering or a wrong txId (ambiguous, claim kept);
+- unbuildable plan (no state change);
+- recovery with the original bytes after the anchor moved;
+- a plan rebuilt on re-authorization.
+
+All earlier payment tests now run on real transactions.
+
+**Constraints kept.** No production signer, no keys, no `testnet.env`, no real signatures, no facilitator, no network, no deployment. Rental lifecycle code untouched.
+
+## Task 005.4.1 — Payment safety closeout (2026-12-19)
+
+Scope limited to four blockers on PR #4 (owner master plan, Track A).
+
+**A1 — rounds vs wall clock.**
+- Finding: `void_expired` relied on `now > intent.expiresAt + 120 s` plus a source-labelled `absent_final`. With `MAX_ROUND_SEC = 5` this is an estimate, not proof.
+- Change:
+  - `ChainEvidence.observe` returns `{status, observedRound}` for the journaled txId;
+  - the coordinator classifies `absent_final` only if `observedRound > lastValid`;
+  - new refusals `ROUND_WINDOW_OPEN` and `NO_TRANSACTION_BOUND`;
+  - `claimResolutions[].chainObservedRound` is recorded.
+- The wall-clock check remains a precondition only.
+
+**A2 — signature verification.**
+- Finding: `checkSignedPayment` accepted any 64-byte value.
+- Change: Ed25519 verification over `"TX" ‖ msgpack(txn)` with the sender key (= `intent.payer`); msig, lsig and rekey are refused.
+- The mock backend signs with an ephemeral test key: random per run, env-inherited by child workers, never persisted. `PAYER` in the fixtures is derived from it.
+
+**A3 — exposure.**
+- Finding: `rejected` (including `SIGNING_ABANDONED`) was excluded from cumulative limits.
+- Change: `holdsExposure()` keeps abandoned claims and signed-then-rejected records counted; only evidence releases exposure (definitive failure, `reauthorize`, `void_expired`).
+
+**A4 — test stability.**
+- The 31-failure run was not reproduced.
+- Found: a disk at 100% and 10,160 leaked test temp dirs (1.5 GB) causing `ENOSPC` in an unrelated suite. Both test helpers now remove their temp dirs on exit.
+- The original cause is still **unresolved** (disk exhaustion is a hypothesis).
+
+**Tests.**
+- 7 new tests: A1 ×3 (round window, unusable rounds, classifier), A2 ×1 (six forged or mis-keyed signatures), A3 ×3 (abandoned exposure, release by `void_expired`, classification table).
+- The restart, leak and signed-check tests now use real signatures.
+- Full suite: 314/314, three consecutive local runs (`--test-concurrency=1`, as in CI) with logs; typecheck, lint, build, audit and `git diff --check` clean.
+
+**Constraints kept.** No production signer, no wallet secrets, no `testnet.env`, no facilitator, no network, no transactions, no deployment. Rental lifecycle code untouched; Task 006 documents not committed here.
+
+## Gate A1 closeout checks (2026-12-19)
+- **A1.1 (gap found and fixed).** A chain observation only carried the synced round, and nothing proved that the source had searched the transaction's validity window.
+  - `ChainObservation` now carries `searchedFromRound`/`searchedToRound`.
+  - `absent_final` requires the search to cover `[firstValid, lastValid]` and the sync to reach its end; a generic 404, a partial range, a lagging source or malformed bounds give `unknown` (claim and exposure kept).
+  - The requirements for the 005.5 live adapter are documented.
+- **A1.2 (gap found and fixed).** The daily limit counted only authorizations decided on the current UTC day, so an unresolved payment from 23:59 vanished at midnight (and from the session limit in a new session). The daily check now adds all outstanding exposure (`isOutstanding`) regardless of day or session; confirmed spending stays day-bound.
+- Tests: one A1.1 coverage test (5 insufficient observations + 1 sufficient); two A1.2 tests (unknown and abandoned across midnight in a new session are refused; confirmed spending from yesterday is not counted; classification).
 ## Task 006 / 006.1 — Composable Rental Protocol: MVP architecture (2026-12-19)
 
 **Task 006.**
