@@ -482,3 +482,23 @@ Scope limited to four blockers on PR #4 (owner master plan, Track A).
   - The requirements for the 005.5 live adapter are documented.
 - **A1.2 (gap found and fixed).** The daily limit counted only authorizations decided on the current UTC day, so an unresolved payment from 23:59 vanished at midnight (and from the session limit in a new session). The daily check now adds all outstanding exposure (`isOutstanding`) regardless of day or session; confirmed spending stays day-bound.
 - Tests: one A1.1 coverage test (5 insufficient observations + 1 sufficient); two A1.2 tests (unknown and abandoned across midnight in a new session are refused; confirmed spending from yesterday is not counted; classification).
+## Task 006 / 006.1 — Composable Rental Protocol: MVP architecture (2026-12-19)
+
+**Task 006.**
+- Read: the four PAYG articles; `payg-service-contracts@089cdd2`; metering-chain; this repo.
+- Wrote the first MVP specification and decisions. They were left untracked in the PR #4 checkout, and are moved here unchanged as the basis for this revision.
+
+**Task 006.1 (owner master plan).**
+- Revised the spec to rev 2:
+  - generic Composite Provider;
+  - settlement strategy boundary (back-to-back MVP; Pool split and settlement windows future);
+  - recursive composition with bounded limits and a mandatory depth-two mock test;
+  - shared financial authority with a refund-solvency preflight;
+  - observation-based routing;
+  - truthful refund states;
+  - the lineage table (inherited / new / future).
+- Replaced invariants C1–C11 with B/N/M/R/F/K/O/P/E.
+- Decisions M1–M22, including a conflict table against P9, P14, P18, P20, P24 and P27.
+- New: `docs/product/implementation-roadmap.md` (central tracker, separate implementation and verification statuses); `docs/architecture/composition-domain-spec.md` (Task 007.1 specification).
+
+**Gate B1:** owner approval required. No code, no secrets, no network, no transactions.
