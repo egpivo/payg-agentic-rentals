@@ -1,0 +1,20 @@
+{
+  "providerId": "venue-provider",
+  "displayName": "Example Venue (simulated, TestNet example)",
+  "payTo": "UGQ2DINBUGQ2DINBUGQ2DINBUGQ2DINBUGQ2DINBUGQ2DINBUGQ2CHYY6Q",
+  "port": 8412,
+  "dbPath": "../../data/venue-provider.sqlite",
+  "introspectSecretEnv": "VENUE_PROVIDER_INTROSPECT_SECRET",
+  "device": { "port": 8413 },
+  "catalog": [
+    {
+      "resourceId": "room-01",
+      "type": "venue-room",
+      "title": "Meeting Room A (simulated)",
+      "pricing": [{ "durationSec": 300, "amount": "40000" }],
+      "holdSec": 90,
+      "operations": ["unlock", "status_check"],
+      "device": { "model": "SIM-DOOR-100", "firmware": "1.0.0-sim" }
+    }
+  ]
+}

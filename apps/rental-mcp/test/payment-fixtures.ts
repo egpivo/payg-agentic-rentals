@@ -20,6 +20,7 @@ import {
   registerJournalSecrets,
   type SignerAudit,
   type SignerAuditVerdict,
+  type SigningBackend,
   type SpendingPolicy,
   StaticPolicySource,
   type SubmitRequest,
@@ -182,7 +183,7 @@ export class MockChainEvidence implements ChainEvidence {
 export function makeCoordinator(opts: {
   home: string;
   policySource?: PolicySource;
-  backend?: MockSigningBackend | null;
+  backend?: SigningBackend | null;
   submitter?: PaymentSubmitter;
   sessionId?: string;
   now?: () => number;
@@ -201,7 +202,7 @@ export function makeCoordinator(opts: {
   const backend = opts.backend === undefined ? new MockSigningBackend() : opts.backend;
   const signer = new GuardedSigner(backend, policySource, authority.verifier(), nowSec);
   const submitter = opts.submitter ?? new MockSubmitter();
-  const signerAudit = opts.signerAudit ?? new MockSignerAudit({ backend });
+  const signerAudit = opts.signerAudit ?? new MockSignerAudit({ backend: backend instanceof MockSigningBackend ? backend : null });
   const chainEvidence = opts.chainEvidence ?? new MockChainEvidence();
   const chain = opts.chain ?? new MockChainParams();
   const coordinator = new PaymentCoordinator({
@@ -219,7 +220,20 @@ export function makeCoordinator(opts: {
     chainEvidence,
     chain,
   });
-  return { coordinator, journal, authority, signer, backend, submitter, lines, redactor, signerAudit, chainEvidence, chain };
+  // Tests that pass a non-mock backend keep their own reference to it.
+  return {
+    coordinator,
+    journal,
+    authority,
+    signer,
+    backend: backend as MockSigningBackend | null,
+    submitter,
+    lines,
+    redactor,
+    signerAudit,
+    chainEvidence,
+    chain,
+  };
 }
 
 /**

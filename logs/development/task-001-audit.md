@@ -503,6 +503,46 @@ Scope limited to four blockers on PR #4 (owner master plan, Track A).
 
 **Gate B1:** owner approval required. No code, no secrets, no network, no transactions.
 
+## Task 005.5 — Encrypted-keystore TestNet signer, offline (Gate A2) (2026-12-19)
+- Scope: offline only. No wallet secret was read, no account created or funded, no network call, no transaction. Tests use ephemeral keys generated in-test, a mock provider transport and a mock indexer client.
+- Added `keystore.ts` (scrypt + AES-256-GCM, versioned JSON, AAD over the header, 0600, TestNet only), `unlock.ts` (operator unlock via TTY/fd, zeroizing `UnlockedKey`), `keystore-backend.ts` (`KeystoreSigningBackend` behind `GuardedSigner`), `provider-submitter.ts` (x402 adapter: persist-and-verify before delivery), `live-evidence.ts` (indexer evidence decision logic, Gate A1.1), `src/cli/keystore-create.ts` (prints only the address).
+- Tests (`apps/rental-mcp/test/testnet-signer.test.ts`, 23): wrong passphrase, tampering (AEAD over ciphertext/tag/IV/salt/address/KDF), permissions, MainNet refusal, sender/payer/txId mismatch, signature verified, persist-before-submit, ambiguous submit keeps state and never re-signs, secret scans of logs/errors/CLI output, A1.1 cases (lagging indexer, partial range, 404, round ≤ lastValid).
+- Full suite 340/340 locally; typecheck, lint, build, `npm audit` (0), `git diff --check` clean.
+- Docs: payment-authorization.md §6f, P27 appended, roadmap row 005.5, `docs/operations/testnet-live-procedure.md` (NOT EXECUTED; Gate E1).
+- **Gate A2:** owner review required. Live execution requires explicit owner approval at Gate E1.
+
+## Gate A2 closeout — Task 005.5 (2026-12-19)
+- Owner reviewed PR #8: encrypted keystore approved for the MVP; documented JS memory limitations accepted; no HSM/daemon.
+- Checklist verified by tests (`testnet-signer.test.ts`, now 30): AEAD + scrypt params; unique salt/IV per keystore; safe creation (O_EXCL|O_NOFOLLOW, 0600) and permission checks; malformed parameters refused; explicit operator unlock only (no env/argv); no secrets in logs/CLI/MCP (no MCP tool exposes keystore, unlock or signing); TestNet only; payer identity and address checksum before authorization and signing; no automatic re-sign; signed bytes persisted before submission. Table in payment-authorization.md §6f.
+- Fixed: scrypt floor raised 2^14 → 2^15 (tests use 2^15). New `checkIntentAddresses` in the Algorand payment adapter (checksum + canonical re-encoding) runs in `buildPaymentGroup` and `validatePaymentGroup` and in the keystore backend; it closes a gap where an address with a valid checksum but non-zero padding bits was accepted by the intent check.
+- Full suite 347/347 locally; typecheck, lint, build, `npm audit` (0), `git diff --check` clean. Initial CI 50434441572 success; closeout CI recorded in the PR.
+- Verification status: **VERIFIED_OFFLINE** (not VERIFIED_TESTNET). Live use still needs Gate E1.
+- Closeout CI: run 50437236619 on `76353fa`, success.
+
+## Task 007.2 — Independent provider instances via configuration (Gate C2) (2026-12-19)
+- Added `apps/rental-server/src/provider-config.ts` (zod schema, already used by rental-mcp; same pinned version added to rental-server): providerId, payTo, port, dbPath, `introspectSecretEnv` (name of the env var holding the secret; secrets never in the file), optional device port/URL, timing, catalogue (resources, prices, holdSec, operations, device model).
+- `findInstanceConflicts` / `assertNoInstanceConflicts` and CLI `npm run check:providers -- <files>`: refuse shared providerId, DB path, payTo, any port (server or device), secret env name or secret value. Secret values are never printed.
+- `createProviderInstance(cfg, deps)` wires one instance; `main.ts` and device-sim `main.ts` accept `PROVIDER_CONFIG=<file>`; without it the single-provider demo (`defaultCatalog`, `dev-scope-01`) is unchanged.
+- Example configs `config/providers/{venue,av,livestream}.example.json`: placeholder payTo addresses are repeated-byte public keys (0xA1/0xB2/0xC3 ×32) with valid checksums — no one holds their keys; no keys or secrets in the repo. Provider names exist only in these files.
+- Tests (`apps/rental-server/test/provider-instances.test.ts`, 9): three instances + three device-sims as real loopback HTTP servers with mock facilitator/chain/algod; same `room-01` on two providers; cross-provider rentals/holds/tokens/credentials rejected; separate DB files; 402 payTo per provider; checker unit + CLI process.
+- Results: typecheck, lint, build OK; `npm test` 326/326; `npm audit` 0 vulnerabilities; `git diff --check` clean.
+- No live network, facilitator, transactions or secrets. Launch of real multi-process servers is manual (documented); `main.ts` still contacts the configured facilitator/algod when actually run.
+
+## Task 007.2 — owner review follow-up: multi-process launcher (2026-12-19)
+- Owner approved the Gate C2 design; a shared TestNet network/USDC config is accepted for the MVP. Owner asked for a local multi-process launcher before merge.
+- Added `apps/rental-server/src/launch-providers.ts` (`npm run providers:up -- <files>`):
+  - runs the conflict check first and aborts on any conflict;
+  - spawns each instance's rental-server and device-sim `main.ts` as separate OS processes via `PROVIDER_CONFIG`;
+  - secrets reach the children only through inherited env vars named in the configs, never through argv or logs;
+  - emits one `providers.ready` line with the child PIDs;
+  - on SIGINT/SIGTERM, kills all children and waits for them to exit.
+- `main.ts` now wires through `createProviderInstance`, which removes the duplicated wiring. The legacy env/`defaultCatalog` path is kept: it passes `resources` explicitly, and the defaults are unchanged (timing 15/45/60, chainConfirm 5×1000 ms, default reconciler grace).
+- Added smoke test `apps/rental-server/test/providers-launcher.test.ts` (4 tests, about 2 s):
+  - a local mock facilitator + algod + indexer server, reached through the existing URL env vars, so production code has no mock mode;
+  - readiness is detected from forwarded child lines, with no fixed sleeps;
+  - it covers concurrency, the shared `room-01`, cross-provider rejection, restarting one server process with its DB state kept while the others stay unaffected, a clean shutdown with no orphan PIDs, and no secrets in `ps` args or logs.
+- Results: typecheck, lint, build OK; `npm test` 330/330; `npm audit` 0 vulnerabilities; `git diff --check` clean.
+
 ## Task 007.1 — Chain-independent composition domain (Gate C1) (2026-12-19)
 - New `packages/rental-domain/src/composition.ts` (pure; no I/O, no new dependencies, BigInt money), re-exported from the package index. Existing primitive code paths unchanged.
 - Implemented: `providerIdOf`, `componentKey`, `canonicalJson`, `canonicalManifest`, `manifestId`, `assertManifestBinding`, `validateManifest` (all §4.1 checks, all errors collected), `toCompositeResource`/`componentRefFor` (composite through the `Resource` abstraction), `compositeTimes`, `isTimeNested`, `openComposite`, `transition` (§6.4, total), `isBacked`, `isCompositeAccessValid`, `routeDecision`, obligation helpers, `refundLiability`, `projectState`/`toRentalView`.
