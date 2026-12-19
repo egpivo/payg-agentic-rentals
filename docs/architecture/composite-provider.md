@@ -37,12 +37,16 @@ Changes to existing code (small and generic):
 | `component_links` | The customer rental ↔ component rental mapping: role, providerId/URL, accessUrl, quoted amount and payTo, a stable `idempotencyKey`, the component `renterKey`, `component_rental_id`, the signed `payment_header` and `payment_tx_id` (UNIQUE), and the component access token |
 | `composite_events` | Append-only orchestration trace |
 | `catalog_snapshot` | The last verified catalogue (manifests) |
+| `refund_intents` | Write-ahead customer refund intent per rental (`tx_id`, opaque signed `payload`, `state` = `prepared`/`sent`/`submit_started`) |
 | `mock_payer` | The **mock** payer key. It is never funded and only used against a mock facilitator |
+
+`composite_rentals.acquire_deadline` holds the persisted ACQUIRING deadline (added by an in-place `ALTER TABLE` on older DBs).
 
 **Write-ahead rule.** An intent is persisted before its side effect:
 - the component `idempotencyKey` and `renterKey` before `reserve`;
 - the signed component payment before it is sent;
-- the customer txid (in the claim hook, inside the customer-claim transaction) before the customer payment is settled.
+- the customer txid (in the claim hook, inside the customer-claim transaction) before the customer payment is settled;
+- the customer refund intent (txId + signed payload) before it is sent (C3-P2-1, below).
 
 After a crash, the same request is replayed and the provider deduplicates it. Nothing is ever re-signed.
 
@@ -57,7 +61,9 @@ activate (header)    ─► preflight: re-observe every component hold ──los
                      ─► claim hook: HELD → SETTLING (customer txid persisted) ─► settle (stock pipeline)
                      ─► CUSTOMER_PAYMENT_CONFIRMED ─► ACQUIRING
                      ─► for each component: 402 → mock payer signs → persist → send; 200 = confirmed (+ token)
-                         any failure ─► COMPONENT_FAILED → REFUND_DUE (+refund, +release obligations), customer token revoked
+                         definitive rejection (typed 4xx before signing) ─► COMPONENT_FAILED → REFUND_DUE (+refund, +release), token revoked
+                         unknown (any non-success after signing, lost reply) ─► stays ACQUIRING, component UNRESOLVED, re-observed later
+                         acquisition deadline ─► RECOVERY_REQUIRED (unresolved) / REFUND_DUE (+refund, +release), never ACTIVE
                      ─► observe every component ACTIVE ─► BACKING_OBSERVED → ACTIVE (exclusiveUntil = now + duration ≤ nested window) [B1, N4, item d]
                      ─► token returned
 operate  ─► introspect token (composite ACTIVE) ─► re-observe EVERY component ─► unknown/stale: 503, nothing forwarded   [O1]
@@ -74,6 +80,56 @@ Obligations are closed only with evidence:
 - for a refund, the submitted refund txid, and only after `RefundSettlement.verify` returns `confirmed` for that same txid.
 
 An unreachable provider leaves its obligation `pending`, and the reconciler retries it.
+
+## Component outcome classification (C3-P2-4)
+
+`classifyOutcome` (`client.ts`) puts every component reply in one of three classes:
+
+| Class | When |
+|---|---|
+| `success` | The expected success status (e.g. `200` + token for a paid activate; `200/201` for reserve) |
+| `definitive_rejection` | A typed rejection (`4xx` with a string `error` code) received while **no payment had been signed** for that request. Also a local payer refusal to sign (quote mismatch). |
+| `unknown` | Everything else: lost response / transport failure (`0`), any `5xx`, an untyped `4xx`, and **any** non-success (`202`, `400`, `401`, `403`, `404`, `409`, `5xx`, lost) once the component payment was signed or sent |
+
+Unknown is never failure:
+- the component holding keeps `paymentStatus: "unknown"` (UNRESOLVED) and every obligation is kept;
+- no replacement payment and no new signature, ever: reconciliation re-observes the component rental (`GET /rentals/:id`) and, only if it is still `HELD` (or `ACTIVE` without our token), resends the **same persisted** `PAYMENT-SIGNATURE` (same txId);
+- observed `ACTIVE` with our token → `confirmed`; observed `ENDED`/`EXPIRED` → backing lost (release + refund path; the payment outcome stays recorded as unknown); `SETTLING`/`UNKNOWN`/unobservable → still unknown;
+- no NEW component payment is signed while another component of the same rental is unresolved;
+- access stays denied (customer `202`, no token) while anything is unresolved, and the composite never becomes ACTIVE while any component lacks a confirmed payment **and** its access token.
+
+A reserve whose outcome is unknown refuses the composite (fail closed) but keeps that component's release obligation; the obligation replays the same idempotent reserve to discover the component rental and then releases it. Only a typed rejection closes it as `no_component_rental`.
+
+## Acquisition deadline and RECOVERY_REQUIRED (C3-P2-2)
+
+- `composition.acquisitionDeadlineSec` (default `120`, max `86400`) bounds ACQUIRING. The absolute deadline (`now + acquisitionDeadlineSec`) is written to `composite_rentals.acquire_deadline` once, when the rental first enters ACQUIRING, and is reused after a restart (never reset). Time comes from the injected clock.
+- At or after the deadline, `ACQUISITION_DEADLINE` fires (domain transition, `ACQUIRING` only):
+  - some component payment `settling`/`unknown` → **`RECOVERY_REQUIRED`**;
+  - otherwise → `REFUND_DUE`.
+  Both record the customer refund obligation and a release obligation for every component. Customer access is revoked. `BACKING_OBSERVED` is invalid in `RECOVERY_REQUIRED`, so the rental can never be activated after the deadline, even if a provider recovers.
+- `RECOVERY_REQUIRED` projects to the customer as `REFUND_OWED` and counts in `refund.liability`. Release obligations keep running (release → cancel → observe). An unreachable provider is unknown, not failed: the obligation stays `pending`.
+- `RECOVERY_RESOLVED` (`RECOVERY_REQUIRED → REFUND_DUE`) is allowed only when every release obligation is `done` with evidence. The customer refund is not submitted before that (conservative: no outbound refund while the composite's own component payments are unresolved).
+- No refund is marked complete without `verify` = `confirmed` for the same txId; no obligation is erased; no payment is authorized after the deadline.
+
+## Write-ahead refunds (C3-P2-1)
+
+`RefundSettlement` gains optional `prepare(req) → {txId, payload}` and `send(intent) → "sent" | "unknown"`:
+1. `prepare` builds and signs the refund without sending it;
+2. the intent is persisted in `refund_intents` (`prepared`) **before** `send`;
+3. `send` is called; `"sent"` → `REFUND_SUBMITTED` (→ `REFUND_PENDING`); `"unknown"` → stays `REFUND_DUE` and the same intent is resent next time.
+
+After a crash between 2 and 3 the reconciler resends the same intent (same txId) and never prepares a new one. A new intent is only prepared if the stored txId is listed in `supersededRefundTxIds` (owner-approved `REFUND_ABSENT` with cannot-settle evidence).
+
+A legacy settlement with only `submit` gets a durable `submit_started` marker before the call. If the process dies inside `submit`, the outcome is unknown: `submit` is never called again automatically for that rental (`refund.submit_outcome_unknown` event; operator reconciliation).
+
+## Secrets at rest (C3-P2-3)
+
+- Component `renterKey`s, component access tokens, the withheld customer token (`pending_token`) and the mock payer key must stay recoverable (they are sent later), so they are **encrypted**, not hashed: AES-256-GCM (`secrets.ts`, format `enc:v1:<iv>.<tag>.<ct>`), with additional data binding each value to its column and row, so a value copied to another row does not open.
+- The 32-byte key comes from a **key file** (base64 or hex), never from an env var: `secretsKeyFile` in the composite config, default `<dbPath>.orchestration.key`, created `0600` on first start. Operators should put it on a different volume/backup set than the DB.
+- The orchestration DB is created `0600`; `-wal`/`-shm` are set to `0600`. An existing DB, `-wal`, `-shm` or key file with any group/other permission bit makes startup fail (`InsecureFileError`). The operator must `chmod 600`; the provider does not widen or silently fix modes.
+- A DB written before this change has plaintext secrets: they are sealed in place on the first open.
+- Not encrypted: the signed component `payment_header` and the refund `payload` (signed payments to fixed recipients; replay only re-submits the same payment, which is idempotent), ids, amounts and the event trace (which never contains secrets).
+- A wrong key or a tampered value fails closed (`SecretKeyError`).
 
 ## Access gateway
 
@@ -97,9 +153,9 @@ Task 007.4 owns the full Gate C4 evidence set, including failure propagation and
 
 ## Limitations (MVP)
 
-- **Mock settlement only.** The `mock_payer` key and component renterKeys/tokens are stored in the orchestration DB, so protect that file. Task 008 replaces the payer and refunds with the shared financial authority.
-- **Refunds.** The default refund strategy is manual: a refund stays owed and visible (`composite.refund.liability`) until a strategy submits and verifies it. `RefundSettlement.submit` is not write-ahead (mock only). Task 008 must persist the refund intent before submitting it.
-- **Lost component token.** If a crash happens after a component provider settled but before its response, which carries the one-time component token, was stored, the replay confirms the payment without a token. Forwarding to that component then fails closed (`503`). Recovering requires a token re-issue protocol (follow-up).
+- **Mock settlement only.** Secrets in the orchestration DB are encrypted (see §Secrets at rest), but the key file sits next to the DB by default. Task 008 replaces the payer and refunds with the shared financial authority.
+- **Refunds.** The default refund strategy is manual: a refund stays owed and visible (`composite.refund.liability`) until a strategy prepares, sends and verifies it. No real refund settlement exists yet.
+- **Lost component token.** If a component's paid-activation reply (which carries the one-time component token) is lost, reconciliation proves the payment (observed `ACTIVE`) but cannot recover the token: the composite stays ACQUIRING (`component.token_missing`), access stays denied, and the deadline then moves it to `REFUND_DUE` with release obligations. Recovering the token needs the provider-side Token Recovery API (PR #9) to be used by the composite client (follow-up).
+- **Unknown component payment after a component rental ended.** If a component rental is observed `ENDED`/`EXPIRED` while our payment to it is unknown, the composite releases and refunds the customer; recovering a possibly-settled component payment from that provider is out of scope (Task 008).
 - **No renewals.** Composite renewals return `409 RENEWAL_NOT_SUPPORTED`.
-- **No acquisition timeout.** A component payment stuck in UNKNOWN keeps the composite `ACQUIRING`, and the customer gets `202`. The time budget belongs to Task 008.3 failure scenarios.
 - **Polling.** Backing is re-observed on every forward and on reconciliation. There is no push.
