@@ -503,6 +503,22 @@ Scope limited to four blockers on PR #4 (owner master plan, Track A).
 
 **Gate B1:** owner approval required. No code, no secrets, no network, no transactions.
 
+## Task 005.5 — Encrypted-keystore TestNet signer, offline (Gate A2) (2026-12-19)
+- Scope: offline only. No wallet secret was read, no account created or funded, no network call, no transaction. Tests use ephemeral keys generated in-test, a mock provider transport and a mock indexer client.
+- Added `keystore.ts` (scrypt + AES-256-GCM, versioned JSON, AAD over the header, 0600, TestNet only), `unlock.ts` (operator unlock via TTY/fd, zeroizing `UnlockedKey`), `keystore-backend.ts` (`KeystoreSigningBackend` behind `GuardedSigner`), `provider-submitter.ts` (x402 adapter: persist-and-verify before delivery), `live-evidence.ts` (indexer evidence decision logic, Gate A1.1), `src/cli/keystore-create.ts` (prints only the address).
+- Tests (`apps/rental-mcp/test/testnet-signer.test.ts`, 23): wrong passphrase, tampering (AEAD over ciphertext/tag/IV/salt/address/KDF), permissions, MainNet refusal, sender/payer/txId mismatch, signature verified, persist-before-submit, ambiguous submit keeps state and never re-signs, secret scans of logs/errors/CLI output, A1.1 cases (lagging indexer, partial range, 404, round ≤ lastValid).
+- Full suite 340/340 locally; typecheck, lint, build, `npm audit` (0), `git diff --check` clean.
+- Docs: payment-authorization.md §6f, P27 appended, roadmap row 005.5, `docs/operations/testnet-live-procedure.md` (NOT EXECUTED; Gate E1).
+- **Gate A2:** owner review required. Live execution requires explicit owner approval at Gate E1.
+
+## Gate A2 closeout — Task 005.5 (2026-12-19)
+- Owner reviewed PR #8: encrypted keystore approved for the MVP; documented JS memory limitations accepted; no HSM/daemon.
+- Checklist verified by tests (`testnet-signer.test.ts`, now 30): AEAD + scrypt params; unique salt/IV per keystore; safe creation (O_EXCL|O_NOFOLLOW, 0600) and permission checks; malformed parameters refused; explicit operator unlock only (no env/argv); no secrets in logs/CLI/MCP (no MCP tool exposes keystore, unlock or signing); TestNet only; payer identity and address checksum before authorization and signing; no automatic re-sign; signed bytes persisted before submission. Table in payment-authorization.md §6f.
+- Fixed: scrypt floor raised 2^14 → 2^15 (tests use 2^15). New `checkIntentAddresses` in the Algorand payment adapter (checksum + canonical re-encoding) runs in `buildPaymentGroup` and `validatePaymentGroup` and in the keystore backend; it closes a gap where an address with a valid checksum but non-zero padding bits was accepted by the intent check.
+- Full suite 347/347 locally; typecheck, lint, build, `npm audit` (0), `git diff --check` clean. Initial CI 50434441572 success; closeout CI recorded in the PR.
+- Verification status: **VERIFIED_OFFLINE** (not VERIFIED_TESTNET). Live use still needs Gate E1.
+- Closeout CI: run 50437236619 on `76353fa`, success.
+
 ## Task 007.2 — Independent provider instances via configuration (Gate C2) (2026-12-19)
 - Added `apps/rental-server/src/provider-config.ts` (zod schema, already used by rental-mcp; same pinned version added to rental-server): providerId, payTo, port, dbPath, `introspectSecretEnv` (name of the env var holding the secret; secrets never in the file), optional device port/URL, timing, catalogue (resources, prices, holdSec, operations, device model).
 - `findInstanceConflicts` / `assertNoInstanceConflicts` and CLI `npm run check:providers -- <files>`: refuse shared providerId, DB path, payTo, any port (server or device), secret env name or secret value. Secret values are never printed.
