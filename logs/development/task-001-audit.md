@@ -530,3 +530,43 @@ Scope limited to four blockers on PR #4 (owner master plan, Track A).
 - `asset_optin` intent purpose (amount 0, receiver = sender, no fee payer, fixed opt-in markers); explicit `SpendingPolicy.assetOptIn` branch (absent → OPTIN_NOT_ALLOWED); byte validator `validateOptInPlan` run at build and in `GuardedSigner`; payment and opt-in builders refuse each other's intents.
 - `live/optin-run.ts` rewritten: coordinator + journal + `GuardedSigner` + `KeystoreSigningBackend` (via `lockingKeystoreBackend`) + `AlgodOptInSubmitter`; deterministic paymentId per attempt; re-run recovers, never re-signs. The direct `signMessage` path is removed (`grep -rn signMessage apps/rental-mcp/src` → only `unlock.ts` definition and `keystore-backend.ts`); a test asserts it.
 - CLI requires `--journal-home`. Tests: new `optin-guarded.test.ts` (15), mock-algod end-to-end updated. Offline only: no network, no secrets read, no opt-in run, ephemeral test keys.
+
+## Task 007.2 — Independent provider instances via configuration (Gate C2) (2026-12-19)
+- Added `apps/rental-server/src/provider-config.ts` (zod schema, already used by rental-mcp; same pinned version added to rental-server): providerId, payTo, port, dbPath, `introspectSecretEnv` (name of the env var holding the secret; secrets never in the file), optional device port/URL, timing, catalogue (resources, prices, holdSec, operations, device model).
+- `findInstanceConflicts` / `assertNoInstanceConflicts` and CLI `npm run check:providers -- <files>`: refuse shared providerId, DB path, payTo, any port (server or device), secret env name or secret value. Secret values are never printed.
+- `createProviderInstance(cfg, deps)` wires one instance; `main.ts` and device-sim `main.ts` accept `PROVIDER_CONFIG=<file>`; without it the single-provider demo (`defaultCatalog`, `dev-scope-01`) is unchanged.
+- Example configs `config/providers/{venue,av,livestream}.example.json`: placeholder payTo addresses are repeated-byte public keys (0xA1/0xB2/0xC3 ×32) with valid checksums — no one holds their keys; no keys or secrets in the repo. Provider names exist only in these files.
+- Tests (`apps/rental-server/test/provider-instances.test.ts`, 9): three instances + three device-sims as real loopback HTTP servers with mock facilitator/chain/algod; same `room-01` on two providers; cross-provider rentals/holds/tokens/credentials rejected; separate DB files; 402 payTo per provider; checker unit + CLI process.
+- Results: typecheck, lint, build OK; `npm test` 326/326; `npm audit` 0 vulnerabilities; `git diff --check` clean.
+- No live network, facilitator, transactions or secrets. Launch of real multi-process servers is manual (documented); `main.ts` still contacts the configured facilitator/algod when actually run.
+
+## Task 007.2 — owner review follow-up: multi-process launcher (2026-12-19)
+- Owner approved the Gate C2 design; a shared TestNet network/USDC config is accepted for the MVP. Owner asked for a local multi-process launcher before merge.
+- Added `apps/rental-server/src/launch-providers.ts` (`npm run providers:up -- <files>`):
+  - runs the conflict check first and aborts on any conflict;
+  - spawns each instance's rental-server and device-sim `main.ts` as separate OS processes via `PROVIDER_CONFIG`;
+  - secrets reach the children only through inherited env vars named in the configs, never through argv or logs;
+  - emits one `providers.ready` line with the child PIDs;
+  - on SIGINT/SIGTERM, kills all children and waits for them to exit.
+- `main.ts` now wires through `createProviderInstance`, which removes the duplicated wiring. The legacy env/`defaultCatalog` path is kept: it passes `resources` explicitly, and the defaults are unchanged (timing 15/45/60, chainConfirm 5×1000 ms, default reconciler grace).
+- Added smoke test `apps/rental-server/test/providers-launcher.test.ts` (4 tests, about 2 s):
+  - a local mock facilitator + algod + indexer server, reached through the existing URL env vars, so production code has no mock mode;
+  - readiness is detected from forwarded child lines, with no fixed sleeps;
+  - it covers concurrency, the shared `room-01`, cross-provider rejection, restarting one server process with its DB state kept while the others stay unaffected, a clean shutdown with no orphan PIDs, and no secrets in `ps` args or logs.
+- Results: typecheck, lint, build OK; `npm test` 330/330; `npm audit` 0 vulnerabilities; `git diff --check` clean.
+
+## Task 007.1 — Chain-independent composition domain (Gate C1) (2026-12-19)
+- New `packages/rental-domain/src/composition.ts` (pure; no I/O, no new dependencies, BigInt money), re-exported from the package index. Existing primitive code paths unchanged.
+- Implemented: `providerIdOf`, `componentKey`, `canonicalJson`, `canonicalManifest`, `manifestId`, `assertManifestBinding`, `validateManifest` (all §4.1 checks, all errors collected), `toCompositeResource`/`componentRefFor` (composite through the `Resource` abstraction), `compositeTimes`, `isTimeNested`, `openComposite`, `transition` (§6.4, total), `isBacked`, `isCompositeAccessValid`, `routeDecision`, obligation helpers, `refundLiability`, `projectState`/`toRentalView`.
+- Tests: 58 new (10 spec groups + 7 extra verifications); full suite 375 passing (was 317). Seeded PRNG property tests; no property-testing dependency.
+- Interpretation decisions recorded in `docs/architecture/composition-domain-spec.md` §8.
+- Not implemented (out of scope): Pool split, deferred settlement, HTTP, persistence, payments.
+
+## Task 007.1 — Gate C1 review follow-up (2026-12-19)
+- Owner-approved interpretations recorded in composition spec §8.1 (component payment state; refund obligations persist until verified resolution; blocked refund → REFUND_DUE authorizes no new payment/signature; reconciliation preserves original txid; replacement needs cannot-settle evidence; address format only in domain, checksum in adapter).
+- (a) Nested composite declarations verified against their own manifest (`nestedManifests`); `NESTED_UNVERIFIED` / `NESTED_DECLARATION_MISMATCH`; limits use verified values.
+- (b) `NON_CANONICAL_PROVIDER`: provider ids must round-trip through `providerIdOf`.
+- (c) `ComponentQuote.resaleAllowed` (default false) required; `RESALE_NOT_PERMITTED`.
+- (d) Quote must cover `durationSec + skewSec`; `BACKING_OBSERVED` refuses with `DURATION_NOT_BACKED` and sets `exclusiveUntil = now + durationSec`.
+- (e) Property test: no unresolved obligation disappears/regresses across random transitions from every state.
+- Commit `6a3ead3`; tests 384/384 (was 375); CI 50437215479 (PR) and 50437211601 (push) success.
