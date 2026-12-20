@@ -720,3 +720,17 @@ Scope limited to four blockers on PR #4 (owner master plan, Track A).
   - Loopback-only binding must not be loosened to support remote providers; a remote deployment needs its own network-boundary and authentication design.
   - A real-process test of the composite provider's non-loopback refusal is required in D2.
 - Still not authorized: TestNet or MainNet access, real signing or payment, wallets, Gate E1, deployment.
+
+## Task 010.2 — Gate D2 local recursive E2E (2026-12-20)
+- Baseline before any change: `main` `95823c4` (includes PR #16 `d36ead4`), main CI 50636383774 green. A clean local baseline passed `npm ci`, typecheck, lint, build and the full suite (587/587).
+- `npm run demo:up` (`apps/e2e/src/demo-up.ts`, `topology.ts`) starts the mock facilitator, the venue/av/livestream/ads primitives through the unchanged `providers:up`, Composite B `event-production` and Composite A `media-campaign`. Each is a separate process with its own DB, payTo and secret (env only), on 127.0.0.1 with free ports. Business data comes from the example configs listed in `config/demo/d2-topology.json`. SIGINT and SIGTERM stop every child and remove the run directory (tested).
+- Every process loads `apps/e2e/src/loopback-guard.mjs` through `NODE_OPTIONS`, which blocks and records any non-loopback connect. All runs recorded zero attempts.
+- Customer: the real MCP binary in mock mode, driven by the MCP SDK client over stdio, connected only to Composite A. Storyline: discover → reserve → activate (6 payments: customer→A, A→B, A→ads, B→venue/av/livestream; each with 1 authorization, 1 signature and 1 settlement, provider-confirmed, no duplicate txId) → 4 operations reaching the leaf devices → release cascade with per-obligation evidence (persisted before executed, provider ENDED + release record).
+- Drills: (A) activation response lost after A answered 200 → rotation through `activate_rental`, old token 403, no second payment or signature; (B) MCP SIGKILL while the customer settle is parked, restart on the same home → byte-identical signed bytes, same paymentId and txId, 1 signature, 1 settlement, token recovery and operation work; (C) livestream rental-server SIGKILLed after holds → customer never ACTIVE, A `REFUND_DUE` with `customer_refund_owed`, the dead leaf's release outstanding, after restore every release closed with evidence, and REFUNDED never reported (manual refund settlement, no refund tx).
+- Small API additions, each with tests (`apps/e2e/test/d2-api.test.ts`):
+  - `RECONCILE_INTERVAL_MS`, optional and bounded, for rental-server and the composite; the defaults are unchanged.
+  - The MCP `operate_device` operation may be a `role/…/operation` path. Segments keep the earlier charset, and the value goes only in the request body.
+  - The mock facilitator has a drill-only `POST /_mock/hold-next-settle` endpoint.
+  - The composite's config refusal is now a `config.refused` line with exit 2, and a real-process test covers the non-loopback `BIND_HOST` refusal (owner gap from D1).
+- Evidence: `docs/demo/d2-run-{1,2,3}.json`, three consecutive clean runs, each in a fresh TMPDIR. No process or temp directory was left after any run. Each run checks its transcript against its own secret values, and `apps/e2e/test/d2-artifacts.test.ts` scans `docs/demo/`.
+- Payment core: `git diff origin/main -- apps/rental-mcp/src/payments/` is empty. Mocks and loopback only. No TestNet or MainNet, real signing, wallet, keystore, deployment or merge.

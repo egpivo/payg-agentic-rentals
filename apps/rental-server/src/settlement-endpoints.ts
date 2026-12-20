@@ -58,3 +58,16 @@ export function bindHost(env: NodeJS.ProcessEnv): string {
     throw new SettlementConfigError("BIND_HOST_NOT_LOOPBACK", "BIND_HOST must be a loopback address in mock settlement mode");
   return h;
 }
+
+/**
+ * Reconciler interval of a provider/composite process (Task 010.2). RECONCILE_INTERVAL_MS lets a
+ * local E2E run use a short interval; unset keeps the process default. 100 ms .. 1 h, integer.
+ */
+export function reconcileIntervalMs(env: NodeJS.ProcessEnv, defaultMs: number): number {
+  const raw = env.RECONCILE_INTERVAL_MS?.trim();
+  if (!raw) return defaultMs;
+  const n = Number(raw);
+  if (!/^\d+$/.test(raw) || !Number.isInteger(n) || n < 100 || n > 3_600_000)
+    throw new SettlementConfigError("RECONCILE_INTERVAL_INVALID", "RECONCILE_INTERVAL_MS must be an integer between 100 and 3600000");
+  return n;
+}

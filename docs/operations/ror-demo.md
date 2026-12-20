@@ -50,6 +50,37 @@ The customer then uses the ordinary protocol against `http://127.0.0.1:8462`:
 3. `POST /device/campaign-01/operations` with `{"operation":"event/venue/unlock"}`.
 4. `POST /rentals/:id/release`.
 
+## C. Task 010.2 (Gate D2): one-command topology and the scripted customer
+
+```sh
+npm ci
+npm run demo:up      # starts everything, prints one {"event":"demo.ready",...} line; Ctrl-C stops it
+npm run demo:e2e     # full run: topology, storyline, three fault drills, transcript → docs/demo/d2-run-<n>.json
+```
+
+`demo:up` starts these as separate OS processes, all on `127.0.0.1` with free ports:
+
+| Role | Process | Config |
+|---|---|---|
+| mock facilitator + mock algod/indexer | `apps/rental-mcp/src/runtime/mock-facilitator-main.ts` | — |
+| venue, av, livestream, ads primitives (rental-server + device-sim each) | `providers:up` (`apps/rental-server/src/launch-providers.ts`) | `config/providers/*.example.json` |
+| Composite B `event-production` (venue + av + livestream) | `apps/composite-provider/src/main.ts` | `config/composites/event-production.example.json` |
+| Composite A `media-campaign` (B + ads) | `apps/composite-provider/src/main.ts` | `config/composites/media-campaign.example.json` |
+
+`config/demo/d2-topology.json` lists these files, the customer resource and operations, the customer spending policy and the reconcile interval. Per run the launcher copies each example config into a private temp directory, changing only the ports, DB paths and component URLs. Each process gets its own random introspection secret in its environment, never in argv. The `ads` primitive runs because Composite A's example config rents it. Every business field (resources, prices, payTo, roles, operations) comes from the example configs unchanged. `DEMO_KEEP_DIR=1` keeps the run directory (DBs, logs, `network-guard.jsonl`) after shutdown. Otherwise SIGINT or SIGTERM stops every child and removes the directory.
+
+Every process is started with `NODE_OPTIONS=--import apps/e2e/src/loopback-guard.mjs`. It refuses any non-loopback TCP connect before a socket opens and records each attempt in `<run>/network-guard.jsonl`. The expected record is `guard.installed` per process and zero `network.refused`.
+
+`demo:e2e` (same code as the CI test `apps/e2e/test/d2-e2e.test.ts`):
+1. **Topology checks.** Each role runs as a separate pid with separate DBs and payTo, and every listener is `127.0.0.1` (checked with `lsof`, or `ss` where lsof is missing).
+2. **Storyline.** The customer is the real MCP binary in mock mode, connected only to Composite A and driven by the MCP SDK client over stdio. It calls `list_resources`, `get_resource`, `reserve_resource`, then `activate_rental` (one customer payment; A buys B and ads, and B buys venue, av and livestream). Next comes `operate_device` with `event/venue/unlock`, `event/av/power_on`, `event/livestream/start_stream` and `ads/publish`, each checked against the leaf device-sim log. Last is `release_rental`, which cascades A → B → primitives.
+3. **Drill A, lost activation response.** A loopback relay in front of A drops the paid activation response after A answered 200, when the whole tree is ACTIVE. `activate_rental` then recovers the token by rotation with the same payment and no new signature. The old token is rejected (403), and the rental can be operated and released.
+4. **Drill B, MCP SIGKILL after signing.** `POST /_mock/hold-next-settle` parks the customer settle. The MCP is killed while its payment is signed but not settled, and restarted on the same `PAYG_MCP_HOME`. The signed bytes are identical (sha256), and the paymentId, txId, 1 signature and 1 settlement are unchanged. Token recovery and device operation work after the restart.
+5. **Drill C, component unavailable.** After every hold is taken, the livestream rental-server is SIGKILLed while the customer settle is parked. The customer is never told ACTIVE. A records `customer_refund_owed` and goes to `REFUND_DUE`, and the dead leaf's release stays a durable obligation. After the provider is restored, every pending release closes with evidence. The refund stays owed because `ManualRefundSettlement` provides no refund transaction, and REFUNDED is never reported without one.
+6. Network report (zero non-loopback attempts in every process), then teardown with no process and no temp directory left.
+
+What to look at in a transcript: `gates`; `topology.listeners`; the `payments` steps (per payment: authorizations, signatures and settlements each 1, plus provider status `confirmed`, txId and `signedTxnSha256`); the `release.evidence` steps (per obligation: persisted event < executed event, evidence string, provider `ENDED` + release record); `drill-B ... recovered`; `drill-C ... refund_path` / `after_restore`; and `network guard.report`. Transcripts contain no tokens, renterKeys, signed bytes or secrets. Each run checks its transcript against its own secret values, and `apps/e2e/test/d2-artifacts.test.ts` scans `docs/demo/`.
+
 ## What to look for
 
 - `component.held` → `customer.payment_claimed` → `component.paid` → `composite.active` in each composite's orchestration DB (`<dbPath>.orchestration`), at both levels.

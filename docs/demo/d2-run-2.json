@@ -1,0 +1,2222 @@
+{
+  "run": "d2-run-2",
+  "mode": "mock (no TestNet/MainNet, no real signer, loopback only)",
+  "durationMs": 11749,
+  "gates": {
+    "D2-A topology": "PASS",
+    "D2-B happy path": "PASS",
+    "D2-C drill A lost activation response": "PASS",
+    "D2-C drill B MCP SIGKILL after signing": "PASS",
+    "D2-C drill C component unavailable": "PASS",
+    "D2-A outbound blocked/recorded": "PASS",
+    "D2-D no secrets in transcript": "PASS"
+  },
+  "topology": {
+    "roles": [
+      {
+        "role": "mock-facilitator",
+        "pid": 8141
+      },
+      {
+        "role": "providers:up",
+        "pid": 8142
+      },
+      {
+        "role": "venue-provider/server",
+        "pid": 8164
+      },
+      {
+        "role": "venue-provider/device",
+        "pid": 8165
+      },
+      {
+        "role": "av-provider/server",
+        "pid": 8166
+      },
+      {
+        "role": "av-provider/device",
+        "pid": 8167
+      },
+      {
+        "role": "livestream-provider/server",
+        "pid": 8168
+      },
+      {
+        "role": "livestream-provider/device",
+        "pid": 8170
+      },
+      {
+        "role": "ads-provider/server",
+        "pid": 8171
+      },
+      {
+        "role": "ads-provider/device",
+        "pid": 8172
+      },
+      {
+        "role": "composite:event-production",
+        "pid": 8262
+      },
+      {
+        "role": "composite:media-campaign",
+        "pid": 8263
+      }
+    ],
+    "dataDirs": [
+      {
+        "role": "venue-provider",
+        "db": "<run>/venue-provider/provider.sqlite"
+      },
+      {
+        "role": "av-provider",
+        "db": "<run>/av-provider/provider.sqlite"
+      },
+      {
+        "role": "livestream-provider",
+        "db": "<run>/livestream-provider/provider.sqlite"
+      },
+      {
+        "role": "ads-provider",
+        "db": "<run>/ads-provider/provider.sqlite"
+      },
+      {
+        "role": "event-production",
+        "db": "<run>/event-production/composite.sqlite"
+      },
+      {
+        "role": "media-campaign",
+        "db": "<run>/media-campaign/composite.sqlite"
+      }
+    ],
+    "listeners": [
+      {
+        "role": "mock-facilitator",
+        "pid": 8141,
+        "listening": [
+          "127.0.0.1:65092"
+        ]
+      },
+      {
+        "role": "venue-provider/server",
+        "pid": 8164,
+        "listening": [
+          "127.0.0.1:65093"
+        ]
+      },
+      {
+        "role": "venue-provider/device",
+        "pid": 8165,
+        "listening": [
+          "127.0.0.1:65094"
+        ]
+      },
+      {
+        "role": "av-provider/server",
+        "pid": 8166,
+        "listening": [
+          "127.0.0.1:65095"
+        ]
+      },
+      {
+        "role": "av-provider/device",
+        "pid": 8167,
+        "listening": [
+          "127.0.0.1:65096"
+        ]
+      },
+      {
+        "role": "livestream-provider/server",
+        "pid": 8168,
+        "listening": [
+          "127.0.0.1:65097"
+        ]
+      },
+      {
+        "role": "livestream-provider/device",
+        "pid": 8170,
+        "listening": [
+          "127.0.0.1:65098"
+        ]
+      },
+      {
+        "role": "ads-provider/server",
+        "pid": 8171,
+        "listening": [
+          "127.0.0.1:65099"
+        ]
+      },
+      {
+        "role": "ads-provider/device",
+        "pid": 8172,
+        "listening": [
+          "127.0.0.1:65100"
+        ]
+      },
+      {
+        "role": "composite:event-production",
+        "pid": 8262,
+        "listening": [
+          "127.0.0.1:65108"
+        ]
+      },
+      {
+        "role": "composite:media-campaign",
+        "pid": 8263,
+        "listening": [
+          "127.0.0.1:65114"
+        ]
+      }
+    ],
+    "facilitator": "http://127.0.0.1:65092",
+    "customerTarget": {
+      "providerId": "media-campaign",
+      "url": "http://127.0.0.1:65114"
+    }
+  },
+  "steps": [
+    {
+      "scenario": "storyline",
+      "step": "customer.started",
+      "pid": 8632,
+      "providerUrl": "http://127.0.0.1:65114",
+      "deviceUrl": "http://127.0.0.1:65114"
+    },
+    {
+      "scenario": "storyline",
+      "step": "tool:list_resources",
+      "args": {},
+      "result": {
+        "ok": true,
+        "data": [
+          {
+            "resourceId": "campaign-01",
+            "type": "media-campaign",
+            "title": "Event production package + advertising distribution (simulated composite of a composite)",
+            "exclusive": true,
+            "available": true,
+            "occupiedUntil": null,
+            "pricing": [
+              {
+                "durationSec": 180,
+                "amount": "200000"
+              }
+            ],
+            "asset": {
+              "network": "algorand:SGO1GKSzyE7IEPItTxCByw9x8FmnrCDe",
+              "asaId": "10458941",
+              "decimals": 6
+            },
+            "payTo": "JVCUISKBINAU2UCBJFDU4RKYIFGUKRCJIFBUCTKQIFEUOTSFLBA2EX5L4Y",
+            "holdSec": 25,
+            "refundPolicy": "none",
+            "operations": [
+              "event/venue/unlock",
+              "event/venue/status_check",
+              "event/av/power_on",
+              "event/av/self_test",
+              "event/livestream/start_stream",
+              "event/livestream/self_test",
+              "ads/publish",
+              "ads/status_check"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "scenario": "storyline",
+      "step": "tool:get_resource",
+      "args": {
+        "resourceId": "campaign-01"
+      },
+      "result": {
+        "ok": true,
+        "data": {
+          "resourceId": "campaign-01",
+          "type": "media-campaign",
+          "title": "Event production package + advertising distribution (simulated composite of a composite)",
+          "exclusive": true,
+          "available": true,
+          "occupiedUntil": null,
+          "pricing": [
+            {
+              "durationSec": 180,
+              "amount": "200000"
+            }
+          ],
+          "asset": {
+            "network": "algorand:SGO1GKSzyE7IEPItTxCByw9x8FmnrCDe",
+            "asaId": "10458941",
+            "decimals": 6
+          },
+          "payTo": "JVCUISKBINAU2UCBJFDU4RKYIFGUKRCJIFBUCTKQIFEUOTSFLBA2EX5L4Y",
+          "holdSec": 25,
+          "refundPolicy": "none",
+          "operations": [
+            "event/venue/unlock",
+            "event/venue/status_check",
+            "event/av/power_on",
+            "event/av/self_test",
+            "event/livestream/start_stream",
+            "event/livestream/self_test",
+            "ads/publish",
+            "ads/status_check"
+          ]
+        }
+      }
+    },
+    {
+      "scenario": "storyline",
+      "step": "tool:reserve_resource",
+      "args": {
+        "requestId": "d2-storyline-0001",
+        "resourceId": "campaign-01",
+        "durationSec": 180
+      },
+      "result": {
+        "ok": true,
+        "data": {
+          "requestId": "d2-storyline-0001",
+          "rentalId": "rnt_9091743a-f675-4ff4-932b-18fd5a5a3d48",
+          "state": "HELD",
+          "amount": "200000",
+          "payTo": "JVCUISKBINAU2UCBJFDU4RKYIFGUKRCJIFBUCTKQIFEUOTSFLBA2EX5L4Y",
+          "asset": {
+            "network": "algorand:SGO1GKSzyE7IEPItTxCByw9x8FmnrCDe",
+            "asaId": "10458941",
+            "decimals": 6
+          },
+          "holdUntil": 1797777404,
+          "replayed": false
+        }
+      }
+    },
+    {
+      "scenario": "storyline",
+      "step": "tool:activate_rental",
+      "args": {
+        "rentalId": "rnt_9091743a-f675-4ff4-932b-18fd5a5a3d48"
+      },
+      "result": {
+        "ok": true,
+        "data": {
+          "rentalId": "rnt_9091743a-f675-4ff4-932b-18fd5a5a3d48",
+          "state": "ACTIVE",
+          "paymentId": "act-076994405ea17c2ec1637f366b0c0c13320a9d1c",
+          "txId": "3CQMGDMDAMQCKJPWGFOMP3TZ4OEZLMKEKKMSP3TWDFHD3NKMIRDA",
+          "accessToken": "stored_locally",
+          "replayed": false
+        }
+      }
+    },
+    {
+      "scenario": "storyline",
+      "step": "levels.active",
+      "levels": [
+        {
+          "level": "A",
+          "providerId": "media-campaign",
+          "role": null,
+          "rentalId": "rnt_9091743a-f675-4ff4-932b-18fd5a5a3d48",
+          "providerState": "ACTIVE",
+          "compositeState": "ACTIVE",
+          "obligations": []
+        },
+        {
+          "level": "primitive",
+          "providerId": "ads-provider",
+          "role": "ads",
+          "rentalId": "rnt_10afef1b-3870-484e-89b9-49a379ff0b0e",
+          "providerState": "ACTIVE",
+          "compositeState": null,
+          "obligations": []
+        },
+        {
+          "level": "B",
+          "providerId": "event-production",
+          "role": "event",
+          "rentalId": "rnt_07213335-ec73-4d6a-a216-1d96a44bdaa8",
+          "providerState": "ACTIVE",
+          "compositeState": "ACTIVE",
+          "obligations": []
+        },
+        {
+          "level": "primitive",
+          "providerId": "av-provider",
+          "role": "av",
+          "rentalId": "rnt_9893e7b9-d4bb-489b-83e2-5cc7ddd6e50b",
+          "providerState": "ACTIVE",
+          "compositeState": null,
+          "obligations": []
+        },
+        {
+          "level": "primitive",
+          "providerId": "livestream-provider",
+          "role": "livestream",
+          "rentalId": "rnt_41b14e42-b3c5-4a06-81b7-5b65a7fe2d5e",
+          "providerState": "ACTIVE",
+          "compositeState": null,
+          "obligations": []
+        },
+        {
+          "level": "primitive",
+          "providerId": "venue-provider",
+          "role": "venue",
+          "rentalId": "rnt_b4ba9e1b-f375-40cb-8acd-e3091238369d",
+          "providerState": "ACTIVE",
+          "compositeState": null,
+          "obligations": []
+        }
+      ]
+    },
+    {
+      "scenario": "storyline",
+      "step": "tool:operate_device",
+      "args": {
+        "rentalId": "rnt_9091743a-f675-4ff4-932b-18fd5a5a3d48",
+        "operation": "event/venue/unlock"
+      },
+      "result": {
+        "ok": true,
+        "data": {
+          "rentalId": "rnt_9091743a-f675-4ff4-932b-18fd5a5a3d48",
+          "resourceId": "campaign-01",
+          "operation": "event/venue/unlock",
+          "result": {
+            "operation": "venue/unlock",
+            "component": "venue",
+            "componentStatus": 200,
+            "result": {
+              "operation": "unlock",
+              "result": {
+                "vpp": 3.05,
+                "freqHz": 999.9,
+                "channel": 1
+              },
+              "sequence": 1,
+              "rentalId": "rnt_b4ba9e1b-f375-40cb-8acd-e3091238369d",
+              "at": 1797777379
+            }
+          }
+        }
+      }
+    },
+    {
+      "scenario": "storyline",
+      "step": "tool:operate_device",
+      "args": {
+        "rentalId": "rnt_9091743a-f675-4ff4-932b-18fd5a5a3d48",
+        "operation": "event/av/power_on"
+      },
+      "result": {
+        "ok": true,
+        "data": {
+          "rentalId": "rnt_9091743a-f675-4ff4-932b-18fd5a5a3d48",
+          "resourceId": "campaign-01",
+          "operation": "event/av/power_on",
+          "result": {
+            "operation": "av/power_on",
+            "component": "av",
+            "componentStatus": 200,
+            "result": {
+              "operation": "power_on",
+              "result": {
+                "vpp": 3.08,
+                "freqHz": 1000.09,
+                "channel": 1
+              },
+              "sequence": 1,
+              "rentalId": "rnt_9893e7b9-d4bb-489b-83e2-5cc7ddd6e50b",
+              "at": 1797777379
+            }
+          }
+        }
+      }
+    },
+    {
+      "scenario": "storyline",
+      "step": "tool:operate_device",
+      "args": {
+        "rentalId": "rnt_9091743a-f675-4ff4-932b-18fd5a5a3d48",
+        "operation": "event/livestream/start_stream"
+      },
+      "result": {
+        "ok": true,
+        "data": {
+          "rentalId": "rnt_9091743a-f675-4ff4-932b-18fd5a5a3d48",
+          "resourceId": "campaign-01",
+          "operation": "event/livestream/start_stream",
+          "result": {
+            "operation": "livestream/start_stream",
+            "component": "livestream",
+            "componentStatus": 200,
+            "result": {
+              "operation": "start_stream",
+              "result": {
+                "vpp": 3.25,
+                "freqHz": 999.16,
+                "channel": 1
+              },
+              "sequence": 1,
+              "rentalId": "rnt_41b14e42-b3c5-4a06-81b7-5b65a7fe2d5e",
+              "at": 1797777379
+            }
+          }
+        }
+      }
+    },
+    {
+      "scenario": "storyline",
+      "step": "tool:operate_device",
+      "args": {
+        "rentalId": "rnt_9091743a-f675-4ff4-932b-18fd5a5a3d48",
+        "operation": "ads/publish"
+      },
+      "result": {
+        "ok": true,
+        "data": {
+          "rentalId": "rnt_9091743a-f675-4ff4-932b-18fd5a5a3d48",
+          "resourceId": "campaign-01",
+          "operation": "ads/publish",
+          "result": {
+            "operation": "publish",
+            "result": {
+              "vpp": 3.4,
+              "freqHz": 999.85,
+              "channel": 1
+            },
+            "sequence": 1,
+            "rentalId": "rnt_10afef1b-3870-484e-89b9-49a379ff0b0e",
+            "at": 1797777379
+          }
+        }
+      }
+    },
+    {
+      "scenario": "storyline",
+      "step": "operations.reached_leaves",
+      "operations": [
+        {
+          "operation": "event/venue/unlock",
+          "leaf": "venue-provider",
+          "leafRentalId": "rnt_b4ba9e1b-f375-40cb-8acd-e3091238369d",
+          "device": {
+            "device": "venue-provider/device",
+            "op": "unlock",
+            "sequence": 1
+          }
+        },
+        {
+          "operation": "event/av/power_on",
+          "leaf": "av-provider",
+          "leafRentalId": "rnt_9893e7b9-d4bb-489b-83e2-5cc7ddd6e50b",
+          "device": {
+            "device": "av-provider/device",
+            "op": "power_on",
+            "sequence": 1
+          }
+        },
+        {
+          "operation": "event/livestream/start_stream",
+          "leaf": "livestream-provider",
+          "leafRentalId": "rnt_41b14e42-b3c5-4a06-81b7-5b65a7fe2d5e",
+          "device": {
+            "device": "livestream-provider/device",
+            "op": "start_stream",
+            "sequence": 1
+          }
+        },
+        {
+          "operation": "ads/publish",
+          "leaf": "ads-provider",
+          "leafRentalId": "rnt_10afef1b-3870-484e-89b9-49a379ff0b0e",
+          "device": {
+            "device": "ads-provider/device",
+            "op": "publish",
+            "sequence": 1
+          }
+        }
+      ]
+    },
+    {
+      "scenario": "storyline",
+      "step": "payments",
+      "payments": [
+        {
+          "payer": "customer-mcp",
+          "payee": "media-campaign",
+          "txId": "3CQMGDMDAMQCKJPWGFOMP3TZ4OEZLMKEKKMSP3TWDFHD3NKMIRDA",
+          "signedTxnSha256": "a417f28f28b545043b271ad10546a0ff0de6ff308668d9e18b3273c54e7fe0f0",
+          "amount": "200000",
+          "authorizations": 1,
+          "signatures": 1,
+          "settlements": 1,
+          "settleCalls": 1,
+          "settleReplays": 0,
+          "providerRecords": 1,
+          "providerStatus": "confirmed"
+        },
+        {
+          "payer": "media-campaign",
+          "payee": "ads-provider",
+          "txId": "XGYP5IJFBH24XZS4G6FIQN2XZJGWQJKILKDTJUEUIK3TEKBIADEA",
+          "signedTxnSha256": "12a212d206063e0b556009f6d33786c5305b2173170522fca8ac5f42ddfcfc4c",
+          "amount": "20000",
+          "authorizations": 1,
+          "signatures": 1,
+          "settlements": 1,
+          "settleCalls": 1,
+          "settleReplays": 0,
+          "providerRecords": 1,
+          "providerStatus": "confirmed"
+        },
+        {
+          "payer": "media-campaign",
+          "payee": "event-production",
+          "txId": "VGNRKDXPXFVTYTIQYLT3YCFY7FI437IDOOHJOVOZFWCPVEMGXBJQ",
+          "signedTxnSha256": "e8317636e268536c4c800e80e88904df4e8d854e122121a229258c17513ae061",
+          "amount": "150000",
+          "authorizations": 1,
+          "signatures": 1,
+          "settlements": 1,
+          "settleCalls": 1,
+          "settleReplays": 0,
+          "providerRecords": 1,
+          "providerStatus": "confirmed"
+        },
+        {
+          "payer": "event-production",
+          "payee": "av-provider",
+          "txId": "4XPAUJPHWIZAMG4WC3KOVVGPKIJHFQ73P6B5NCMGM2KR2NEKT74Q",
+          "signedTxnSha256": "d05806cd5c310dc30e55856e68ff36d5e04f8ec8cb42b14b7f7710b25e6f59ed",
+          "amount": "30000",
+          "authorizations": 1,
+          "signatures": 1,
+          "settlements": 1,
+          "settleCalls": 1,
+          "settleReplays": 0,
+          "providerRecords": 1,
+          "providerStatus": "confirmed"
+        },
+        {
+          "payer": "event-production",
+          "payee": "livestream-provider",
+          "txId": "YAUTN27VST75MS3WUC2VHU4RXM5YSWFKLSLXXKANXXSARCQKTHPQ",
+          "signedTxnSha256": "04cbb3df4118f8958c3d48f9cd92fb4646156e35a177bd5076352e176db1b2ab",
+          "amount": "60000",
+          "authorizations": 1,
+          "signatures": 1,
+          "settlements": 1,
+          "settleCalls": 1,
+          "settleReplays": 0,
+          "providerRecords": 1,
+          "providerStatus": "confirmed"
+        },
+        {
+          "payer": "event-production",
+          "payee": "venue-provider",
+          "txId": "EXZL2JSUZYIMU2LZYMRU3BKBVIYQ7OCS3TCQQYW36LWANHRIGKKQ",
+          "signedTxnSha256": "f18feb98e4e236bd1af41673f575812847fb5fd99dd92939ec091b99b2c16bfc",
+          "amount": "40000",
+          "authorizations": 1,
+          "signatures": 1,
+          "settlements": 1,
+          "settleCalls": 1,
+          "settleReplays": 0,
+          "providerRecords": 1,
+          "providerStatus": "confirmed"
+        }
+      ]
+    },
+    {
+      "scenario": "storyline",
+      "step": "tool:release_rental",
+      "args": {
+        "rentalId": "rnt_9091743a-f675-4ff4-932b-18fd5a5a3d48"
+      },
+      "result": {
+        "ok": true,
+        "data": {
+          "rentalId": "rnt_9091743a-f675-4ff4-932b-18fd5a5a3d48",
+          "state": "ENDED",
+          "endReason": "released",
+          "endedAt": 1797777379,
+          "replayed": false
+        }
+      }
+    },
+    {
+      "scenario": "storyline",
+      "step": "levels.released",
+      "levels": [
+        {
+          "level": "A",
+          "providerId": "media-campaign",
+          "role": null,
+          "rentalId": "rnt_9091743a-f675-4ff4-932b-18fd5a5a3d48",
+          "providerState": "ENDED",
+          "compositeState": "ENDED",
+          "obligations": [
+            {
+              "id": "release_component:4d8527fdc1bc920c84bc856827238c7b8bd563a99469a65518fa917c241f2c94",
+              "kind": "release_component",
+              "target": "4d8527fdc1bc920c84bc856827238c7b8bd563a99469a65518fa917c241f2c94",
+              "state": "done",
+              "evidence": "released:1797777379"
+            },
+            {
+              "id": "release_component:299b4a35e7828f32f309b111ea81b3236a8ec93c6f170a4b95bffc955d8c3102",
+              "kind": "release_component",
+              "target": "299b4a35e7828f32f309b111ea81b3236a8ec93c6f170a4b95bffc955d8c3102",
+              "state": "done",
+              "evidence": "released:1797777379"
+            }
+          ]
+        },
+        {
+          "level": "primitive",
+          "providerId": "ads-provider",
+          "role": "ads",
+          "rentalId": "rnt_10afef1b-3870-484e-89b9-49a379ff0b0e",
+          "providerState": "ENDED",
+          "compositeState": null,
+          "obligations": []
+        },
+        {
+          "level": "B",
+          "providerId": "event-production",
+          "role": "event",
+          "rentalId": "rnt_07213335-ec73-4d6a-a216-1d96a44bdaa8",
+          "providerState": "ENDED",
+          "compositeState": "ENDED",
+          "obligations": [
+            {
+              "id": "release_component:4c1f0b253d3e7f631d8f80fdea2c4f22aa2ca1fbf6c3f3b26ff712d3e24d41af",
+              "kind": "release_component",
+              "target": "4c1f0b253d3e7f631d8f80fdea2c4f22aa2ca1fbf6c3f3b26ff712d3e24d41af",
+              "state": "done",
+              "evidence": "released:1797777379"
+            },
+            {
+              "id": "release_component:85aba0c475193e02e82cd213d57a9bbdd2229e7df205e64bfdb0ae281d308024",
+              "kind": "release_component",
+              "target": "85aba0c475193e02e82cd213d57a9bbdd2229e7df205e64bfdb0ae281d308024",
+              "state": "done",
+              "evidence": "released:1797777379"
+            },
+            {
+              "id": "release_component:81a92c48c4f31cbf97b1a4222f0ba36a40f1425ade158c47c95c2dfe93c523b5",
+              "kind": "release_component",
+              "target": "81a92c48c4f31cbf97b1a4222f0ba36a40f1425ade158c47c95c2dfe93c523b5",
+              "state": "done",
+              "evidence": "released:1797777379"
+            }
+          ]
+        },
+        {
+          "level": "primitive",
+          "providerId": "av-provider",
+          "role": "av",
+          "rentalId": "rnt_9893e7b9-d4bb-489b-83e2-5cc7ddd6e50b",
+          "providerState": "ENDED",
+          "compositeState": null,
+          "obligations": []
+        },
+        {
+          "level": "primitive",
+          "providerId": "livestream-provider",
+          "role": "livestream",
+          "rentalId": "rnt_41b14e42-b3c5-4a06-81b7-5b65a7fe2d5e",
+          "providerState": "ENDED",
+          "compositeState": null,
+          "obligations": []
+        },
+        {
+          "level": "primitive",
+          "providerId": "venue-provider",
+          "role": "venue",
+          "rentalId": "rnt_b4ba9e1b-f375-40cb-8acd-e3091238369d",
+          "providerState": "ENDED",
+          "compositeState": null,
+          "obligations": []
+        }
+      ]
+    },
+    {
+      "scenario": "storyline",
+      "step": "release.evidence",
+      "releases": [
+        {
+          "layer": "media-campaign",
+          "role": "event",
+          "obligation": "release_component:4d8527fdc1bc920c84bc856827238c7b8bd563a99469a65518fa917c241f2c94",
+          "state": "done",
+          "evidence": "released:1797777379",
+          "persistedAtEvent": {
+            "id": 19,
+            "event": "composite.ended"
+          },
+          "executedAtEvent": {
+            "id": 20,
+            "via": "release"
+          },
+          "component": {
+            "providerId": "event-production",
+            "rentalId": "rnt_07213335-ec73-4d6a-a216-1d96a44bdaa8"
+          },
+          "providerAck": {
+            "state": "ENDED",
+            "endReason": "released",
+            "endedAt": 1797777379,
+            "releaseRecorded": true
+          }
+        },
+        {
+          "layer": "media-campaign",
+          "role": "ads",
+          "obligation": "release_component:299b4a35e7828f32f309b111ea81b3236a8ec93c6f170a4b95bffc955d8c3102",
+          "state": "done",
+          "evidence": "released:1797777379",
+          "persistedAtEvent": {
+            "id": 19,
+            "event": "composite.ended"
+          },
+          "executedAtEvent": {
+            "id": 21,
+            "via": "release"
+          },
+          "component": {
+            "providerId": "ads-provider",
+            "rentalId": "rnt_10afef1b-3870-484e-89b9-49a379ff0b0e"
+          },
+          "providerAck": {
+            "state": "ENDED",
+            "endReason": "released",
+            "endedAt": 1797777379,
+            "releaseRecorded": true
+          }
+        },
+        {
+          "layer": "event-production",
+          "role": "venue",
+          "obligation": "release_component:4c1f0b253d3e7f631d8f80fdea2c4f22aa2ca1fbf6c3f3b26ff712d3e24d41af",
+          "state": "done",
+          "evidence": "released:1797777379",
+          "persistedAtEvent": {
+            "id": 21,
+            "event": "composite.ended"
+          },
+          "executedAtEvent": {
+            "id": 22,
+            "via": "release"
+          },
+          "component": {
+            "providerId": "venue-provider",
+            "rentalId": "rnt_b4ba9e1b-f375-40cb-8acd-e3091238369d"
+          },
+          "providerAck": {
+            "state": "ENDED",
+            "endReason": "released",
+            "endedAt": 1797777379,
+            "releaseRecorded": true
+          }
+        },
+        {
+          "layer": "event-production",
+          "role": "av",
+          "obligation": "release_component:85aba0c475193e02e82cd213d57a9bbdd2229e7df205e64bfdb0ae281d308024",
+          "state": "done",
+          "evidence": "released:1797777379",
+          "persistedAtEvent": {
+            "id": 21,
+            "event": "composite.ended"
+          },
+          "executedAtEvent": {
+            "id": 23,
+            "via": "release"
+          },
+          "component": {
+            "providerId": "av-provider",
+            "rentalId": "rnt_9893e7b9-d4bb-489b-83e2-5cc7ddd6e50b"
+          },
+          "providerAck": {
+            "state": "ENDED",
+            "endReason": "released",
+            "endedAt": 1797777379,
+            "releaseRecorded": true
+          }
+        },
+        {
+          "layer": "event-production",
+          "role": "livestream",
+          "obligation": "release_component:81a92c48c4f31cbf97b1a4222f0ba36a40f1425ade158c47c95c2dfe93c523b5",
+          "state": "done",
+          "evidence": "released:1797777379",
+          "persistedAtEvent": {
+            "id": 21,
+            "event": "composite.ended"
+          },
+          "executedAtEvent": {
+            "id": 24,
+            "via": "release"
+          },
+          "component": {
+            "providerId": "livestream-provider",
+            "rentalId": "rnt_41b14e42-b3c5-4a06-81b7-5b65a7fe2d5e"
+          },
+          "providerAck": {
+            "state": "ENDED",
+            "endReason": "released",
+            "endedAt": 1797777379,
+            "releaseRecorded": true
+          }
+        }
+      ]
+    },
+    {
+      "scenario": "storyline",
+      "step": "tool:operate_device",
+      "args": {
+        "rentalId": "rnt_9091743a-f675-4ff4-932b-18fd5a5a3d48",
+        "operation": "event/venue/unlock"
+      },
+      "result": {
+        "ok": false,
+        "code": "RENTAL_NOT_ACTIVE",
+        "message": "no active access for this rental (not activated, or released)",
+        "retryable": false,
+        "details": {
+          "rentalId": "rnt_9091743a-f675-4ff4-932b-18fd5a5a3d48"
+        }
+      }
+    },
+    {
+      "scenario": "drill-A:lost-activation-response",
+      "step": "customer.started",
+      "pid": 8722,
+      "via": "loopback relay in front of A (drops one paid activation response)"
+    },
+    {
+      "scenario": "drill-A:lost-activation-response",
+      "step": "tool:reserve_resource",
+      "args": {
+        "requestId": "d2-drill-a-0001",
+        "resourceId": "campaign-01",
+        "durationSec": 180
+      },
+      "result": {
+        "ok": true,
+        "data": {
+          "requestId": "d2-drill-a-0001",
+          "rentalId": "rnt_041906fb-a18c-481f-85f9-1681c60e1a55",
+          "state": "HELD",
+          "amount": "200000",
+          "payTo": "JVCUISKBINAU2UCBJFDU4RKYIFGUKRCJIFBUCTKQIFEUOTSFLBA2EX5L4Y",
+          "asset": {
+            "network": "algorand:SGO1GKSzyE7IEPItTxCByw9x8FmnrCDe",
+            "asaId": "10458941",
+            "decimals": 6
+          },
+          "holdUntil": 1797777405,
+          "replayed": false
+        }
+      }
+    },
+    {
+      "scenario": "drill-A:lost-activation-response",
+      "step": "tool:activate_rental",
+      "args": {
+        "rentalId": "rnt_041906fb-a18c-481f-85f9-1681c60e1a55"
+      },
+      "result": {
+        "ok": false,
+        "code": "PAYMENT_PENDING",
+        "message": "payment outcome is not known yet; call activate_rental again with the same rentalId (the same signed transaction is reused, nothing is re-signed)",
+        "retryable": true,
+        "details": {
+          "rentalId": "rnt_041906fb-a18c-481f-85f9-1681c60e1a55",
+          "paymentId": "act-058681f9b3b5e45b285b0ca795d8bfa0ac0ede26",
+          "txId": "VUUVMLHNXT6EWQ63J2P7XTDBFTXW2JFOMT2NG2W6K6JA36G4P26A",
+          "paymentState": "unknown"
+        }
+      }
+    },
+    {
+      "scenario": "drill-A:lost-activation-response",
+      "step": "levels.active_before_recovery",
+      "levels": [
+        {
+          "level": "A",
+          "providerId": "media-campaign",
+          "role": null,
+          "rentalId": "rnt_041906fb-a18c-481f-85f9-1681c60e1a55",
+          "providerState": "ACTIVE",
+          "compositeState": "ACTIVE",
+          "obligations": []
+        },
+        {
+          "level": "primitive",
+          "providerId": "ads-provider",
+          "role": "ads",
+          "rentalId": "rnt_3568a9f8-ebb2-4f87-b7ae-6ef7e3dfe4cf",
+          "providerState": "ACTIVE",
+          "compositeState": null,
+          "obligations": []
+        },
+        {
+          "level": "B",
+          "providerId": "event-production",
+          "role": "event",
+          "rentalId": "rnt_6e01d8b8-7983-4853-b49a-8c0af473bd2a",
+          "providerState": "ACTIVE",
+          "compositeState": "ACTIVE",
+          "obligations": []
+        },
+        {
+          "level": "primitive",
+          "providerId": "av-provider",
+          "role": "av",
+          "rentalId": "rnt_1589129f-d677-461e-ae45-20a6ccc35b3f",
+          "providerState": "ACTIVE",
+          "compositeState": null,
+          "obligations": []
+        },
+        {
+          "level": "primitive",
+          "providerId": "livestream-provider",
+          "role": "livestream",
+          "rentalId": "rnt_6a439d73-f9ca-495e-9f83-e403d57c1fe4",
+          "providerState": "ACTIVE",
+          "compositeState": null,
+          "obligations": []
+        },
+        {
+          "level": "primitive",
+          "providerId": "venue-provider",
+          "role": "venue",
+          "rentalId": "rnt_61e27ce1-cc2f-4457-8c48-25c103fea003",
+          "providerState": "ACTIVE",
+          "compositeState": null,
+          "obligations": []
+        }
+      ],
+      "customerResult": "PAYMENT_PENDING"
+    },
+    {
+      "scenario": "drill-A:lost-activation-response",
+      "step": "tool:activate_rental",
+      "args": {
+        "rentalId": "rnt_041906fb-a18c-481f-85f9-1681c60e1a55"
+      },
+      "result": {
+        "ok": true,
+        "data": {
+          "rentalId": "rnt_041906fb-a18c-481f-85f9-1681c60e1a55",
+          "state": "ACTIVE",
+          "paymentId": "act-058681f9b3b5e45b285b0ca795d8bfa0ac0ede26",
+          "txId": "VUUVMLHNXT6EWQ63J2P7XTDBFTXW2JFOMT2NG2W6K6JA36G4P26A",
+          "accessToken": "stored_locally",
+          "replayed": true,
+          "tokenRecovered": true
+        }
+      }
+    },
+    {
+      "scenario": "drill-A:lost-activation-response",
+      "step": "old_token.rejected",
+      "status": 403,
+      "body": {
+        "error": "RENTAL_NOT_ACTIVE"
+      }
+    },
+    {
+      "scenario": "drill-A:lost-activation-response",
+      "step": "tool:operate_device",
+      "args": {
+        "rentalId": "rnt_041906fb-a18c-481f-85f9-1681c60e1a55",
+        "operation": "event/venue/unlock"
+      },
+      "result": {
+        "ok": true,
+        "data": {
+          "rentalId": "rnt_041906fb-a18c-481f-85f9-1681c60e1a55",
+          "resourceId": "campaign-01",
+          "operation": "event/venue/unlock",
+          "result": {
+            "operation": "venue/unlock",
+            "component": "venue",
+            "componentStatus": 200,
+            "result": {
+              "operation": "unlock",
+              "result": {
+                "vpp": 3.04,
+                "freqHz": 1000.34,
+                "channel": 1
+              },
+              "sequence": 1,
+              "rentalId": "rnt_61e27ce1-cc2f-4457-8c48-25c103fea003",
+              "at": 1797777380
+            }
+          }
+        }
+      }
+    },
+    {
+      "scenario": "drill-A:lost-activation-response",
+      "step": "payments",
+      "payments": [
+        {
+          "payer": "customer-mcp",
+          "payee": "media-campaign",
+          "txId": "VUUVMLHNXT6EWQ63J2P7XTDBFTXW2JFOMT2NG2W6K6JA36G4P26A",
+          "signedTxnSha256": "affa1d4328662bfaa703c8e26b97fe24e289ba2b0f0b693a90ca391b29b9ebfc",
+          "amount": "200000",
+          "authorizations": 1,
+          "signatures": 1,
+          "settlements": 1,
+          "settleCalls": 1,
+          "settleReplays": 0,
+          "providerRecords": 1,
+          "providerStatus": "confirmed"
+        },
+        {
+          "payer": "media-campaign",
+          "payee": "ads-provider",
+          "txId": "KJKNZYACIHXSPVFHVEUSNYJ3E3KYQ2CTM7D5VDUPTNV76ZXZ6NTQ",
+          "signedTxnSha256": "49289dcfa75c96cf734d31b5cb297330f128503745ce93dc9b8a0369c58658d7",
+          "amount": "20000",
+          "authorizations": 1,
+          "signatures": 1,
+          "settlements": 1,
+          "settleCalls": 1,
+          "settleReplays": 0,
+          "providerRecords": 1,
+          "providerStatus": "confirmed"
+        },
+        {
+          "payer": "media-campaign",
+          "payee": "event-production",
+          "txId": "WLLX53WR4V6ELKFTNTTTDA6MPW2RMX7JKVASCUVNAA3FC4XFWNBQ",
+          "signedTxnSha256": "5e426a832b6eca65adde2d422e3ec4f0427d79f1618a1bc9ebe74269442b5b3c",
+          "amount": "150000",
+          "authorizations": 1,
+          "signatures": 1,
+          "settlements": 1,
+          "settleCalls": 1,
+          "settleReplays": 0,
+          "providerRecords": 1,
+          "providerStatus": "confirmed"
+        },
+        {
+          "payer": "event-production",
+          "payee": "av-provider",
+          "txId": "OUC2MDENOQ7ZPP4J2NOJDZI3HMBXZK3F6UFXXNZKE7NW4WQTQ4AQ",
+          "signedTxnSha256": "b9d837cca83fa7f347ca5376e04c969ac3230c69ffe0acf381cab0b9a94a1688",
+          "amount": "30000",
+          "authorizations": 1,
+          "signatures": 1,
+          "settlements": 1,
+          "settleCalls": 1,
+          "settleReplays": 0,
+          "providerRecords": 1,
+          "providerStatus": "confirmed"
+        },
+        {
+          "payer": "event-production",
+          "payee": "livestream-provider",
+          "txId": "IDFYIPH4CPZYPLXVYFNHYGEIY2CWZQC4PLU7G57A7AA7XWHOXU6Q",
+          "signedTxnSha256": "8a33836622698d15155c835a15150c01d84ae903f42fbe87119a78e4f3e558a6",
+          "amount": "60000",
+          "authorizations": 1,
+          "signatures": 1,
+          "settlements": 1,
+          "settleCalls": 1,
+          "settleReplays": 0,
+          "providerRecords": 1,
+          "providerStatus": "confirmed"
+        },
+        {
+          "payer": "event-production",
+          "payee": "venue-provider",
+          "txId": "PZDNUAQWBCPKNROCKPQVHCCOABVQ2O52IKZ7F76LUZI6GFMLDFHQ",
+          "signedTxnSha256": "8cc898c11c05ec06b20735e9a22f62afac551e030ea770fafb03b42a3b87fdc0",
+          "amount": "40000",
+          "authorizations": 1,
+          "signatures": 1,
+          "settlements": 1,
+          "settleCalls": 1,
+          "settleReplays": 0,
+          "providerRecords": 1,
+          "providerStatus": "confirmed"
+        }
+      ],
+      "paymentId": "act-058681f9b3b5e45b285b0ca795d8bfa0ac0ede26"
+    },
+    {
+      "scenario": "drill-A:lost-activation-response",
+      "step": "tool:release_rental",
+      "args": {
+        "rentalId": "rnt_041906fb-a18c-481f-85f9-1681c60e1a55"
+      },
+      "result": {
+        "ok": true,
+        "data": {
+          "rentalId": "rnt_041906fb-a18c-481f-85f9-1681c60e1a55",
+          "state": "ENDED",
+          "endReason": "released",
+          "endedAt": 1797777380,
+          "replayed": false
+        }
+      }
+    },
+    {
+      "scenario": "drill-A:lost-activation-response",
+      "step": "release.evidence",
+      "releases": [
+        {
+          "layer": "media-campaign",
+          "role": "event",
+          "obligation": "release_component:4d8527fdc1bc920c84bc856827238c7b8bd563a99469a65518fa917c241f2c94",
+          "state": "done",
+          "evidence": "released:1797777380",
+          "persistedAtEvent": {
+            "id": 37,
+            "event": "composite.ended"
+          },
+          "executedAtEvent": {
+            "id": 38,
+            "via": "release"
+          },
+          "component": {
+            "providerId": "event-production",
+            "rentalId": "rnt_6e01d8b8-7983-4853-b49a-8c0af473bd2a"
+          },
+          "providerAck": {
+            "state": "ENDED",
+            "endReason": "released",
+            "endedAt": 1797777380,
+            "releaseRecorded": true
+          }
+        },
+        {
+          "layer": "media-campaign",
+          "role": "ads",
+          "obligation": "release_component:299b4a35e7828f32f309b111ea81b3236a8ec93c6f170a4b95bffc955d8c3102",
+          "state": "done",
+          "evidence": "released:1797777380",
+          "persistedAtEvent": {
+            "id": 37,
+            "event": "composite.ended"
+          },
+          "executedAtEvent": {
+            "id": 39,
+            "via": "release"
+          },
+          "component": {
+            "providerId": "ads-provider",
+            "rentalId": "rnt_3568a9f8-ebb2-4f87-b7ae-6ef7e3dfe4cf"
+          },
+          "providerAck": {
+            "state": "ENDED",
+            "endReason": "released",
+            "endedAt": 1797777380,
+            "releaseRecorded": true
+          }
+        },
+        {
+          "layer": "event-production",
+          "role": "venue",
+          "obligation": "release_component:4c1f0b253d3e7f631d8f80fdea2c4f22aa2ca1fbf6c3f3b26ff712d3e24d41af",
+          "state": "done",
+          "evidence": "released:1797777380",
+          "persistedAtEvent": {
+            "id": 43,
+            "event": "composite.ended"
+          },
+          "executedAtEvent": {
+            "id": 44,
+            "via": "release"
+          },
+          "component": {
+            "providerId": "venue-provider",
+            "rentalId": "rnt_61e27ce1-cc2f-4457-8c48-25c103fea003"
+          },
+          "providerAck": {
+            "state": "ENDED",
+            "endReason": "released",
+            "endedAt": 1797777380,
+            "releaseRecorded": true
+          }
+        },
+        {
+          "layer": "event-production",
+          "role": "av",
+          "obligation": "release_component:85aba0c475193e02e82cd213d57a9bbdd2229e7df205e64bfdb0ae281d308024",
+          "state": "done",
+          "evidence": "released:1797777380",
+          "persistedAtEvent": {
+            "id": 43,
+            "event": "composite.ended"
+          },
+          "executedAtEvent": {
+            "id": 45,
+            "via": "release"
+          },
+          "component": {
+            "providerId": "av-provider",
+            "rentalId": "rnt_1589129f-d677-461e-ae45-20a6ccc35b3f"
+          },
+          "providerAck": {
+            "state": "ENDED",
+            "endReason": "released",
+            "endedAt": 1797777380,
+            "releaseRecorded": true
+          }
+        },
+        {
+          "layer": "event-production",
+          "role": "livestream",
+          "obligation": "release_component:81a92c48c4f31cbf97b1a4222f0ba36a40f1425ade158c47c95c2dfe93c523b5",
+          "state": "done",
+          "evidence": "released:1797777380",
+          "persistedAtEvent": {
+            "id": 43,
+            "event": "composite.ended"
+          },
+          "executedAtEvent": {
+            "id": 46,
+            "via": "release"
+          },
+          "component": {
+            "providerId": "livestream-provider",
+            "rentalId": "rnt_6a439d73-f9ca-495e-9f83-e403d57c1fe4"
+          },
+          "providerAck": {
+            "state": "ENDED",
+            "endReason": "released",
+            "endedAt": 1797777380,
+            "releaseRecorded": true
+          }
+        }
+      ]
+    },
+    {
+      "scenario": "drill-B:mcp-sigkill-after-signing",
+      "step": "tool:reserve_resource",
+      "args": {
+        "requestId": "d2-drill-b-0001",
+        "resourceId": "campaign-01",
+        "durationSec": 180
+      },
+      "result": {
+        "ok": true,
+        "data": {
+          "requestId": "d2-drill-b-0001",
+          "rentalId": "rnt_e309d690-bc6b-4c35-af59-c1ee1d47e262",
+          "state": "HELD",
+          "amount": "200000",
+          "payTo": "JVCUISKBINAU2UCBJFDU4RKYIFGUKRCJIFBUCTKQIFEUOTSFLBA2EX5L4Y",
+          "asset": {
+            "network": "algorand:SGO1GKSzyE7IEPItTxCByw9x8FmnrCDe",
+            "asaId": "10458941",
+            "decimals": 6
+          },
+          "holdUntil": 1797777406,
+          "replayed": false
+        }
+      }
+    },
+    {
+      "scenario": "drill-B:mcp-sigkill-after-signing",
+      "step": "mcp.killed",
+      "pid": 8744,
+      "signal": "SIGKILL",
+      "journalState": "submitted",
+      "paymentId": "act-195d65562e8df48bed065030342c3df33dc2fea4",
+      "txId": "Q2PGRG72M7EIG365ZKJAAN4L75QZYGXLPGAA6JU5P3H73K7DCPVQ",
+      "signedTxnSha256": "8959446564bd865aa7484a7b9e6527e3ef4c4c4adbdd6170818e3a489b187f6c"
+    },
+    {
+      "scenario": "drill-B:mcp-sigkill-after-signing",
+      "step": "tool:activate_rental",
+      "args": {
+        "rentalId": "rnt_e309d690-bc6b-4c35-af59-c1ee1d47e262"
+      },
+      "result": {
+        "ok": true,
+        "data": {
+          "rentalId": "rnt_e309d690-bc6b-4c35-af59-c1ee1d47e262",
+          "state": "ACTIVE",
+          "paymentId": "act-195d65562e8df48bed065030342c3df33dc2fea4",
+          "txId": "Q2PGRG72M7EIG365ZKJAAN4L75QZYGXLPGAA6JU5P3H73K7DCPVQ",
+          "accessToken": "stored_locally",
+          "replayed": true,
+          "tokenRecovered": true
+        }
+      }
+    },
+    {
+      "scenario": "drill-B:mcp-sigkill-after-signing",
+      "step": "tool:operate_device",
+      "args": {
+        "rentalId": "rnt_e309d690-bc6b-4c35-af59-c1ee1d47e262",
+        "operation": "event/venue/unlock"
+      },
+      "result": {
+        "ok": true,
+        "data": {
+          "rentalId": "rnt_e309d690-bc6b-4c35-af59-c1ee1d47e262",
+          "resourceId": "campaign-01",
+          "operation": "event/venue/unlock",
+          "result": {
+            "operation": "venue/unlock",
+            "component": "venue",
+            "componentStatus": 200,
+            "result": {
+              "operation": "unlock",
+              "result": {
+                "vpp": 3.21,
+                "freqHz": 998.77,
+                "channel": 1
+              },
+              "sequence": 1,
+              "rentalId": "rnt_133e25c7-1f74-4fde-b488-f0c06c2ee7cb",
+              "at": 1797777382
+            }
+          }
+        }
+      }
+    },
+    {
+      "scenario": "drill-B:mcp-sigkill-after-signing",
+      "step": "recovered",
+      "restartedPid": 8768,
+      "startupRecoveryLogged": true,
+      "paymentId": "act-195d65562e8df48bed065030342c3df33dc2fea4",
+      "txId": "Q2PGRG72M7EIG365ZKJAAN4L75QZYGXLPGAA6JU5P3H73K7DCPVQ",
+      "journalState": "confirmed",
+      "signedTxnSha256Before": "8959446564bd865aa7484a7b9e6527e3ef4c4c4adbdd6170818e3a489b187f6c",
+      "signedTxnSha256After": "8959446564bd865aa7484a7b9e6527e3ef4c4c4adbdd6170818e3a489b187f6c",
+      "facilitatorSignedTxnSha256": "8959446564bd865aa7484a7b9e6527e3ef4c4c4adbdd6170818e3a489b187f6c",
+      "signatures": {
+        "killedProcess": 1,
+        "restartedProcess": 0
+      },
+      "tokenRecovered": true
+    },
+    {
+      "scenario": "drill-B:mcp-sigkill-after-signing",
+      "step": "payments",
+      "payments": [
+        {
+          "payer": "customer-mcp",
+          "payee": "media-campaign",
+          "txId": "Q2PGRG72M7EIG365ZKJAAN4L75QZYGXLPGAA6JU5P3H73K7DCPVQ",
+          "signedTxnSha256": "8959446564bd865aa7484a7b9e6527e3ef4c4c4adbdd6170818e3a489b187f6c",
+          "amount": "200000",
+          "authorizations": 1,
+          "signatures": 1,
+          "settlements": 1,
+          "settleCalls": 1,
+          "settleReplays": 0,
+          "providerRecords": 1,
+          "providerStatus": "confirmed"
+        },
+        {
+          "payer": "media-campaign",
+          "payee": "ads-provider",
+          "txId": "H2XLKD2HMNT7ZJXNU2FSRZFX36YPFGOL3UU4LU62JAPBQIOTFFOA",
+          "signedTxnSha256": "d3fa6b5fe6616d23833712453612801b11e11c07bb6bc4ecc2034c768f8770dc",
+          "amount": "20000",
+          "authorizations": 1,
+          "signatures": 1,
+          "settlements": 1,
+          "settleCalls": 1,
+          "settleReplays": 0,
+          "providerRecords": 1,
+          "providerStatus": "confirmed"
+        },
+        {
+          "payer": "media-campaign",
+          "payee": "event-production",
+          "txId": "E6TJMYYRMHME4MMQ3WR3VK4VSBPH7RFKUT4HSAP323GB3NYAW5IA",
+          "signedTxnSha256": "87dea0d6b33990901a742946100ca336d1afa6960f82a9ebab4095811f1744a0",
+          "amount": "150000",
+          "authorizations": 1,
+          "signatures": 1,
+          "settlements": 1,
+          "settleCalls": 1,
+          "settleReplays": 0,
+          "providerRecords": 1,
+          "providerStatus": "confirmed"
+        },
+        {
+          "payer": "event-production",
+          "payee": "av-provider",
+          "txId": "HL44E5F4QQMKGTVFT6EXA4JX23MYPJPD4UAFOWSAMX2CVKNOBOTQ",
+          "signedTxnSha256": "1c48a5b06cde7000085a015b31a1b93e8ff11a4e13ccbf7c05bc96d07502c812",
+          "amount": "30000",
+          "authorizations": 1,
+          "signatures": 1,
+          "settlements": 1,
+          "settleCalls": 1,
+          "settleReplays": 0,
+          "providerRecords": 1,
+          "providerStatus": "confirmed"
+        },
+        {
+          "payer": "event-production",
+          "payee": "livestream-provider",
+          "txId": "ZZRL5TT2ZVVR6W33IMZC7GTCLJVSBU5OKVJPPTNZMWCQMDVX64MQ",
+          "signedTxnSha256": "13d43831ecf91bd62c2293a6f5ddf8758cb722f353ab7666240a7d6251425bf9",
+          "amount": "60000",
+          "authorizations": 1,
+          "signatures": 1,
+          "settlements": 1,
+          "settleCalls": 1,
+          "settleReplays": 0,
+          "providerRecords": 1,
+          "providerStatus": "confirmed"
+        },
+        {
+          "payer": "event-production",
+          "payee": "venue-provider",
+          "txId": "DW3LS3GSAV5EBM625UMCJ7S4NYFGZT6U2BQOIJ7EE45LLBWCEMPA",
+          "signedTxnSha256": "5a2e711dbebbb861715aaf5b52f7e73cdf5c1d7899aca1a7117f3c9d19260e4e",
+          "amount": "40000",
+          "authorizations": 1,
+          "signatures": 1,
+          "settlements": 1,
+          "settleCalls": 1,
+          "settleReplays": 0,
+          "providerRecords": 1,
+          "providerStatus": "confirmed"
+        }
+      ]
+    },
+    {
+      "scenario": "drill-B:mcp-sigkill-after-signing",
+      "step": "tool:release_rental",
+      "args": {
+        "rentalId": "rnt_e309d690-bc6b-4c35-af59-c1ee1d47e262"
+      },
+      "result": {
+        "ok": true,
+        "data": {
+          "rentalId": "rnt_e309d690-bc6b-4c35-af59-c1ee1d47e262",
+          "state": "ENDED",
+          "endReason": "released",
+          "endedAt": 1797777382,
+          "replayed": false
+        }
+      }
+    },
+    {
+      "scenario": "drill-B:mcp-sigkill-after-signing",
+      "step": "release.evidence",
+      "releases": [
+        {
+          "layer": "media-campaign",
+          "role": "event",
+          "obligation": "release_component:4d8527fdc1bc920c84bc856827238c7b8bd563a99469a65518fa917c241f2c94",
+          "state": "done",
+          "evidence": "released:1797777382",
+          "persistedAtEvent": {
+            "id": 55,
+            "event": "composite.ended"
+          },
+          "executedAtEvent": {
+            "id": 56,
+            "via": "release"
+          },
+          "component": {
+            "providerId": "event-production",
+            "rentalId": "rnt_a5867c79-b28e-4842-b61e-ac8b390eddaa"
+          },
+          "providerAck": {
+            "state": "ENDED",
+            "endReason": "released",
+            "endedAt": 1797777382,
+            "releaseRecorded": true
+          }
+        },
+        {
+          "layer": "media-campaign",
+          "role": "ads",
+          "obligation": "release_component:299b4a35e7828f32f309b111ea81b3236a8ec93c6f170a4b95bffc955d8c3102",
+          "state": "done",
+          "evidence": "released:1797777382",
+          "persistedAtEvent": {
+            "id": 55,
+            "event": "composite.ended"
+          },
+          "executedAtEvent": {
+            "id": 57,
+            "via": "release"
+          },
+          "component": {
+            "providerId": "ads-provider",
+            "rentalId": "rnt_bdae62ff-4c37-43b5-adc6-cf59514b8b92"
+          },
+          "providerAck": {
+            "state": "ENDED",
+            "endReason": "released",
+            "endedAt": 1797777382,
+            "releaseRecorded": true
+          }
+        },
+        {
+          "layer": "event-production",
+          "role": "venue",
+          "obligation": "release_component:4c1f0b253d3e7f631d8f80fdea2c4f22aa2ca1fbf6c3f3b26ff712d3e24d41af",
+          "state": "done",
+          "evidence": "released:1797777382",
+          "persistedAtEvent": {
+            "id": 65,
+            "event": "composite.ended"
+          },
+          "executedAtEvent": {
+            "id": 66,
+            "via": "release"
+          },
+          "component": {
+            "providerId": "venue-provider",
+            "rentalId": "rnt_133e25c7-1f74-4fde-b488-f0c06c2ee7cb"
+          },
+          "providerAck": {
+            "state": "ENDED",
+            "endReason": "released",
+            "endedAt": 1797777382,
+            "releaseRecorded": true
+          }
+        },
+        {
+          "layer": "event-production",
+          "role": "av",
+          "obligation": "release_component:85aba0c475193e02e82cd213d57a9bbdd2229e7df205e64bfdb0ae281d308024",
+          "state": "done",
+          "evidence": "released:1797777382",
+          "persistedAtEvent": {
+            "id": 65,
+            "event": "composite.ended"
+          },
+          "executedAtEvent": {
+            "id": 67,
+            "via": "release"
+          },
+          "component": {
+            "providerId": "av-provider",
+            "rentalId": "rnt_b947d0bd-dbe3-4317-a896-ec40dde405c0"
+          },
+          "providerAck": {
+            "state": "ENDED",
+            "endReason": "released",
+            "endedAt": 1797777382,
+            "releaseRecorded": true
+          }
+        },
+        {
+          "layer": "event-production",
+          "role": "livestream",
+          "obligation": "release_component:81a92c48c4f31cbf97b1a4222f0ba36a40f1425ade158c47c95c2dfe93c523b5",
+          "state": "done",
+          "evidence": "released:1797777382",
+          "persistedAtEvent": {
+            "id": 65,
+            "event": "composite.ended"
+          },
+          "executedAtEvent": {
+            "id": 68,
+            "via": "release"
+          },
+          "component": {
+            "providerId": "livestream-provider",
+            "rentalId": "rnt_4695fa6a-bdd4-4e12-be43-fce5533aba38"
+          },
+          "providerAck": {
+            "state": "ENDED",
+            "endReason": "released",
+            "endedAt": 1797777382,
+            "releaseRecorded": true
+          }
+        }
+      ]
+    },
+    {
+      "scenario": "drill-C:component-unavailable",
+      "step": "tool:reserve_resource",
+      "args": {
+        "requestId": "d2-drill-c-0001",
+        "resourceId": "campaign-01",
+        "durationSec": 180
+      },
+      "result": {
+        "ok": true,
+        "data": {
+          "requestId": "d2-drill-c-0001",
+          "rentalId": "rnt_5349c113-9a39-4e4c-ba35-6ab67e74b848",
+          "state": "HELD",
+          "amount": "200000",
+          "payTo": "JVCUISKBINAU2UCBJFDU4RKYIFGUKRCJIFBUCTKQIFEUOTSFLBA2EX5L4Y",
+          "asset": {
+            "network": "algorand:SGO1GKSzyE7IEPItTxCByw9x8FmnrCDe",
+            "asaId": "10458941",
+            "decimals": 6
+          },
+          "holdUntil": 1797777407,
+          "replayed": false
+        }
+      }
+    },
+    {
+      "scenario": "drill-C:component-unavailable",
+      "step": "levels.held",
+      "levels": [
+        {
+          "level": "A",
+          "providerId": "media-campaign",
+          "role": null,
+          "rentalId": "rnt_5349c113-9a39-4e4c-ba35-6ab67e74b848",
+          "providerState": "HELD",
+          "compositeState": "HELD",
+          "obligations": []
+        },
+        {
+          "level": "primitive",
+          "providerId": "ads-provider",
+          "role": "ads",
+          "rentalId": "rnt_533106d9-7e0f-40fc-b9a5-d1002c4cd680",
+          "providerState": "HELD",
+          "compositeState": null,
+          "obligations": []
+        },
+        {
+          "level": "B",
+          "providerId": "event-production",
+          "role": "event",
+          "rentalId": "rnt_11fb3f8b-8417-4a0f-84c8-704c273b2510",
+          "providerState": "HELD",
+          "compositeState": "HELD",
+          "obligations": []
+        },
+        {
+          "level": "primitive",
+          "providerId": "av-provider",
+          "role": "av",
+          "rentalId": "rnt_a581d2d3-69f3-4b91-9392-9af8008f8838",
+          "providerState": "HELD",
+          "compositeState": null,
+          "obligations": []
+        },
+        {
+          "level": "primitive",
+          "providerId": "livestream-provider",
+          "role": "livestream",
+          "rentalId": "rnt_a77da101-6962-4712-bb2d-a5416dbf39cb",
+          "providerState": "HELD",
+          "compositeState": null,
+          "obligations": []
+        },
+        {
+          "level": "primitive",
+          "providerId": "venue-provider",
+          "role": "venue",
+          "rentalId": "rnt_d0c3194d-aab3-404b-9a95-ce90bdebf507",
+          "providerState": "HELD",
+          "compositeState": null,
+          "obligations": []
+        }
+      ]
+    },
+    {
+      "scenario": "drill-C:component-unavailable",
+      "step": "provider.killed",
+      "providerId": "livestream-provider",
+      "signal": "SIGKILL",
+      "customerTxId": "XDGTG3BRG5R4OFY2EOSNVQBHY6VKIRPNA3TKJ7S3CZATROCDPDTQ"
+    },
+    {
+      "scenario": "drill-C:component-unavailable",
+      "step": "tool:activate_rental",
+      "args": {
+        "rentalId": "rnt_5349c113-9a39-4e4c-ba35-6ab67e74b848"
+      },
+      "result": {
+        "ok": false,
+        "code": "PAYMENT_PENDING",
+        "message": "payment outcome is not known yet; call activate_rental again with the same rentalId (the same signed transaction is reused, nothing is re-signed)",
+        "retryable": true,
+        "details": {
+          "rentalId": "rnt_5349c113-9a39-4e4c-ba35-6ab67e74b848",
+          "paymentId": "act-677b5f4791cff4be52d3109658e511ff2edacdde",
+          "txId": "XDGTG3BRG5R4OFY2EOSNVQBHY6VKIRPNA3TKJ7S3CZATROCDPDTQ",
+          "paymentState": "unknown"
+        }
+      }
+    },
+    {
+      "scenario": "drill-C:component-unavailable",
+      "step": "tool:activate_rental",
+      "args": {
+        "rentalId": "rnt_5349c113-9a39-4e4c-ba35-6ab67e74b848"
+      },
+      "result": {
+        "ok": false,
+        "code": "PAYMENT_PENDING",
+        "message": "payment outcome is not known yet; call activate_rental again with the same rentalId (the same signed transaction is reused, nothing is re-signed)",
+        "retryable": true,
+        "details": {
+          "rentalId": "rnt_5349c113-9a39-4e4c-ba35-6ab67e74b848",
+          "paymentId": "act-677b5f4791cff4be52d3109658e511ff2edacdde",
+          "txId": "XDGTG3BRG5R4OFY2EOSNVQBHY6VKIRPNA3TKJ7S3CZATROCDPDTQ",
+          "paymentState": "unknown"
+        }
+      }
+    },
+    {
+      "scenario": "drill-C:component-unavailable",
+      "step": "refund_path",
+      "customerResult": {
+        "ok": false,
+        "code": "PAYMENT_PENDING",
+        "state": null
+      },
+      "A": {
+        "state": "REFUND_DUE",
+        "customerPaymentTxId": "XDGTG3BRG5R4OFY2EOSNVQBHY6VKIRPNA3TKJ7S3CZATROCDPDTQ",
+        "refundTxId": null,
+        "refundIntent": null,
+        "accounting": [
+          {
+            "kind": "customer_refund_owed",
+            "role": null,
+            "amount": "200000",
+            "tx_id": "XDGTG3BRG5R4OFY2EOSNVQBHY6VKIRPNA3TKJ7S3CZATROCDPDTQ"
+          },
+          {
+            "kind": "agency_loss",
+            "role": "ads",
+            "amount": "20000",
+            "tx_id": "333KC5HSSATFGQMWFGT5J7CXPHXGKVU3E5XWDUBKVIU7G5B4LRHA"
+          },
+          {
+            "kind": "agency_loss",
+            "role": "event",
+            "amount": "150000",
+            "tx_id": "34D22X243DQ4DXAXKJLAZFOLB4ENPJN74CJXMGGCICGHTJB7XP4A"
+          }
+        ]
+      },
+      "levels": [
+        {
+          "level": "A",
+          "providerId": "media-campaign",
+          "role": null,
+          "rentalId": "rnt_5349c113-9a39-4e4c-ba35-6ab67e74b848",
+          "providerState": "ENDED",
+          "compositeState": "REFUND_DUE",
+          "obligations": [
+            {
+              "id": "refund_customer:rnt_5349c113-9a39-4e4c-ba35-6ab67e74b848",
+              "kind": "refund_customer",
+              "target": "XDGTG3BRG5R4OFY2EOSNVQBHY6VKIRPNA3TKJ7S3CZATROCDPDTQ",
+              "state": "open",
+              "evidence": null
+            },
+            {
+              "id": "release_component:299b4a35e7828f32f309b111ea81b3236a8ec93c6f170a4b95bffc955d8c3102",
+              "kind": "release_component",
+              "target": "299b4a35e7828f32f309b111ea81b3236a8ec93c6f170a4b95bffc955d8c3102",
+              "state": "done",
+              "evidence": "released:1797777383"
+            },
+            {
+              "id": "release_component:4d8527fdc1bc920c84bc856827238c7b8bd563a99469a65518fa917c241f2c94",
+              "kind": "release_component",
+              "target": "4d8527fdc1bc920c84bc856827238c7b8bd563a99469a65518fa917c241f2c94",
+              "state": "done",
+              "evidence": "cancelled:1797777383"
+            }
+          ]
+        },
+        {
+          "level": "primitive",
+          "providerId": "ads-provider",
+          "role": "ads",
+          "rentalId": "rnt_533106d9-7e0f-40fc-b9a5-d1002c4cd680",
+          "providerState": "ENDED",
+          "compositeState": null,
+          "obligations": []
+        },
+        {
+          "level": "B",
+          "providerId": "event-production",
+          "role": "event",
+          "rentalId": "rnt_11fb3f8b-8417-4a0f-84c8-704c273b2510",
+          "providerState": "EXPIRED",
+          "compositeState": "EXPIRED",
+          "obligations": [
+            {
+              "id": "release_component:4c1f0b253d3e7f631d8f80fdea2c4f22aa2ca1fbf6c3f3b26ff712d3e24d41af",
+              "kind": "release_component",
+              "target": "4c1f0b253d3e7f631d8f80fdea2c4f22aa2ca1fbf6c3f3b26ff712d3e24d41af",
+              "state": "done",
+              "evidence": "cancelled:1797777383"
+            },
+            {
+              "id": "release_component:85aba0c475193e02e82cd213d57a9bbdd2229e7df205e64bfdb0ae281d308024",
+              "kind": "release_component",
+              "target": "85aba0c475193e02e82cd213d57a9bbdd2229e7df205e64bfdb0ae281d308024",
+              "state": "done",
+              "evidence": "cancelled:1797777383"
+            },
+            {
+              "id": "release_component:81a92c48c4f31cbf97b1a4222f0ba36a40f1425ade158c47c95c2dfe93c523b5",
+              "kind": "release_component",
+              "target": "81a92c48c4f31cbf97b1a4222f0ba36a40f1425ade158c47c95c2dfe93c523b5",
+              "state": "pending",
+              "evidence": null
+            }
+          ]
+        },
+        {
+          "level": "primitive",
+          "providerId": "av-provider",
+          "role": "av",
+          "rentalId": "rnt_a581d2d3-69f3-4b91-9392-9af8008f8838",
+          "providerState": "EXPIRED",
+          "compositeState": null,
+          "obligations": []
+        },
+        {
+          "level": "primitive",
+          "providerId": "livestream-provider",
+          "role": "livestream",
+          "rentalId": "rnt_a77da101-6962-4712-bb2d-a5416dbf39cb",
+          "providerState": "HELD",
+          "compositeState": null,
+          "obligations": []
+        },
+        {
+          "level": "primitive",
+          "providerId": "venue-provider",
+          "role": "venue",
+          "rentalId": "rnt_d0c3194d-aab3-404b-9a95-ce90bdebf507",
+          "providerState": "EXPIRED",
+          "compositeState": null,
+          "obligations": []
+        }
+      ]
+    },
+    {
+      "scenario": "drill-C:component-unavailable",
+      "step": "obligations.while_down",
+      "obligations": [
+        {
+          "id": "refund_customer:rnt_5349c113-9a39-4e4c-ba35-6ab67e74b848",
+          "kind": "refund_customer",
+          "target": "XDGTG3BRG5R4OFY2EOSNVQBHY6VKIRPNA3TKJ7S3CZATROCDPDTQ",
+          "state": "open",
+          "evidence": null,
+          "at": "media-campaign"
+        },
+        {
+          "id": "release_component:299b4a35e7828f32f309b111ea81b3236a8ec93c6f170a4b95bffc955d8c3102",
+          "kind": "release_component",
+          "target": "299b4a35e7828f32f309b111ea81b3236a8ec93c6f170a4b95bffc955d8c3102",
+          "state": "done",
+          "evidence": "released:1797777383",
+          "at": "media-campaign"
+        },
+        {
+          "id": "release_component:4d8527fdc1bc920c84bc856827238c7b8bd563a99469a65518fa917c241f2c94",
+          "kind": "release_component",
+          "target": "4d8527fdc1bc920c84bc856827238c7b8bd563a99469a65518fa917c241f2c94",
+          "state": "done",
+          "evidence": "cancelled:1797777383",
+          "at": "media-campaign"
+        },
+        {
+          "id": "release_component:4c1f0b253d3e7f631d8f80fdea2c4f22aa2ca1fbf6c3f3b26ff712d3e24d41af",
+          "kind": "release_component",
+          "target": "4c1f0b253d3e7f631d8f80fdea2c4f22aa2ca1fbf6c3f3b26ff712d3e24d41af",
+          "state": "done",
+          "evidence": "cancelled:1797777383",
+          "at": "event-production"
+        },
+        {
+          "id": "release_component:85aba0c475193e02e82cd213d57a9bbdd2229e7df205e64bfdb0ae281d308024",
+          "kind": "release_component",
+          "target": "85aba0c475193e02e82cd213d57a9bbdd2229e7df205e64bfdb0ae281d308024",
+          "state": "done",
+          "evidence": "cancelled:1797777383",
+          "at": "event-production"
+        },
+        {
+          "id": "release_component:81a92c48c4f31cbf97b1a4222f0ba36a40f1425ade158c47c95c2dfe93c523b5",
+          "kind": "release_component",
+          "target": "81a92c48c4f31cbf97b1a4222f0ba36a40f1425ade158c47c95c2dfe93c523b5",
+          "state": "pending",
+          "evidence": null,
+          "at": "event-production"
+        }
+      ]
+    },
+    {
+      "scenario": "drill-C:component-unavailable",
+      "step": "provider.restored",
+      "providerId": "livestream-provider",
+      "pid": 8910
+    },
+    {
+      "scenario": "drill-C:component-unavailable",
+      "step": "after_restore",
+      "levels": [
+        {
+          "level": "A",
+          "providerId": "media-campaign",
+          "role": null,
+          "rentalId": "rnt_5349c113-9a39-4e4c-ba35-6ab67e74b848",
+          "providerState": "ENDED",
+          "compositeState": "REFUND_DUE",
+          "obligations": [
+            {
+              "id": "refund_customer:rnt_5349c113-9a39-4e4c-ba35-6ab67e74b848",
+              "kind": "refund_customer",
+              "target": "XDGTG3BRG5R4OFY2EOSNVQBHY6VKIRPNA3TKJ7S3CZATROCDPDTQ",
+              "state": "open",
+              "evidence": null
+            },
+            {
+              "id": "release_component:299b4a35e7828f32f309b111ea81b3236a8ec93c6f170a4b95bffc955d8c3102",
+              "kind": "release_component",
+              "target": "299b4a35e7828f32f309b111ea81b3236a8ec93c6f170a4b95bffc955d8c3102",
+              "state": "done",
+              "evidence": "released:1797777383"
+            },
+            {
+              "id": "release_component:4d8527fdc1bc920c84bc856827238c7b8bd563a99469a65518fa917c241f2c94",
+              "kind": "release_component",
+              "target": "4d8527fdc1bc920c84bc856827238c7b8bd563a99469a65518fa917c241f2c94",
+              "state": "done",
+              "evidence": "cancelled:1797777383"
+            }
+          ]
+        },
+        {
+          "level": "primitive",
+          "providerId": "ads-provider",
+          "role": "ads",
+          "rentalId": "rnt_533106d9-7e0f-40fc-b9a5-d1002c4cd680",
+          "providerState": "ENDED",
+          "compositeState": null,
+          "obligations": []
+        },
+        {
+          "level": "B",
+          "providerId": "event-production",
+          "role": "event",
+          "rentalId": "rnt_11fb3f8b-8417-4a0f-84c8-704c273b2510",
+          "providerState": "EXPIRED",
+          "compositeState": "EXPIRED",
+          "obligations": [
+            {
+              "id": "release_component:4c1f0b253d3e7f631d8f80fdea2c4f22aa2ca1fbf6c3f3b26ff712d3e24d41af",
+              "kind": "release_component",
+              "target": "4c1f0b253d3e7f631d8f80fdea2c4f22aa2ca1fbf6c3f3b26ff712d3e24d41af",
+              "state": "done",
+              "evidence": "cancelled:1797777383"
+            },
+            {
+              "id": "release_component:85aba0c475193e02e82cd213d57a9bbdd2229e7df205e64bfdb0ae281d308024",
+              "kind": "release_component",
+              "target": "85aba0c475193e02e82cd213d57a9bbdd2229e7df205e64bfdb0ae281d308024",
+              "state": "done",
+              "evidence": "cancelled:1797777383"
+            },
+            {
+              "id": "release_component:81a92c48c4f31cbf97b1a4222f0ba36a40f1425ade158c47c95c2dfe93c523b5",
+              "kind": "release_component",
+              "target": "81a92c48c4f31cbf97b1a4222f0ba36a40f1425ade158c47c95c2dfe93c523b5",
+              "state": "done",
+              "evidence": "cancelled:1797777388"
+            }
+          ]
+        },
+        {
+          "level": "primitive",
+          "providerId": "av-provider",
+          "role": "av",
+          "rentalId": "rnt_a581d2d3-69f3-4b91-9392-9af8008f8838",
+          "providerState": "EXPIRED",
+          "compositeState": null,
+          "obligations": []
+        },
+        {
+          "level": "primitive",
+          "providerId": "livestream-provider",
+          "role": "livestream",
+          "rentalId": "rnt_a77da101-6962-4712-bb2d-a5416dbf39cb",
+          "providerState": "EXPIRED",
+          "compositeState": null,
+          "obligations": []
+        },
+        {
+          "level": "primitive",
+          "providerId": "venue-provider",
+          "role": "venue",
+          "rentalId": "rnt_d0c3194d-aab3-404b-9a95-ce90bdebf507",
+          "providerState": "EXPIRED",
+          "compositeState": null,
+          "obligations": []
+        }
+      ],
+      "A": {
+        "state": "REFUND_DUE",
+        "refundTxId": null,
+        "refundStatus": "owed (no refund evidence; manual refund settlement)"
+      },
+      "releases": [
+        {
+          "layer": "media-campaign",
+          "role": "ads",
+          "obligation": "release_component:299b4a35e7828f32f309b111ea81b3236a8ec93c6f170a4b95bffc955d8c3102",
+          "state": "done",
+          "evidence": "released:1797777383",
+          "persistedAtEvent": {
+            "id": 72,
+            "event": "composite.component_failed"
+          },
+          "executedAtEvent": {
+            "id": 73,
+            "via": "release"
+          },
+          "component": {
+            "providerId": "ads-provider",
+            "rentalId": "rnt_533106d9-7e0f-40fc-b9a5-d1002c4cd680"
+          },
+          "providerAck": {
+            "state": "ENDED",
+            "endReason": "released",
+            "endedAt": 1797777383,
+            "releaseRecorded": true
+          }
+        },
+        {
+          "layer": "media-campaign",
+          "role": "event",
+          "obligation": "release_component:4d8527fdc1bc920c84bc856827238c7b8bd563a99469a65518fa917c241f2c94",
+          "state": "done",
+          "evidence": "cancelled:1797777383",
+          "persistedAtEvent": {
+            "id": 72,
+            "event": "composite.component_failed"
+          },
+          "executedAtEvent": {
+            "id": 74,
+            "via": "cancel"
+          },
+          "component": {
+            "providerId": "event-production",
+            "rentalId": "rnt_11fb3f8b-8417-4a0f-84c8-704c273b2510"
+          },
+          "providerAck": {
+            "state": "EXPIRED",
+            "endReason": "cancelled",
+            "endedAt": 1797777383,
+            "releaseRecorded": false
+          }
+        },
+        {
+          "layer": "event-production",
+          "role": "venue",
+          "obligation": "release_component:4c1f0b253d3e7f631d8f80fdea2c4f22aa2ca1fbf6c3f3b26ff712d3e24d41af",
+          "state": "done",
+          "evidence": "cancelled:1797777383",
+          "persistedAtEvent": {
+            "id": 76,
+            "event": "composite.preflight_failed"
+          },
+          "executedAtEvent": {
+            "id": 77,
+            "via": "cancel"
+          },
+          "component": {
+            "providerId": "venue-provider",
+            "rentalId": "rnt_d0c3194d-aab3-404b-9a95-ce90bdebf507"
+          },
+          "providerAck": {
+            "state": "EXPIRED",
+            "endReason": "cancelled",
+            "endedAt": 1797777383,
+            "releaseRecorded": false
+          }
+        },
+        {
+          "layer": "event-production",
+          "role": "av",
+          "obligation": "release_component:85aba0c475193e02e82cd213d57a9bbdd2229e7df205e64bfdb0ae281d308024",
+          "state": "done",
+          "evidence": "cancelled:1797777383",
+          "persistedAtEvent": {
+            "id": 76,
+            "event": "composite.preflight_failed"
+          },
+          "executedAtEvent": {
+            "id": 78,
+            "via": "cancel"
+          },
+          "component": {
+            "providerId": "av-provider",
+            "rentalId": "rnt_a581d2d3-69f3-4b91-9392-9af8008f8838"
+          },
+          "providerAck": {
+            "state": "EXPIRED",
+            "endReason": "cancelled",
+            "endedAt": 1797777383,
+            "releaseRecorded": false
+          }
+        },
+        {
+          "layer": "event-production",
+          "role": "livestream",
+          "obligation": "release_component:81a92c48c4f31cbf97b1a4222f0ba36a40f1425ade158c47c95c2dfe93c523b5",
+          "state": "done",
+          "evidence": "cancelled:1797777388",
+          "persistedAtEvent": {
+            "id": 76,
+            "event": "composite.preflight_failed"
+          },
+          "executedAtEvent": {
+            "id": 82,
+            "via": "cancel"
+          },
+          "component": {
+            "providerId": "livestream-provider",
+            "rentalId": "rnt_a77da101-6962-4712-bb2d-a5416dbf39cb"
+          },
+          "providerAck": {
+            "state": "EXPIRED",
+            "endReason": "cancelled",
+            "endedAt": 1797777388,
+            "releaseRecorded": false
+          }
+        }
+      ]
+    },
+    {
+      "scenario": "network",
+      "step": "guard.report",
+      "guardedProcesses": 18,
+      "expectedProcessesGuarded": 17,
+      "outboundNonLoopbackAttempts": 0,
+      "customerMcpProcesses": 5
+    },
+    {
+      "scenario": "teardown",
+      "step": "clean",
+      "processesLeft": 0,
+      "runDirRemoved": true
+    }
+  ]
+}

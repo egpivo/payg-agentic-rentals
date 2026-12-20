@@ -11,6 +11,8 @@ import { type RentalAgent, ToolError } from "./reservations.ts";
 
 export const SERVER_NAME = "payg-rental";
 export const SERVER_VERSION = "0.1.0";
+/** operate_device operation: one segment, or "/"-separated segments for composite routing (Task 010.2). */
+export const OPERATION_RE = /^[A-Za-z0-9_.-]+(?:\/[A-Za-z0-9_.-]+)*$/;
 
 const id = z
   .string()
@@ -118,14 +120,19 @@ export function createMcpServer(
     server.registerTool(
       "operate_device",
       {
-        description: "Run an operation on the device of an ACTIVE rental. The stored access token is attached automatically.",
+        description:
+          "Run an operation on the device of an ACTIVE rental. The stored access token is attached automatically. " +
+          'For a composite rental name the component path, e.g. "event/av/power_on".',
         inputSchema: {
           rentalId: id,
+          // Task 010.2: a composite routes "<role>/<operation>" (nested: "<role>/<role>/<operation>").
+          // Segments keep the earlier charset; "/" only between non-empty segments. Sent in the JSON
+          // body only (never in a URL path), so it cannot change the request target.
           operation: z
             .string()
             .min(1)
             .max(64)
-            .regex(/^[A-Za-z0-9_.-]+$/),
+            .regex(OPERATION_RE),
         },
         annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
       },
