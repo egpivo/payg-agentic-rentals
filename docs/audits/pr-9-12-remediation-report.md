@@ -220,3 +220,40 @@ The heads were re-verified just before this audit: #10 `807a7c3`, #9 `43823e9`, 
 If the owner prefers merge commits throughout, approve Option B first. Gate E1 remains unauthorized.
 
 No PR merged, nothing pushed to `main`, no history rewritten, no wallet/key/keystore access, no external network.
+
+---
+
+# Task 009S — Integration result (2026-12-20)
+
+Owner authorization: #10 and #9 as merge commits, #11 as a squash, and #12 as a squash once clean integration was verified.
+
+| Step | PR | Method | Commit on `main` | Pre-merge PR CI | `main` CI after merge |
+|---|---|---|---|---|---|
+| 1 | #10 | merge commit | `54d526b` | 50572053858 ✔ (head `57957b2`; main merged in, audit-log conflict only) | 50572239390 ✔ |
+| 2 | #9 | merge commit | `2d01b71` | 50572437717 ✔ (head `053c51e`; roadmap and audit-log conflicts only) | 50572566525 ✔ |
+| 3 | #11 | squash | `aecde92` (single parent `2d01b71`) | 50572849418 ✔ (head `d329f2d`) | 50572999671 ✔ |
+| 4 | #14 (replaces #12) | squash | `83610d2` | 50573511043 / 50573508155 ✔ (head `ddf9263`) | 50573745741 ✔ |
+
+## Step 3 checks (#11)
+- `git diff d329f2d aecde92` is empty, so the squash contains all of #11.
+- `a1ffef8` is **not** an ancestor of `main`.
+- `RentalProtocol.rotateAccessToken` is required, and `CompositeProtocol.rotateAccessToken` implements it.
+- There is no optional method or 501 fallback. The only `*_NOT_SUPPORTED` is the pre-existing `RENEWAL_NOT_SUPPORTED`.
+- Before the merge, #11's diff against `main` contained no #9 files.
+- Local checks on `d329f2d`: typecheck, lint and build pass; 533/533 tests.
+
+## Step 4 audit (#12)
+- After the #11 squash, `feat/rentals-of-rentals` still carried #11's unsquashed ancestry: `e5cd487`, `9b0d3c7`, `a1ffef8`, `1b692fc`.
+- A clean branch `feat/rentals-of-rentals-v2` was created from `main` `aecde92`. It applies exactly `git diff 1b692fc 19ea61f`, which is #12's own 20 files.
+- Under `apps/`, `packages/` and `config/`, the result is identical to `19ea61f` except `apps/rental-mcp/**`, which holds #10's changes. No #11 change is duplicated.
+- The audit log was rebuilt as `main`'s log plus #12's entries only.
+- Validation on the replacement branch: 566/566 in three consecutive runs, `npm audit` 0, `git diff --check` clean.
+- Security greps: `signMessage` appears only behind GuardedSigner; the wrong genesis hash does not appear.
+- Opened as PR #14 and squash-merged. PR #12 was closed as superseded; its branch is kept, with no force-push or rewrite.
+
+## Final acceptance on `main` `83610d2`
+- Fresh clone: `npm ci`, typecheck, lint and build pass; **566/566** tests; `npm audit` **0 vulnerabilities**; `git diff --check` clean; no leaked tmpdirs.
+- All four PRs are integrated, with no duplicated integration changes and no non-building commit on `main`'s history.
+- `main` CI passed after every merge.
+
+**Gate E1 remains unauthorized.** No wallet, key or keystore access; no algod, indexer or facilitator calls; no accounts created or funded; no transactions; no deployment.
