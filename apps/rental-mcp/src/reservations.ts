@@ -51,8 +51,11 @@ const DEFINITIVE_REFUSALS = new Set([
   "INVALID_RENTER_KEY",
 ]);
 
-const sameRequest = (a: ReservationRequest, b: ReservationRequest) =>
-  a.resourceId === b.resourceId && a.durationSec === b.durationSec && a.payer === b.payer;
+// Idempotency compares the CALLER's arguments. The payer is process identity, not an argument:
+// in mock payment mode (Task 010.1) every process has its own ephemeral key, so a retry after a
+// restart carries a different payer and must still replay the stored request (whose payer the
+// provider already holds). The stored request is always the one resent.
+const sameRequest = (a: ReservationRequest, b: ReservationRequest) => a.resourceId === b.resourceId && a.durationSec === b.durationSec;
 const now = () => new Date().toISOString();
 const fromStore = (e: unknown, sent: boolean) => {
   const code = e instanceof StoreError ? e.code : "SECRETS_IO";

@@ -4,7 +4,7 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { chmodSync, closeSync, openSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, closeSync, openSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, test } from "node:test";
 import { inspect } from "node:util";
@@ -630,7 +630,9 @@ describe("Task 005.5 Gate A2 closeout", () => {
   });
 
   test("no MCP tool or server entrypoint exposes the keystore, unlock or raw signing", () => {
-    for (const f of ["apps/rental-mcp/src/server.ts", "apps/rental-mcp/src/main.ts", "apps/rental-mcp/src/config.ts"]) {
+    const runtime = readdirSync(join(ROOT, "apps/rental-mcp/src/runtime")).map((f) => `apps/rental-mcp/src/runtime/${f}`);
+    assert.ok(runtime.length >= 4); // Task 010.1: the mock runtime never touches keystores either
+    for (const f of ["apps/rental-mcp/src/server.ts", "apps/rental-mcp/src/main.ts", "apps/rental-mcp/src/config.ts", ...runtime]) {
       const src = readFileSync(join(ROOT, f), "utf8");
       assert.ok(!/keystore|unlock|signMessage|KeystoreSigningBackend|passphrase/i.test(src), f);
     }

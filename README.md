@@ -36,29 +36,40 @@ Requires Node ≥ 22.13 (uses the built-in `node:sqlite`).
 npm install
 npm run typecheck && npm run lint && npm run build && npm test
 ```
-Run locally (TestNet configuration; no secrets in the repo):
+Run locally (mock payments, loopback only; Task 010.1). No secrets in the repo, no TestNet:
 ```
-PROVIDER_ADDRESS=<provider TestNet address> INTROSPECT_SECRET=<≥16 chars> npm run start:server   # :8402
+MOCK_FACILITATOR_PORT=8410 npm run start:mock-facilitator                                         # 127.0.0.1:8410
+PROVIDER_ADDRESS=<any valid Algorand address> INTROSPECT_SECRET=<≥16 chars> \
+  FACILITATOR_URL=http://127.0.0.1:8410 ALGOD_URL=http://127.0.0.1:8410 INDEXER_URL=http://127.0.0.1:8410 \
+  npm run start:server                                                                            # :8402
 INTROSPECT_SECRET=<same> npm run start:device                                                     # :8403
 ```
+`FACILITATOR_URL`, `ALGOD_URL` and `INDEXER_URL` are required and must be loopback URLs; there is no live default. `PROVIDER_LIVE_SETTLEMENT` is refused (`LIVE_MODE_NOT_AUTHORIZED`) until Gate E1.
 - `packages/rental-domain` — entities and pure rules.
 - `apps/rental-server` — HTTP API, SQLite, manual x402 facilitator settlement, reconciler.
 - `apps/device-sim` — simulated `dev-scope-01`; live introspection on every operation.
 
-### Agent-side MCP (Task 005.2: foundation, no payments)
-`apps/rental-mcp` is a local stdio MCP server with `list_resources`, `get_resource`, `get_rental` and, only when enabled, `reserve_resource`. It does no signing and makes no payments.
+### Agent-side MCP (Task 010.1: mock payment runtime)
+`apps/rental-mcp` is a local stdio MCP server. Read tools: `list_resources`, `get_resource`, `get_rental`. With `PAYG_MCP_CAPABILITY=reserve` it also offers `reserve_resource`, `activate_rental`, `operate_device` and `release_rental`. `PAYG_PAYMENT_MODE` is required: `mock` is the only runnable mode, and `live` is refused until Gate E1.
 ```
-PAYG_PROVIDER_URL=http://127.0.0.1:8402 npm run start:mcp                    # read-only (default)
-PAYG_PROVIDER_URL=… PAYG_MCP_CAPABILITY=reserve PAYG_PAYER_ADDRESS=<TestNet address> npm run start:mcp
+PAYG_PAYMENT_MODE=mock PAYG_PROVIDER_URL=http://127.0.0.1:8402 npm run start:mcp                 # read-only
+PAYG_PAYMENT_MODE=mock PAYG_PROVIDER_URL=http://127.0.0.1:8402 PAYG_DEVICE_URL=http://127.0.0.1:8403 \
+  PAYG_MCP_CAPABILITY=reserve PAYG_MCP_HOME=$HOME/.payg-mcp-mock npm run start:mcp                # full lifecycle, mock payments
+PAYG_MCP_HOME=$HOME/.payg-mcp-mock PAYG_PROVIDER_URL=http://127.0.0.1:8402 npm run mcp:journal   # inspect recorded payments
 ```
+Payments need an owner-written spending policy at `$PAYG_MCP_HOME/policy.json` (mode 0600, directory 0700). Without it, every payment is denied. See `docs/architecture/payment-authorization.md` §4 and §6h.
+
 | Variable | Default | Meaning |
 |---|---|---|
-| `PAYG_PROVIDER_URL` | (required) | provider base URL; `https` required unless loopback |
-| `PAYG_MCP_CAPABILITY` | `readonly` | `reserve` enables `reserve_resource` |
-| `PAYG_PAYER_ADDRESS` | — | declared payer, required for `reserve` |
-| `PAYG_RENTAL_HOME` | `~/.payg-rental` | secrets directory (0700; `secrets.json` 0600) |
+| `PAYG_PAYMENT_MODE` | (required) | `mock`; `live` → exit 4 `LIVE_MODE_NOT_AUTHORIZED`; missing/invalid → exit 2 |
+| `PAYG_PROVIDER_URL` | (required) | provider base URL; must be loopback in mock mode |
+| `PAYG_MCP_CAPABILITY` | `readonly` | `reserve` enables reservation and the lifecycle tools |
+| `PAYG_DEVICE_URL` | — | device endpoint, required for `reserve`, loopback |
+| `PAYG_MCP_HOME` | `PAYG_RENTAL_HOME`, else `~/.payg-rental` | secrets, payment journal and policy (0700; files 0600) |
 | `PAYG_HTTP_TIMEOUT_MS` | `10000` | per-request timeout |
-| `PAYG_RECOVER_ON_START` | `true` | resend pending reservations at startup |
+| `PAYG_RECOVER_ON_START` | `true` | resend pending reservations and recover open payments at startup (never re-signs) |
+
+In mock mode the payer is an ephemeral in-memory key created per process, so `PAYG_PAYER_ADDRESS` is refused. Only loopback connections are possible: a process-wide guard refuses every other destination.
 
 Automated tests use a mock facilitator, a mock chain and a local mock algod; they send no transactions. CI (`.github/workflows/ci.yml`) runs `npm ci`, typecheck, lint, build, tests, `npm audit --audit-level=high` and `git diff --check`.
 

@@ -26,7 +26,7 @@ This starts four primitive providers with device simulators and two composite pr
 
 ## B. Multi-process layout
 
-This requires a loopback mock facilitator, algod and indexer at `FACILITATOR_URL`, `ALGOD_URL` and `INDEXER_URL`. The repository has no standalone mock-network process (the one used by `providers-launcher.test.ts` is test-only), so you must supply one.
+This requires a loopback mock facilitator, algod and indexer at `FACILITATOR_URL`, `ALGOD_URL` and `INDEXER_URL`. Since Task 010.1 the repository has one: `MOCK_FACILITATOR_PORT=8410 npm run start:mock-facilitator` serves all three on 127.0.0.1.
 
 ```sh
 export FACILITATOR_URL=http://127.0.0.1:<mock> ALGOD_URL=http://127.0.0.1:<mock> INDEXER_URL=http://127.0.0.1:<mock>

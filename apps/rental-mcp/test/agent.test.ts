@@ -360,14 +360,20 @@ describe("configuration", () => {
     }
   });
 
-  test("read-only by default; reservation needs explicit capability and a valid payer", () => {
+  test("read-only by default; reservation needs explicit capability and a loopback device URL (Task 010.1: mock mode)", () => {
     const home = tempHome();
-    const base = { PAYG_PROVIDER_URL: "https://rent.example.com", PAYG_RENTAL_HOME: home };
+    const base = { PAYG_PAYMENT_MODE: "mock", PAYG_PROVIDER_URL: "http://127.0.0.1:8402", PAYG_RENTAL_HOME: home };
     assert.equal(loadConfig(base).capability, "readonly");
-    assert.throws(() => loadConfig({ ...base, PAYG_MCP_CAPABILITY: "reserve" }));
+    assert.equal(loadConfig(base).paymentMode, "mock");
+    assert.throws(() => loadConfig({ ...base, PAYG_MCP_CAPABILITY: "reserve" }), /PAYG_DEVICE_URL is required/);
     assert.throws(() => loadConfig({ ...base, PAYG_MCP_CAPABILITY: "all" }));
-    assert.equal(loadConfig({ ...base, PAYG_MCP_CAPABILITY: "reserve", PAYG_PAYER_ADDRESS: PAYER }).capability, "reserve");
+    const reserve = { ...base, PAYG_MCP_CAPABILITY: "reserve", PAYG_DEVICE_URL: "http://127.0.0.1:8403" };
+    assert.equal(loadConfig(reserve).capability, "reserve");
+    assert.equal(loadConfig(reserve).payer, null); // set from the ephemeral mock key by main.ts
+    assert.throws(() => loadConfig({ ...reserve, PAYG_PAYER_ADDRESS: PAYER }), /PAYG_PAYER_ADDRESS must not be set/);
+    assert.throws(() => loadConfig({ ...reserve, PAYG_DEVICE_URL: "https://device.example.com" }), /loopback/);
     assert.throws(() => loadConfig({ ...base, PAYG_RENTAL_HOME: "relative/path" }));
+    assert.equal(loadConfig({ ...base, PAYG_MCP_HOME: "/abs/mcp-home" }).home, "/abs/mcp-home");
   });
 
   test("Algorand address checksum", () => {

@@ -5,7 +5,7 @@
 // providers is retried until they answer, then the server starts listening.
 import { serve } from "@hono/node-server";
 import { ALGORAND_TESTNET } from "@payg/rental-domain";
-import { AlgorandChainClient, jsonLogger, systemClock } from "@payg/rental-server";
+import { AlgorandChainClient, jsonLogger, SettlementConfigError, settlementEndpoints, systemClock } from "@payg/rental-server";
 import { ALGORAND_TESTNET_GENESIS_HASH } from "@x402/avm";
 import { HTTPFacilitatorClient } from "@x402/core/server";
 import { loadCompositeConfig } from "./config.ts";
@@ -16,25 +16,23 @@ const log = jsonLogger();
 if (!env.COMPOSITE_CONFIG) throw new Error("COMPOSITE_CONFIG=<file.json> is required");
 const cfg = loadCompositeConfig(env.COMPOSITE_CONFIG, env);
 
-const isLoopback = (u: string | undefined) => {
-  if (!u) return false;
-  try {
-    return ["127.0.0.1", "localhost", "[::1]"].includes(new URL(u).hostname);
-  } catch {
-    return false;
-  }
-};
 // Mock settlement must never reach a live network (no live TestNet transactions are authorized).
-for (const k of ["FACILITATOR_URL", "ALGOD_URL", "INDEXER_URL"] as const)
-  if (!isLoopback(env[k])) throw new Error(`${k} must be a loopback URL: composite settlement is MOCK only (Task 007.3)`);
+// Task 010.1: same explicit, loopback-only endpoint rules as rental-server (no defaults; live refused).
+let endpoints: ReturnType<typeof settlementEndpoints>;
+try {
+  endpoints = settlementEndpoints(env);
+} catch (e) {
+  const code = e instanceof SettlementConfigError ? e.code : "CONFIG_INVALID";
+  throw new Error(`${code}: ${(e as Error).message} (composite settlement is MOCK only)`);
+}
 
-const facilitator = new HTTPFacilitatorClient({ url: env.FACILITATOR_URL!, timeoutMs: 30_000 });
-const chain = new AlgorandChainClient(env.ALGOD_URL!, env.INDEXER_URL!, ALGORAND_TESTNET_GENESIS_HASH);
+const facilitator = new HTTPFacilitatorClient({ url: endpoints.facilitatorUrl, timeoutMs: 30_000 });
+const chain = new AlgorandChainClient(endpoints.algodUrl, endpoints.indexerUrl, ALGORAND_TESTNET_GENESIS_HASH);
 
 async function start() {
   for (let attempt = 1; ; attempt++) {
     try {
-      return await createCompositeProvider(cfg, { facilitator, chain, clock: systemClock, log, algodUrl: env.ALGOD_URL });
+      return await createCompositeProvider(cfg, { facilitator, chain, clock: systemClock, log, algodUrl: endpoints.algodUrl });
     } catch (e) {
       if (attempt >= 30) throw e;
       log.warn("composite.discovery_retry", { attempt, error: (e as Error).message.slice(0, 200) });
