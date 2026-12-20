@@ -257,3 +257,5 @@ Owner authorization: #10 and #9 as merge commits, #11 as a squash, and #12 as a 
 - `main` CI passed after every merge.
 
 **Gate E1 remains unauthorized.** No wallet, key or keystore access; no algod, indexer or facilitator calls; no accounts created or funded; no transactions; no deployment.
+
+> Note (PR #13 review, 2026-12-20): `69103dd` and `e09d494` were commits on local, unpushed integration branches in throw-away clones (`review/integration-009r`, `review/integration-i1`). They are intentionally absent from the repository. Every other commit cited in this report exists, and the four merge results (`54d526b`, `2d01b71`, `aecde92`, `83610d2`) are ancestors of `main`.
