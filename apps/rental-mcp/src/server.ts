@@ -5,6 +5,7 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import type { Capability } from "./config.ts";
+import type { RentalLifecycle } from "./lifecycle.ts";
 import type { Logger, Redactor } from "./log.ts";
 import { type RentalAgent, ToolError } from "./reservations.ts";
 
@@ -17,7 +18,10 @@ const id = z
   .max(128)
   .regex(/^[A-Za-z0-9_.:-]+$/);
 
-export function createMcpServer(agent: RentalAgent, opts: { capability: Capability; log: Logger; redactor: Redactor }) {
+export function createMcpServer(
+  agent: RentalAgent,
+  opts: { capability: Capability; log: Logger; redactor: Redactor; lifecycle?: RentalLifecycle },
+) {
   const server = new McpServer({ name: SERVER_NAME, version: SERVER_VERSION });
 
   const respond = async (tool: string, fn: () => Promise<unknown>) => {
@@ -92,6 +96,49 @@ export function createMcpServer(agent: RentalAgent, opts: { capability: Capabili
       },
       async ({ requestId, resourceId, durationSec }) =>
         respond("reserve_resource", () => agent.reserve(requestId, resourceId, durationSec)),
+    );
+  }
+
+  // Task 005.6: lifecycle tools, registered only when a payment-capable lifecycle is configured.
+  // Responses carry ids and states only; access tokens, renterKeys and signed bytes stay local.
+  const lc = opts.lifecycle;
+  if (opts.capability === "reserve" && lc) {
+    server.registerTool(
+      "activate_rental",
+      {
+        description:
+          "Pay for and activate a rental this MCP reserved. Payment goes through the local spending policy and guarded signer; " +
+          "the access token is kept locally and never returned. Idempotent per rentalId: repeating the call never pays twice. " +
+          "PAYMENT_PENDING means the outcome is unknown: call again later with the same rentalId (the same transaction is reused).",
+        inputSchema: { rentalId: id },
+        annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
+      },
+      async ({ rentalId }) => respond("activate_rental", () => lc.activate(rentalId)),
+    );
+    server.registerTool(
+      "operate_device",
+      {
+        description: "Run an operation on the device of an ACTIVE rental. The stored access token is attached automatically.",
+        inputSchema: {
+          rentalId: id,
+          operation: z
+            .string()
+            .min(1)
+            .max(64)
+            .regex(/^[A-Za-z0-9_.-]+$/),
+        },
+        annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
+      },
+      async ({ rentalId, operation }) => respond("operate_device", () => lc.operate(rentalId, operation)),
+    );
+    server.registerTool(
+      "release_rental",
+      {
+        description: "End an active rental early (no refund). Idempotent: repeating the call returns the same result.",
+        inputSchema: { rentalId: id },
+        annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true },
+      },
+      async ({ rentalId }) => respond("release_rental", () => lc.release(rentalId)),
     );
   }
   return server;

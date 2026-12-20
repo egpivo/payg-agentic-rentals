@@ -1,6 +1,8 @@
 // Rental service: reservation, x402 activation/renewal (manual facilitator settlement),
 // release, evidence view and token introspection. All state changes go through
 // `immediate()` transactions; settle is called only by the request that won the txid claim.
+
+import { timingSafeEqual } from "node:crypto";
 import {
   computeExpiry,
   DomainError,
@@ -104,6 +106,14 @@ export function isValidRenterKey(k: string): boolean {
   return bytes.length === 32 && bytes.toString("base64url") === k;
 }
 
+/** Constant-time comparison of two hex digests. */
+function hashEqual(a: unknown, b: string): boolean {
+  if (typeof a !== "string") return false;
+  const x = Buffer.from(a);
+  const y = Buffer.from(b);
+  return x.length === y.length && timingSafeEqual(x, y);
+}
+
 export class RentalService {
   /** txids whose settle call is in flight in THIS process (the reconciler skips them). */
   readonly inflight = new Set<string>();
@@ -196,7 +206,7 @@ export class RentalService {
   private authRental(rentalId: string, renterKey: string | undefined): Row | HttpResult {
     if (!renterKey) return fail(401, "UNAUTHORIZED", "X-Renter-Key required");
     const row = this.rentalRow(rentalId);
-    if (!row || row.renter_key_hash !== sha256(renterKey)) return fail(404, "NOT_FOUND");
+    if (!row || !hashEqual(row.renter_key_hash, sha256(renterKey))) return fail(404, "NOT_FOUND");
     return row;
   }
 
@@ -885,6 +895,48 @@ export class RentalService {
     );
   }
 
+  // ---------------------------------------------------------------- access-token rotation (A3-P1-1)
+  /**
+   * Replace the rental's single access token with a new one (recovery after a lost activation
+   * response). Only a hash is stored, so the original token cannot be returned: each successful
+   * call returns a NEW token and invalidates every earlier one. Because access_tokens.rental_id is
+   * UNIQUE and the hash is swapped in place inside one IMMEDIATE transaction, exactly one valid
+   * token exists at any time, also under concurrent calls (they serialize; the last one wins).
+   * If the response is lost, call again. Never moves money; never logs or traces the token.
+   */
+  rotateAccessToken(rentalId: string, renterKey: string | undefined): HttpResult {
+    const auth = this.authRental(rentalId, renterKey);
+    if ("status" in auth && "body" in auth) return auth as HttpResult;
+    return immediate(this.db, () => {
+      const r = this.refreshRental(this.rentalRow(rentalId) as Row);
+      if (r.state !== "ACTIVE") {
+        if (r.state === "SETTLING" || r.state === "UNKNOWN")
+          return fail(409, "PAYMENT_IN_PROGRESS", "activation payment is unresolved; no token can be issued yet");
+        if (r.state === "ENDED" || r.state === "EXPIRED") return fail(409, "RENTAL_ENDED", "rental has ended; access cannot be restored");
+        return fail(409, "NOT_ACTIVE", "rental is not active");
+      }
+      const payment = this.db
+        .prepare("SELECT 1 FROM payment_events WHERE rental_id = ? AND kind = 'activation' AND status = 'confirmed'")
+        .get(rentalId);
+      if (!payment) return fail(409, "PAYMENT_NOT_CONFIRMED", "activation payment is not confirmed");
+      if (this.now() >= r.exclusive_until) return fail(409, "NOT_ACTIVE", "rental period is over (renewal pending)");
+      const token = newSecret("at");
+      const now = this.now();
+      const changed = this.db
+        .prepare("UPDATE access_tokens SET token_hash = ?, issued_at = ? WHERE rental_id = ? AND revoked_at IS NULL")
+        .run(sha256(token), now, rentalId).changes;
+      if (changed !== 1) {
+        const any = this.db.prepare("SELECT 1 FROM access_tokens WHERE rental_id = ?").get(rentalId);
+        if (any) return fail(409, "TOKEN_REVOKED", "access was revoked");
+        this.db
+          .prepare("INSERT INTO access_tokens (token_hash, rental_id, resource_id, issued_at) VALUES (?,?,?,?)")
+          .run(sha256(token), rentalId, r.resource_id, now);
+      }
+      this.trace("token.rotated", { rentalId });
+      return ok(200, { rentalId, state: "ACTIVE", exclusiveUntil: r.exclusive_until, accessToken: token, issuedAt: now });
+    });
+  }
+
   // ---------------------------------------------------------------- release
   release(rentalId: string, renterKey: string | undefined): HttpResult {
     const auth = this.authRental(rentalId, renterKey);
@@ -910,6 +962,8 @@ export class RentalService {
       } else if (r.state === "ENDED") {
         endReason = r.end_reason;
         endedAt = r.ended_at;
+      } else if (r.state === "SETTLING" || r.state === "UNKNOWN") {
+        return fail(409, "PAYMENT_IN_PROGRESS", "the activation payment is unresolved; retry release after it is resolved");
       } else {
         return fail(409, "NOT_ACTIVE");
       }
