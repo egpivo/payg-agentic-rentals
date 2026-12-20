@@ -3,7 +3,14 @@
 // primitive provider) and coordinating it with the orchestrator. A customer, or another
 // Composite Provider, needs no composite-specific client.
 import { randomBytes } from "node:crypto";
-import { type CompositeRental, componentKey, projectState, refundLiability } from "@payg/rental-domain";
+import {
+  type CompositeRental,
+  componentKey,
+  componentReleaseStatus,
+  customerRefundStatus,
+  projectState,
+  refundLiability,
+} from "@payg/rental-domain";
 import { fail, type HttpResult, ok, type RentalProtocol, type RentalService, sha256 } from "@payg/rental-server";
 import type { CatalogEntry } from "./catalog.ts";
 import type { Orchestrator } from "./orchestrator.ts";
@@ -186,9 +193,57 @@ export class CompositeProtocol implements RentalProtocol {
         return { role: x.role, observed: h?.observed?.state ?? null, paymentStatus: h?.paymentStatus ?? "none" };
       }),
       obligations: rec.obligations.map((o) => ({ kind: o.kind, state: o.state, evidence: o.evidence })),
-      refund: { liability: refundLiability(rec), txId: rec.refundTxId },
+      refund: { liability: refundLiability(rec), txId: rec.refundTxId, status: customerRefundStatus(rec) },
+      // C3-F2: component releases, tracked independently of the customer refund.
+      releases: componentReleaseStatus(rec).map((x) => ({
+        role: l.links.find((k) => k.key === x.key)?.role,
+        state: x.state,
+        evidence: x.evidence,
+      })),
     };
     return ok(200, body);
+  }
+
+  // ------------------------------------------------------------------ token recovery (I-1)
+  /**
+   * Recover the customer-facing composite token after a lost activation response. Same rules as a
+   * primitive provider (RentalService.rotateAccessToken): renterKey auth (401 / 404, no existence
+   * leak), 409 unless the composite is ACTIVE with the customer payment confirmed, one atomic
+   * hash swap (the old token is invalid at once; concurrent calls leave exactly one valid token).
+   * Additionally the COMPOSITE must be ACTIVE (verified backing): the inner customer rental is
+   * already ACTIVE while backing is still being acquired, and no token may leak then.
+   * Serialized with orchestration steps for this rental. Never pays, never signs, never logs it.
+   */
+  rotateAccessToken(rentalId: string, renterKey: string | undefined): Promise<HttpResult> {
+    const denied = this.authed(rentalId, renterKey);
+    if (denied) return Promise.resolve(denied);
+    return this.orch.exclusive(rentalId, async () => {
+      const l = this.store.get(rentalId);
+      if (!l) return fail(404, "NOT_FOUND");
+      const rec = l.rec;
+      if (rec.state !== "ACTIVE") {
+        if (rec.state === "HELD") return fail(409, "NOT_ACTIVE", "rental is not active");
+        if (ACQUIRING_LIKE.includes(rec.state))
+          return fail(409, "PAYMENT_IN_PROGRESS", "payment or backing acquisition is unresolved; no token can be issued yet");
+        if (rec.state === "ENDED" || rec.state === "EXPIRED")
+          return fail(409, "RENTAL_ENDED", "rental has ended; access cannot be restored");
+        if (rec.state === "REFUSED") return fail(409, "NOT_ACTIVE", "rental is not active");
+        return fail(409, "REFUND_OWED", "backing failed; access cannot be restored");
+      }
+      const pay = this.inner.peek(rentalId)?.activationPayment;
+      if (!rec.customerPaymentTxId || pay?.status !== "confirmed" || pay.txId !== rec.customerPaymentTxId)
+        return fail(409, "PAYMENT_NOT_CONFIRMED", "activation payment is not confirmed");
+      const res = this.inner.rotateAccessToken(rentalId, renterKey);
+      // A withheld (pending) token is superseded by the rotation: never hand out a stale one.
+      if (res.status === 200) this.store.dropPendingToken(rentalId);
+      if (res.status !== 200) return res;
+      const body = res.body as Record<string, any>;
+      return ok(200, {
+        ...body,
+        exclusiveUntil: rec.exclusiveUntil !== null ? Math.min(body.exclusiveUntil, rec.exclusiveUntil) : body.exclusiveUntil,
+        composite: { state: rec.state, components: rec.components.length, backing: "verified" },
+      });
+    });
   }
 
   quoteRenewal(): HttpResult {

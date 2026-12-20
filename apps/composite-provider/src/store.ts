@@ -77,6 +77,20 @@ CREATE TABLE IF NOT EXISTS refund_intents (
   created_at  INTEGER NOT NULL,
   updated_at  INTEGER NOT NULL
 );
+-- C3-F2 / M8: accounting entries so the customer refund and the component costs reconcile
+-- independently. One row per (rental, kind, component); never updated or deleted.
+CREATE TABLE IF NOT EXISTS accounting_entries (
+  id             INTEGER PRIMARY KEY AUTOINCREMENT,
+  rental_id      TEXT NOT NULL REFERENCES composite_rentals(rental_id),
+  kind           TEXT NOT NULL CHECK (kind IN ('customer_refund_owed','customer_refund_settled','agency_loss')),
+  component_key  TEXT NOT NULL DEFAULT '',
+  role           TEXT,
+  amount         TEXT NOT NULL,
+  tx_id          TEXT,
+  detail         TEXT,
+  at             INTEGER NOT NULL,
+  UNIQUE (rental_id, kind, component_key)
+);
 -- MOCK settlement only: the never-funded payer key, kept so a restart pays with the same payer.
 CREATE TABLE IF NOT EXISTS mock_payer (
   id       INTEGER PRIMARY KEY CHECK (id = 1),
@@ -137,6 +151,17 @@ export interface RefundIntentRow {
   txId: string | null;
   payload: string | null;
   state: "prepared" | "sent" | "submit_started";
+}
+
+export interface AccountingEntry {
+  rentalId: string;
+  kind: "customer_refund_owed" | "customer_refund_settled" | "agency_loss";
+  /** "" for customer-level entries. */
+  componentKey: string;
+  role: string | null;
+  amount: string;
+  txId: string | null;
+  detail: Record<string, unknown> | null;
 }
 
 export interface StoreOptions {
@@ -449,5 +474,31 @@ export class CompositeStore {
   }
   dropRefundIntent(rentalId: string) {
     this.db.prepare("DELETE FROM refund_intents WHERE rental_id = ?").run(rentalId);
+  }
+
+  // ------------------------------------------------------------------ accounting (C3-F2 / M8)
+  /** Idempotent: an existing (rental, kind, component) entry is never changed. True if inserted. */
+  addAccounting(e: AccountingEntry): boolean {
+    return this.tx(() => {
+      const n = this.db
+        .prepare(
+          `INSERT OR IGNORE INTO accounting_entries (rental_id, kind, component_key, role, amount, tx_id, detail, at)
+           VALUES (?,?,?,?,?,?,?,?)`,
+        )
+        .run(e.rentalId, e.kind, e.componentKey, e.role, e.amount, e.txId, e.detail ? JSON.stringify(e.detail) : null, this.now()).changes;
+      if (n === 1) this.event(e.rentalId, `accounting.${e.kind}`, { role: e.role, amount: e.amount, txId: e.txId, ...(e.detail ?? {}) });
+      return n === 1;
+    });
+  }
+  accounting(rentalId: string): AccountingEntry[] {
+    return (this.db.prepare("SELECT * FROM accounting_entries WHERE rental_id = ? ORDER BY id").all(rentalId) as any[]).map((r) => ({
+      rentalId: r.rental_id,
+      kind: r.kind,
+      componentKey: r.component_key,
+      role: r.role,
+      amount: r.amount,
+      txId: r.tx_id,
+      detail: r.detail ? JSON.parse(r.detail) : null,
+    }));
   }
 }

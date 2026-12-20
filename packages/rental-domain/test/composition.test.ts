@@ -14,7 +14,9 @@ import {
   canonicalManifest,
   componentKey,
   componentRefFor,
+  componentReleaseStatus,
   compositeTimes,
+  customerRefundStatus,
   DomainError,
   isBacked,
   isCompositeAccessValid,
@@ -720,26 +722,52 @@ describe("Obligations (K1, K2)", () => {
   });
 });
 
-describe("Acquisition deadline / RECOVERY_REQUIRED (C3-P2-2)", () => {
-  test("deadline with unknown component outcome → RECOVERY_REQUIRED with refund + release obligations; never ACTIVE", () => {
+describe("Acquisition deadline (C3-P2-2) + independent obligations (C3-F2)", () => {
+  test("deadline with unknown component outcome → REFUND_DUE at once; releases stay open per component; never ACTIVE", () => {
     const r = transition(acquiring(), { type: "ACQUISITION_DEADLINE", unresolved: true }, NOW);
-    assert.equal(r.state, "RECOVERY_REQUIRED");
+    assert.equal(r.state, "REFUND_DUE");
     assert.ok(openObligations(r.obligations).some((o) => o.kind === "refund_customer"));
     assert.equal(openObligations(r.obligations).filter((o) => o.kind === "release_component").length, r.components.length);
     assert.equal(refundLiability(r), r.price);
-    assert.deepEqual(projectState("RECOVERY_REQUIRED"), { error: "REFUND_OWED" });
+    assert.equal(customerRefundStatus(r), "owed");
     throwsCode(
       () => transition(r, { type: "BACKING_OBSERVED", obsWindow: OBS, margins: MARGINS, durationSec: 300 }, NOW),
       "INVALID_TRANSITION",
     );
-    throwsCode(() => transition(r, { type: "REFUND_SUBMITTED", txId: "RTX" }, NOW), "INVALID_TRANSITION");
-    throwsCode(() => transition(r, { type: "RECOVERY_RESOLVED" }, NOW), "RECOVERY_UNRESOLVED");
-    let done = r;
-    for (const o of r.obligations.filter((x) => x.kind === "release_component"))
-      done = { ...done, obligations: advanceObligation(done.obligations, o.id, "done", "cancelled:1") };
-    const due = transition(done, { type: "RECOVERY_RESOLVED" }, NOW);
+    // The refund proceeds without any release evidence, and REFUNDED needs the matching refund txId.
+    const pending = transition(r, { type: "REFUND_SUBMITTED", txId: "RTX" }, NOW);
+    assert.equal(customerRefundStatus(pending), "submitted");
+    throwsCode(() => transition(pending, { type: "REFUND_CONFIRMED", txId: "OTHER" }, NOW), "REFUND_TXID_MISMATCH");
+    const refunded = transition(pending, { type: "REFUND_CONFIRMED", txId: "RTX" }, NOW);
+    assert.equal(refunded.state, "REFUNDED");
+    assert.equal(customerRefundStatus(refunded), "refunded");
+    assert.ok(
+      componentReleaseStatus(refunded).every((x) => x.state === "open" && x.evidence === null),
+      "releases untouched by the refund",
+    );
+    // A release closes later, independently, and only with evidence.
+    throwsCode(
+      () => advanceObligation(refunded.obligations, `release_component:${r.components[0].key}`, "done", null),
+      "OBLIGATION_EVIDENCE_REQUIRED",
+    );
+    const rel = advanceObligation(refunded.obligations, `release_component:${r.components[0].key}`, "done", "released:1");
+    assert.equal(componentReleaseStatus({ ...refunded, obligations: rel })[0].state, "done");
+  });
+  test("customerRefundStatus never reports refunded without the matching refund evidence", () => {
+    const r = transition(acquiring(), { type: "ACQUISITION_DEADLINE", unresolved: false }, NOW);
+    assert.equal(customerRefundStatus({ ...r, state: "REFUNDED" }), "none", "REFUNDED state without evidence is not reported refunded");
+  });
+  test("legacy RECOVERY_REQUIRED record → REFUND_DUE without waiting for releases; obligations kept", () => {
+    const legacy = {
+      ...transition(acquiring(), { type: "ACQUISITION_DEADLINE", unresolved: true }, NOW),
+      state: "RECOVERY_REQUIRED" as const,
+    };
+    assert.deepEqual(projectState("RECOVERY_REQUIRED"), { error: "REFUND_OWED" });
+    throwsCode(() => transition(legacy, { type: "REFUND_SUBMITTED", txId: "RTX" }, NOW), "INVALID_TRANSITION");
+    const due = transition(legacy, { type: "RECOVERY_RESOLVED" }, NOW);
     assert.equal(due.state, "REFUND_DUE");
-    assert.equal(openObligations(due.obligations).filter((o) => o.kind === "refund_customer").length, 1, "refund obligation kept");
+    assert.equal(due.obligations.length, legacy.obligations.length, "no obligation disappears");
+    assert.equal(openObligations(due.obligations).filter((o) => o.kind === "release_component").length, legacy.components.length);
   });
   test("deadline with every outcome known → REFUND_DUE directly", () => {
     const r = transition(acquiring(), { type: "ACQUISITION_DEADLINE", unresolved: false }, NOW);

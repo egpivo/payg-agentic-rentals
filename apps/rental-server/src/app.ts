@@ -20,6 +20,13 @@ export interface RentalProtocol {
   view(rentalId: string, renterKey: string | undefined): Res;
   quoteRenewal(rentalId: string, renterKey: string | undefined, input: Record<string, unknown>): Res;
   payRenewal(renewalId: string, renterKey: string | undefined, header: string | undefined, url: string): Res;
+  /**
+   * Token recovery (A3-P1-1 / I-1). REQUIRED for every provider, primitive or composite: replace
+   * the rental's single access token with a new one, invalidating the previous one at once.
+   * renterKey-authenticated (401 missing, 404 wrong key or unknown rental); 409 unless the rental
+   * is ACTIVE with its activation payment confirmed. Never pays, never signs; never logs the token.
+   */
+  rotateAccessToken(rentalId: string, renterKey: string | undefined): Res;
   release(rentalId: string, renterKey: string | undefined): Res;
   cancel(rentalId: string, renterKey: string | undefined): Res;
   introspect(token: unknown, resourceId: unknown): Res;

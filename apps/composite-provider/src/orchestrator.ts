@@ -21,7 +21,9 @@
 // re-observing the component rental and resending the SAME persisted payment.
 // Acquisition deadline (C3-P2-2): persisted when ACQUIRING starts; on expiry → RECOVERY_REQUIRED
 // (some component outcome unknown) or REFUND_DUE, with refund + release obligations; never ACTIVE.
-// RECOVERY_REQUIRED → REFUND_DUE only once every release obligation is closed with evidence.
+// C3-F2: the customer refund and each component release are independent durable obligations;
+// the refund proceeds without waiting for releases (RECOVERY_REQUIRED is legacy-only, see domain).
+// C3-F1: a component observed ACTIVE (our payment) whose token reply was lost → rotate its token.
 // Obligations are only closed with evidence (advanceObligation enforces it).
 import {
   advanceObligation,
@@ -74,6 +76,7 @@ export const DEFAULT_ACQUISITION_DEADLINE_SEC = 120;
 
 const RENTAL_STATES: readonly string[] = ["HELD", "SETTLING", "UNKNOWN", "ACTIVE", "ENDED", "EXPIRED"];
 const DEFINITELY_GONE: readonly string[] = ["ENDED", "EXPIRED"];
+const REFUND_STATES: readonly string[] = ["REFUND_DUE", "REFUND_PENDING", "REFUNDED", "RECOVERY_REQUIRED"];
 
 export class Orchestrator {
   /** Rentals whose component holds were re-observed in THIS process just before payment. */
@@ -96,6 +99,11 @@ export class Orchestrator {
       if (this.locks.get(rentalId) === tail) this.locks.delete(rentalId);
     });
     return run;
+  }
+
+  /** Run `fn` serialized with every other orchestration step of this rental. */
+  exclusive<T>(rentalId: string, fn: () => Promise<T>): Promise<T> {
+    return this.serial(rentalId, fn);
   }
 
   private load(rentalId: string): Loaded {
@@ -448,11 +456,26 @@ export class Orchestrator {
           this.d.store.save(rec, "component.reconciled", { role: link.role, txId: link.paymentTxId, evidence: "observed:ACTIVE" });
           continue;
         }
-        if (seen.state !== "HELD" && seen.state !== "ACTIVE") {
+        if (seen.state === "ACTIVE") {
+          // C3-F1: ACTIVE under our renterKey with our (single, persisted) payment, but the
+          // activation reply carrying the token was lost. Recover the token through the
+          // protocol's rotate operation (the provider itself checks ACTIVE + payment confirmed).
+          // Never re-signs and never resends a payment. Failure: retried on the next reconcile.
+          if (await this.recoverComponentToken(rentalId, link)) {
+            rec = this.patchHolding(rec, link.key, { paymentStatus: "confirmed" });
+            this.d.store.save(rec, "component.reconciled", {
+              role: link.role,
+              txId: link.paymentTxId,
+              evidence: "observed:ACTIVE+token_rotated",
+            });
+          } else this.d.store.save(rec);
+          continue;
+        }
+        if (seen.state !== "HELD") {
           this.d.store.save(rec, "component.still_unknown", { role: link.role, txId: link.paymentTxId, observed: seen.state });
           continue; // SETTLING / UNKNOWN / UNOBSERVABLE: wait, never re-sign
         }
-        // HELD (payment not applied yet) or ACTIVE without our token: resend the SAME signed payment.
+        // HELD (payment not applied yet): resend the SAME signed payment.
       }
       const res = await this.d.client.activate(link.providerUrl, link.componentRentalId!, link.renterKey, link.paymentHeader!);
       const outcome = classifyOutcome(res, { success: [200], paymentSigned: true });
@@ -483,7 +506,13 @@ export class Orchestrator {
       return rec; // stays ACQUIRING; reconciler resumes
     }
     l = this.load(rentalId);
-    const tokenless = l.links.filter((x) => !x.accessToken);
+    let tokenless = l.links.filter((x) => !x.accessToken);
+    if (tokenless.length > 0) {
+      // C3-F1: paid (confirmed) but the token never arrived: recover it, never pay again.
+      for (const x of tokenless) await this.recoverComponentToken(rentalId, x);
+      l = this.load(rentalId);
+      tokenless = l.links.filter((x) => !x.accessToken);
+    }
     if (tokenless.length > 0) {
       // Paid but no component token (lost response): cannot operate; never ACTIVE without it.
       this.d.store.event(rentalId, "component.token_missing", { roles: tokenless.map((x) => x.role) });
@@ -515,6 +544,27 @@ export class Orchestrator {
       this.d.store.save(rec, "composite.backing_unverified", { reason: e instanceof DomainError ? e.code : "error" });
       return rec; // unobservable: stay ACQUIRING, never ACTIVE without verified backing
     }
+  }
+
+  /**
+   * C3-F1 token recovery for one component (primitive or nested composite: same protocol).
+   * Only for a component rental of ours that we have paid (persisted payment txId). The new token
+   * is sealed at rest (SecretBox via updateLink) and never logged. Returns true on success.
+   */
+  private async recoverComponentToken(rentalId: string, link: Link): Promise<boolean> {
+    if (!link.componentRentalId || !link.paymentTxId) return false;
+    const r = await this.d.client.rotateAccessToken(link.providerUrl, link.componentRentalId, link.renterKey);
+    if (r.status === 200 && typeof r.body?.accessToken === "string" && r.body.accessToken.length > 0) {
+      this.d.store.updateLink(rentalId, link.key, { accessToken: r.body.accessToken });
+      this.d.store.event(rentalId, "component.token_recovered", { role: link.role, txId: link.paymentTxId });
+      return true;
+    }
+    this.d.store.event(rentalId, "component.token_recovery_failed", {
+      role: link.role,
+      status: r.status,
+      error: typeof r.body?.error === "string" ? r.body.error : null,
+    });
+    return false;
   }
 
   private componentFailed(rec: CompositeRental, keys: string[]): CompositeRental {
@@ -670,17 +720,66 @@ export class Orchestrator {
     }
     l = this.load(rentalId);
     rec = l.rec;
-    // C3-P2-2: leave RECOVERY_REQUIRED only once every component release has evidence.
-    if (rec.state === "RECOVERY_REQUIRED" && rec.obligations.every((o) => o.kind !== "release_component" || o.state === "done"))
-      rec = this.apply(rec, { type: "RECOVERY_RESOLVED" }, "composite.recovery_resolved");
-    // Customer refund (only when owed). Never reported complete without a confirmed refund txid.
+    // C3-F2: the customer refund and the component releases are INDEPENDENT obligations. A record
+    // persisted by the previous version in RECOVERY_REQUIRED is moved to REFUND_DUE at once; its
+    // open release obligations stay open and keep being worked above, each with its own evidence.
+    if (rec.state === "RECOVERY_REQUIRED") rec = this.apply(rec, { type: "RECOVERY_RESOLVED" }, "composite.recovery_resolved");
+    this.recordAccounting(l, rec);
+    // Customer refund (only when owed), without waiting for any component release.
+    // Never reported complete without a confirmed refund txid.
     if (rec.state === "REFUND_DUE") rec = await this.submitRefund(rec, l.meta.payer);
     if (rec.state === "REFUND_PENDING" && rec.refundTxId) {
       const v = await this.d.refunds.verify(rec.refundTxId);
-      if (v === "confirmed")
-        this.apply(rec, { type: "REFUND_CONFIRMED", txId: rec.refundTxId }, "refund.confirmed", { txId: rec.refundTxId });
-      else this.d.store.event(rentalId, "refund.unverified", { txId: rec.refundTxId });
+      if (v === "confirmed") {
+        rec = this.apply(rec, { type: "REFUND_CONFIRMED", txId: rec.refundTxId }, "refund.confirmed", { txId: rec.refundTxId });
+        this.recordAccounting(l, rec);
+      } else this.d.store.event(rentalId, "refund.unverified", { txId: rec.refundTxId });
     }
+  }
+
+  /**
+   * C3-F2 / M8 accounting (idempotent, one row per (rental, kind, component)). Once the composite
+   * cannot be delivered after customer payment: the customer refund owed, and an agency_loss per
+   * component whose payment we signed (component payments are not refunded by a release; the
+   * agency absorbs them, M8). basis "paid" = confirmed; "unknown_outcome" = signed, outcome not
+   * known (upper bound). customer_refund_settled only with the confirmed refund txId.
+   */
+  private recordAccounting(l: Loaded, rec: CompositeRental) {
+    if (!REFUND_STATES.includes(rec.state) || !rec.customerPaymentTxId) return;
+    const owed = rec.obligations.find((o) => o.kind === "refund_customer");
+    if (!owed) return;
+    this.d.store.addAccounting({
+      rentalId: rec.rentalId,
+      kind: "customer_refund_owed",
+      componentKey: "",
+      role: null,
+      amount: owed.amount ?? rec.price,
+      txId: rec.customerPaymentTxId,
+      detail: { state: rec.state },
+    });
+    for (const link of l.links) {
+      if (!link.paymentTxId) continue;
+      const h = rec.components.find((c) => c.key === link.key);
+      this.d.store.addAccounting({
+        rentalId: rec.rentalId,
+        kind: "agency_loss",
+        componentKey: link.key,
+        role: link.role,
+        amount: link.amount,
+        txId: link.paymentTxId,
+        detail: { basis: h?.paymentStatus === "confirmed" ? "paid" : "unknown_outcome", paymentStatus: h?.paymentStatus ?? null },
+      });
+    }
+    if (rec.state === "REFUNDED" && rec.refundTxId)
+      this.d.store.addAccounting({
+        rentalId: rec.rentalId,
+        kind: "customer_refund_settled",
+        componentKey: "",
+        role: null,
+        amount: owed.amount ?? rec.price,
+        txId: rec.refundTxId,
+        detail: { evidence: owed.evidence },
+      });
   }
 
   /**

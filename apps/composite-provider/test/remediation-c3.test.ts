@@ -138,38 +138,8 @@ describe("C3-P2-4 — component reply after a signed payment is never definitive
     assert.equal(rec(c, id).state === "REFUND_DUE" || rec(c, id).state === "REFUND_PENDING", true);
   });
 
-  test("lost response after the provider processed the payment: no second signature; tokenless backing stays denied; deadline → refund owed", async () => {
-    const first = once();
-    const refunds = new MockRefunds();
-    const c = await w.composite("event-production", comps(), {
-      refunds,
-      fetchImpl: interceptor((url, init) =>
-        url.startsWith(prims.livestream.url) && url.endsWith("/activate") && hasPayment(init) && first() ? "forward-then-lose" : undefined,
-      ),
-    });
-    const r = await c.rent();
-    const id = r.body.rentalId as string;
-    assert.equal(r.act!.res.status, 202);
-    assert.equal(holding(c, id, "livestream").paymentStatus, "unknown");
-    assert.equal(prims.livestream.facilitator.settleCalls.length, 1, "the provider did settle it");
-
-    await c.p.reconciler.runOnce();
-    // Observed ACTIVE, but the component token was in the lost reply: never ACTIVE without it.
-    assert.equal(rec(c, id).state, "ACQUIRING");
-    assert.equal(link(c, id, "livestream").accessToken, null);
-    assert.ok(c.p.store.events(id).some((e) => e.event === "component.token_missing"));
-    assert.equal(intents(c, id, "livestream"), 1, "no second signature after an unknown outcome");
-    assert.equal(prims.livestream.facilitator.settleCalls.length, 1);
-    assert.equal((await c.activate(id, r.renterKey, r.signed!.header)).body.accessToken, undefined, "still denied");
-
-    w.clock.advance(c.cfg.composition.acquisitionDeadlineSec);
-    await c.p.reconciler.runOnce();
-    const s = rec(c, id);
-    assert.ok(["REFUND_DUE", "REFUND_PENDING"].includes(s.state), s.state);
-    assert.ok(s.obligations.some((o) => o.kind === "refund_customer"));
-    assert.ok(s.obligations.some((o) => o.kind === "release_component" && o.target === link(c, id, "livestream").key));
-    assert.notEqual(s.state, "ACTIVE");
-  });
+  // "lost response after the provider processed the payment" moved to remediation-i1-c3f.test.ts:
+  // since C3-F1 the lost token is recovered by rotation instead of waiting for the deadline.
 
   test("component provider restarts while the payment is in flight → unknown → reconciled after it is back (and after a composite restart)", async () => {
     const first = once();
@@ -193,47 +163,8 @@ describe("C3-P2-4 — component reply after a signed payment is never definitive
     assert.deepEqual(settles(), [1, 1, 1]);
   });
 
-  test("unresolved component stays denied through the deadline: RECOVERY_REQUIRED keeps obligations, no refund until provider evidence", async () => {
-    const refunds = new MockRefunds();
-    const c = await w.composite("event-production", comps(), {
-      refunds,
-      fetchImpl: interceptor((url, init) =>
-        url.startsWith(prims.livestream.url) && url.endsWith("/activate") && hasPayment(init) ? "drop-lost" : undefined,
-      ),
-    });
-    const r = await c.rent();
-    const id = r.body.rentalId as string;
-    await prims.livestream.down();
-    w.clock.advance(c.cfg.composition.acquisitionDeadlineSec);
-    await c.p.reconciler.runOnce();
-    let s = rec(c, id);
-    assert.equal(s.state, "RECOVERY_REQUIRED");
-    assert.equal(holding(c, id, "livestream").paymentStatus, "unknown", "still unresolved, not failed");
-    const lsKey = link(c, id, "livestream").key;
-    assert.notEqual(s.obligations.find((o) => o.target === lsKey)!.state, "done");
-    assert.ok(s.obligations.some((o) => o.kind === "refund_customer" && o.state !== "done"));
-    assert.equal(refunds.prepared.length, 0, "no refund while a component is unresolved");
-    const v = await c.view(id, r.renterKey);
-    assert.equal(v.error, "REFUND_OWED");
-    assert.equal(v.composite.refund.liability, "150000");
-    const act = await c.activate(id, r.renterKey, r.signed!.header);
-    assert.equal(act.res.status, 409);
-    assert.equal(act.body.accessToken, undefined);
-    assert.equal(intents(c, id, "livestream"), 1);
-
-    // Recovery survives a composite restart; provider back → evidence → REFUND_DUE → refund.
-    await c.restart();
-    await c.p.reconciler.runOnce();
-    assert.equal(rec(c, id).state, "RECOVERY_REQUIRED");
-    await prims.livestream.up();
-    await c.p.reconciler.runOnce();
-    s = rec(c, id);
-    assert.equal(s.obligations.find((o) => o.target === lsKey)!.state, "done");
-    assert.equal(s.state, "REFUND_PENDING");
-    assert.equal(refunds.prepared.length, 1);
-    assert.equal(intents(c, id, "livestream"), 1);
-    assert.equal(prims.livestream.facilitator.settleCalls.length, 0, "the unknown payment never arrived and was never re-signed");
-  });
+  // "unresolved component stays denied through the deadline (RECOVERY_REQUIRED)" superseded by
+  // C3-F2 (independent obligations): see remediation-i1-c3f.test.ts.
 });
 
 describe("C3-P2-2 — persisted acquisition deadline (injected clock)", () => {
