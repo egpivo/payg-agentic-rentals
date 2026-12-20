@@ -78,6 +78,13 @@ export class ProtocolClient {
   view(base: string, rentalId: string, renterKey: string) {
     return this.call(`${base}/rentals/${encodeURIComponent(rentalId)}`, { headers: this.headers(renterKey) });
   }
+  /** Token recovery (same protocol for a primitive or a composite component). Never pays or signs. */
+  rotateAccessToken(base: string, rentalId: string, renterKey: string) {
+    return this.call(`${base}/rentals/${encodeURIComponent(rentalId)}/access-token/rotate`, {
+      method: "POST",
+      headers: this.headers(renterKey),
+    });
+  }
   release(base: string, rentalId: string, renterKey: string) {
     return this.call(`${base}/rentals/${encodeURIComponent(rentalId)}/release`, { method: "POST", headers: this.headers(renterKey) });
   }

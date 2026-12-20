@@ -225,7 +225,7 @@ Code: `apps/rental-mcp/src/payments/algorand.ts`, using `@algorandfoundation/alg
 ### Construction (`buildPaymentGroup(intent, chainView, now, limits)`)
 | Item | Value |
 |---|---|
-| Network | `NETWORKS` registry. **TestNet only**: genesis hash `SGO1GKSzyE7IEPItTxCByw9x8FmnrCDe1J4hfqaZv6I=`, genesis id `testnet-v1.0`; the CAIP-2 reference is its prefix. MainNet is absent, so it is refused |
+| Network | `NETWORKS` registry. **TestNet only**: genesis hash `SGO1GKSzyE7IEPItTxCByw9x8FmnrCDexi9/cOUJOiI=`, genesis id `testnet-v1.0`; the CAIP-2 reference is its prefix. MainNet is absent, so it is refused |
 | Group, with a fee payer (x402 `extra.feePayer`, now `intent.feePayer`) | `[fee-payer pay: sender = receiver = feePayer, 0 ALGO, fee = Σ max(feePerByte × size, minFee)]`, then `[payer axfer, fee 0]`, with a group id. `paymentIndex = 1`. Phase 0 shape (axfer fee 0, group fee 2000 µALGO) |
 | Group, without a fee payer | A single axfer whose fee the payer pays. Allowed only under an explicit `maxPayerFee`; the **default ceiling is 0**, so it is refused |
 | Payment | `axfer`, sender = `intent.payer`, receiver = `intent.recipient`, ASA = the network's USDC (**10458941**), amount = `BigInt(intent.amount)`. Must be in `[1, 2^64−1]`; no `Number` conversion anywhere |

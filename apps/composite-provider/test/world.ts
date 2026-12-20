@@ -9,7 +9,7 @@ import { createServer } from "node:net";
 import { join, resolve } from "node:path";
 import { serve } from "@hono/node-server";
 import { createDeviceApp } from "@payg/device-sim";
-import { createProviderInstance, deviceSpecsOf, parseProviderConfig, silentLogger } from "@payg/rental-server";
+import { createProviderInstance, deviceSpecsOf, type Logger, parseProviderConfig } from "@payg/rental-server";
 import {
   axferOf,
   FakeClock,
@@ -93,6 +93,16 @@ export type Composite = Awaited<ReturnType<World["composite"]>>;
 
 export class World {
   readonly clock = new FakeClock();
+  /** Every log line of every provider in this world (tests assert secrets never appear). */
+  readonly logLines: string[] = [];
+  readonly logger: Logger = {
+    info: (event, fields) => {
+      this.logLines.push(JSON.stringify({ event, ...fields }));
+    },
+    warn: (event, fields) => {
+      this.logLines.push(JSON.stringify({ event, ...fields }));
+    },
+  };
   readonly dir = privateTempDir("payg-c3-");
   algod!: Awaited<ReturnType<typeof startMockAlgod>>;
   private readonly endpoints: Endpoint[] = [];
@@ -126,7 +136,7 @@ export class World {
       facilitator,
       chain,
       clock: this.clock.now,
-      log: silentLogger,
+      log: this.logger,
       chainConfirm: { attempts: 2, delayMs: 0 },
       reconcileGraceSec: 30,
     });
@@ -200,7 +210,7 @@ export class World {
         facilitator,
         chain,
         clock: this.clock.now,
-        log: silentLogger,
+        log: this.logger,
         chainConfirm: { attempts: 2, delayMs: 0 },
         reconcileGraceSec: 30,
         algodUrl: this.algod.url,

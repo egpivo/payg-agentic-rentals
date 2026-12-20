@@ -14,6 +14,7 @@ All bodies are JSON. Header `X-Agent-Ref: <runtime label>` is for audit only. �
 | `GET /rentals/{rentalId}` | **renterKey required** (`X-Renter-Key`). The rentalId alone is never enough | status + evidence | 200 `RentalView`; 401 missing key; 404 for a wrong key or unknown id (no existence oracle) |
 | `POST /rentals/{rentalId}/renewals` | renterKey | renewal quote. Body `{durationSec, idempotencyKey}` | 201 `{renewalId, amount, quoteUntil, currentUntil, projectedUntil}`; 409 `NOT_ACTIVE` / `TOO_CLOSE_TO_EXPIRY` |
 | `POST /renewals/{renewalId}/pay` 🔒 | renterKey + x402 | pay renewal | 402; 200 `{renewal:{state:"APPLIED", previousUntil, newUntil}, payment}`; 202 `SETTLING`/`UNKNOWN`; 200 repeat with the same txid returns the stored result; 409 `RENEWAL_PAYMENT_EXISTS` (a different txid for a renewal already bound to one); 410 `QUOTE_EXPIRED`; 409 `NOT_ACTIVE` |
+| `POST /rentals/{rentalId}/access-token/rotate` | renterKey (`X-Renter-Key`, hash + constant-time compare) | recover access after a lost activation response (A3-P1-1, §1.2). No body | 200 `{rentalId, state:"ACTIVE", exclusiveUntil, accessToken, issuedAt}`, a **new** token; every earlier token of the rental is invalid. 401 missing key; 404 wrong key / unknown id; 409 `PAYMENT_IN_PROGRESS` (SETTLING/UNKNOWN) · `PAYMENT_NOT_CONFIRMED` · `NOT_ACTIVE` (HELD, or period over with a renewal pending) · `RENTAL_ENDED` (released/expired) · `TOKEN_REVOKED`. Never pays, never settles |
 | `POST /rentals/{rentalId}/release` | renterKey | end early | 200 `{state:"ENDED", endReason:"released", endedAt, refund:{amount:"0", policy:"none"}}`. Idempotent: the first call moves `ACTIVE → ENDED` and revokes tokens; any repeat returns the same stored ENDED result (same `endedAt`) with no further side effects; 409 `NOT_ACTIVE` only if the rental never became ACTIVE |
 | `POST /rentals/{rentalId}/cancel` | renterKey | cancel an unpaid hold (Task 007.3) | 200 `{state:"EXPIRED", endReason:"cancelled", endedAt}`; idempotent (repeat returns the same end state with `duplicateOf`); 409 `NOT_CANCELLABLE` once a payment was claimed (SETTLING/UNKNOWN/ACTIVE/ENDED) |
 | `POST /internal/introspect` | device shared secret | token check | 200 `{active, rentalId, resourceId, exclusiveUntil}` |
@@ -42,6 +43,7 @@ Error bodies are `{error: CODE, message, ...details}`. Codes added by the implem
 | activate, renewal pay | 402 `WRONG_ASSET` · `WRONG_AMOUNT` · `WRONG_RECEIVER` · `INVALID_NETWORK` · `INVALID_PAYLOAD` · `UNSIGNED_PAYMENT` · `NO_MATCHING_REQUIREMENTS` · `VERIFY_FAILED` | signed transaction or facilitator verification fails; always with a fresh `PAYMENT-REQUIRED`; nothing is claimed or settled |
 | activate | 409 `PAYMENT_IN_PROGRESS` · `ALREADY_ACTIVE` · `NOT_PAYABLE` | a different payment while one is unresolved / after activation / rental ended |
 | activate, renewal pay | 409 `TX_ALREADY_USED` · `TX_FAILED` | txid bound to another target / txid proven absent (sign a new one) |
+| release | 409 `PAYMENT_IN_PROGRESS` | the activation payment is SETTLING/UNKNOWN (A3 review P2; previously reported as `NOT_ACTIVE`) |
 | release | 409 `RENEWAL_IN_PROGRESS` | a renewal payment is SETTLING/UNKNOWN; retry after it is resolved (Task 004.2) |
 | activate, renewal pay | 202 `{state: "SETTLING"\|"UNKNOWN", txId}` | outcome unresolved; resolved only by reconciliation |
 | activate | 410 `HOLD_EXPIRED` + `refund: {status:"due", txId}` | payment confirmed after the hold expired |
@@ -49,6 +51,16 @@ Error bodies are `{error: CODE, message, ...details}`. Codes added by the implem
 | renewal quote | 409 `RENEWAL_IN_PROGRESS` | an earlier renewal payment is unresolved |
 | activate (no payment header) on an ACTIVE rental | 200 | returns the rental; the access token is delivered here once if it was not delivered yet (e.g. after reconciliation) |
 | device operations | body `{operation}` (`op` accepted); 422 `UNSUPPORTED_OPERATION`; 503 `INTROSPECTION_UNAVAILABLE` (fails closed) | |
+
+### 1.2 Access-token lifecycle, rotation and retry after response loss (A3-P1-1, 2026-12-20)
+
+- **Storage.** The provider stores only `sha256(token)` (`access_tokens.token_hash`); `rental_id` is UNIQUE, so a rental has at most one token row. The plaintext token exists only in the HTTP response and in the agent's 0600 secrets store.
+- **Issue.** The first `activate` response for an ACTIVE rental carries `accessToken`; later activate calls return `accessTokenIssued:true` without a token (unchanged).
+- **Rotation (recovery).** Since only a hash is stored, the original token cannot be returned. `POST /rentals/{id}/access-token/rotate` instead generates a new token and swaps the stored hash in place inside one IMMEDIATE SQLite transaction. Old tokens stop introspecting as active at once, and exactly one valid token exists at any time. Concurrent rotations serialize and the last one wins (all others are already invalid). Allowed only for the renterKey holder while the rental is ACTIVE, within its period, with a **confirmed** activation payment.
+- **Idempotency.** There is no request id. Each successful call returns a new token and invalidates all earlier ones. If the response is lost, call again. Rotation has no payment side effects, so retrying is always safe.
+- **Revocation.** Release and expiry revoke the token (`revoked_at`); a revoked rental cannot rotate (`RENTAL_ENDED` / `TOKEN_REVOKED`).
+- **Logging.** The token is never logged, traced (`app_trace` records only `token.rotated` + rentalId) or put in error bodies.
+- **MCP agent.** `activate_rental` never reports a usable activation without a stored token. If the payment is confirmed but no token arrived, it calls rotate once (no payment, no signature) and stores the new token. On failure it returns `TOKEN_RECOVERY_FAILED` (retryable; calling `activate_rental` again re-tries the rotation only). `release_rental` refuses with `PAYMENT_PENDING` while the activation payment is signed/submitted/unknown.
 
 ## 2. MCP tools (agent-side, stdio)
 Envelope: `{ok:true, data, duplicateOf?} | {ok:false, code, message, retryable, details?}`.

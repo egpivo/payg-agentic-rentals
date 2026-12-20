@@ -89,7 +89,10 @@ export type CompositeState =
   | "REFUND_DUE"
   | "REFUND_PENDING"
   | "REFUNDED"
-  /** Acquisition deadline passed while a component payment outcome was still unknown (C3-P2-2). */
+  /**
+   * LEGACY (C3-P2-2, superseded by C3-F2): no longer entered. A record persisted in it is moved to
+   * REFUND_DUE by RECOVERY_RESOLVED; its release obligations are kept and tracked per component.
+   */
   | "RECOVERY_REQUIRED";
 
 export const COMPOSITE_STATES: readonly CompositeState[] = [
@@ -647,6 +650,29 @@ export function refundLiability(rental: Pick<CompositeRental, "state" | "price">
     : "0";
 }
 
+/**
+ * C3-F2: customer refund status, driven ONLY by refund evidence: "refunded" requires the
+ * refund_customer obligation closed with the confirmed refund txId (REFUNDED state).
+ */
+export type CustomerRefundStatus = "none" | "owed" | "submitted" | "refunded";
+export function customerRefundStatus(rental: Pick<CompositeRental, "state" | "obligations" | "refundTxId">): CustomerRefundStatus {
+  const ob = rental.obligations.find((o) => o.kind === "refund_customer");
+  if (rental.state === "REFUNDED" && ob?.state === "done" && ob.evidence && ob.evidence === rental.refundTxId) return "refunded";
+  if (rental.state === "REFUND_PENDING" && rental.refundTxId) return "submitted";
+  if (rental.state === "REFUND_DUE" || rental.state === "RECOVERY_REQUIRED" || rental.state === "REFUND_PENDING") return "owed";
+  return "none";
+}
+
+/** C3-F2: per-component release status, independent of the customer refund. */
+export function componentReleaseStatus(
+  rental: Pick<CompositeRental, "obligations" | "components">,
+): { key: string; state: "none" | Obligation["state"]; evidence: string | null }[] {
+  return rental.components.map((c) => {
+    const o = rental.obligations.find((x) => x.kind === "release_component" && x.target === c.key);
+    return { key: c.key, state: o ? o.state : "none", evidence: o?.evidence ?? null };
+  });
+}
+
 // ---------------------------------------------------------------------------------------------
 // State machine (spec §6.4)
 // ---------------------------------------------------------------------------------------------
@@ -669,7 +695,7 @@ export type CompositeEvent =
   | { type: "REFUND_ABSENT"; ownerApproved: boolean; cannotSettleEvidence: string }
   /** ACQUIRING deadline passed. `unresolved`: some component payment outcome is still unknown. */
   | { type: "ACQUISITION_DEADLINE"; unresolved: boolean }
-  /** RECOVERY_REQUIRED: every unresolved component now has provider evidence (release obligations done). */
+  /** Legacy RECOVERY_REQUIRED → REFUND_DUE (C3-F2: the refund no longer waits for release evidence). */
   | { type: "RECOVERY_RESOLVED" };
 
 export const COMPOSITE_EVENT_TYPES: readonly CompositeEvent["type"][] = [
@@ -762,16 +788,16 @@ export function transition(rental: CompositeRental, event: CompositeEvent, now: 
         return to("ACTIVE", { exclusiveUntil: now + event.durationSec });
       }
       if (event.type === "COMPONENT_FAILED") return to("REFUND_DUE", {}, obligationsOnComponentFailure(r, event.key));
-      // C3-P2-2: the deadline never activates and never erases obligations. Unknown component
-      // outcomes stay unresolved (RECOVERY_REQUIRED) until provider evidence closes their release.
-      if (event.type === "ACQUISITION_DEADLINE") return to(event.unresolved ? "RECOVERY_REQUIRED" : "REFUND_DUE", {}, refundAndRelease());
+      // C3-P2-2 / C3-F2: the deadline never activates and never erases obligations. The customer
+      // refund and each component release are independent obligations: the refund is owed now
+      // (REFUND_DUE), while unknown component outcomes stay unresolved in their own release
+      // obligation until provider evidence closes it (`unresolved` is journal detail only).
+      if (event.type === "ACQUISITION_DEADLINE") return to("REFUND_DUE", {}, refundAndRelease());
       return invalid(r, event);
     case "RECOVERY_REQUIRED":
-      if (event.type === "RECOVERY_RESOLVED") {
-        if (r.obligations.some((o) => o.kind === "release_component" && o.state !== "done"))
-          throw new DomainError("RECOVERY_UNRESOLVED", "a component release still lacks evidence");
-        return to("REFUND_DUE", {}, [refundObligation(r)]);
-      }
+      // C3-F2 (legacy records): the refund no longer waits for component release evidence.
+      // Open release obligations are kept as they are (never dropped, never closed here).
+      if (event.type === "RECOVERY_RESOLVED") return to("REFUND_DUE", {}, [refundObligation(r)]);
       return invalid(r, event);
     case "ACTIVE":
       if (event.type === "COMPONENT_NOT_ACTIVE") {

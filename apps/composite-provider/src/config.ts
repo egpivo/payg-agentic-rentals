@@ -84,7 +84,7 @@ export const compositeConfigSchema = z
         obsWindowSec: z.number().int().positive().default(30),
         /**
          * C3-P2-2: max seconds a paid composite may stay ACQUIRING. Persisted per rental when
-         * acquisition starts; on expiry → RECOVERY_REQUIRED / REFUND_DUE (never ACTIVE).
+         * acquisition starts; on expiry → REFUND_DUE (C3-F2) (never ACTIVE).
          */
         acquisitionDeadlineSec: z.number().int().positive().max(86_400).default(120),
       })

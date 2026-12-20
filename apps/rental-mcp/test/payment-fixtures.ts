@@ -38,7 +38,7 @@ export const RECIPIENT = "VRCQ32CWGQVZIIUWZQGW26VIRTJPLTFPEM4KMFPZ3WSKRW5WH723ZS
 export const OTHER = "ZQROFSY6EJVL73V2HQERXMMEAANDJTGMPR2DIOBLZBPWVLGBNOSCD7W7OE";
 /** Fee payer (facilitator) of the sponsored group, as in Phase 0 (axfer fee 0). Random-derived. */
 export const FEE_PAYER = "3EKMVQCJPVY4YGOQAHIXEYLJEYT6U7HSN6IJRPSBADABFKMXQRKRTFGXKI";
-export const TESTNET_GENESIS_B64 = "SGO1GKSzyE7IEPItTxCByw9x8FmnrCDe1J4hfqaZv6I=";
+export const TESTNET_GENESIS_B64 = "SGO1GKSzyE7IEPItTxCByw9x8FmnrCDexi9/cOUJOiI=";
 /** Round anchor used by default: an (arbitrary) TestNet round, produced 2 s before NOW. */
 export const ANCHOR_ROUND = 70_301_000n;
 export const NOW = 1_800_000_000;
