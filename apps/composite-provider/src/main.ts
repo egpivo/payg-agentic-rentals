@@ -61,7 +61,7 @@ async function start() {
 }
 
 const provider = await start();
-setInterval(() => void provider.reconciler.runOnce().catch((e) => log.warn("reconcile.error", { error: String(e) })), 5_000);
+setInterval(() => void provider.reconciler.runOnce().catch((e) => log.warn("reconcile.error", { error: String(e) })), reconcileMs);
 void provider.reconciler.runOnce();
 serve({ fetch: provider.app.fetch, port: cfg.port, hostname }, (info) =>
   log.info("server.start", {

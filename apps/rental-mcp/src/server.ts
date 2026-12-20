@@ -128,11 +128,7 @@ export function createMcpServer(
           // Task 010.2: a composite routes "<role>/<operation>" (nested: "<role>/<role>/<operation>").
           // Segments keep the earlier charset; "/" only between non-empty segments. Sent in the JSON
           // body only (never in a URL path), so it cannot change the request target.
-          operation: z
-            .string()
-            .min(1)
-            .max(64)
-            .regex(OPERATION_RE),
+          operation: z.string().min(1).max(64).regex(OPERATION_RE),
         },
         annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
       },

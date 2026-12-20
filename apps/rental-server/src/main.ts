@@ -20,7 +20,13 @@ import { defaultCatalog } from "./catalog.ts";
 import { AlgorandChainClient } from "./chain.ts";
 import { loadProviderConfig } from "./provider-config.ts";
 import { createProviderInstance, type InstanceSettings } from "./provider-instance.ts";
-import { bindHost, reconcileIntervalMs, SettlementConfigError, type SettlementEndpoints, settlementEndpoints } from "./settlement-endpoints.ts";
+import {
+  bindHost,
+  reconcileIntervalMs,
+  SettlementConfigError,
+  type SettlementEndpoints,
+  settlementEndpoints,
+} from "./settlement-endpoints.ts";
 import { jsonLogger, systemClock } from "./util.ts";
 
 const env = process.env;
@@ -61,7 +67,7 @@ void chain
       ? log.info("chain.identity_verified", { nodeRound: id.nodeRound, indexerRound: id.indexerRound })
       : log.warn("chain.identity_failed", { reason: id.reason }),
   );
-setInterval(() => void reconciler.runOnce().catch((e) => log.warn("reconcile.error", { error: String(e) })), 10_000);
+setInterval(() => void reconciler.runOnce().catch((e) => log.warn("reconcile.error", { error: String(e) })), reconcileMs);
 void reconciler.runOnce();
 
 const port = instance?.port ?? Number(env.PORT ?? 8402);
