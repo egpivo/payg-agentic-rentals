@@ -44,7 +44,7 @@ PROVIDER_ADDRESS=<any valid Algorand address> INTROSPECT_SECRET=<≥16 chars> \
   npm run start:server                                                                            # :8402
 INTROSPECT_SECRET=<same> npm run start:device                                                     # :8403
 ```
-`FACILITATOR_URL`, `ALGOD_URL` and `INDEXER_URL` are required and must be loopback URLs; there is no live default. `PROVIDER_LIVE_SETTLEMENT` is refused (`LIVE_MODE_NOT_AUTHORIZED`) until Gate E1.
+`FACILITATOR_URL`, `ALGOD_URL` and `INDEXER_URL` are required and must be loopback URLs; there is no live default. `PROVIDER_LIVE_SETTLEMENT` is refused (`LIVE_MODE_NOT_AUTHORIZED`) until Gate E1. rental-server, device-sim and the composite listen on `127.0.0.1` (`BIND_HOST` may name another loopback address; anything else, such as `0.0.0.0`, is refused with `BIND_HOST_NOT_LOOPBACK`).
 - `packages/rental-domain` — entities and pure rules.
 - `apps/rental-server` — HTTP API, SQLite, manual x402 facilitator settlement, reconciler.
 - `apps/device-sim` — simulated `dev-scope-01`; live introspection on every operation.

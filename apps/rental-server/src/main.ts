@@ -5,6 +5,7 @@
 //   PORT                  default 8402
 //   FACILITATOR_URL       required, loopback (Task 010.1: no default; mock facilitator only)
 //   ALGOD_URL / INDEXER_URL  required, loopback (no default)
+//   BIND_HOST             listen address, default 127.0.0.1; non-loopback refused (BIND_HOST_NOT_LOOPBACK)
 // PROVIDER_LIVE_SETTLEMENT (any value) is refused: LIVE_MODE_NOT_AUTHORIZED until Gate E1.
 // A refused configuration prints one JSON line {"event":"config.refused","code":...} and exits 2.
 // Provider-instance mode (Task 007.2): PROVIDER_CONFIG=<file.json> replaces PROVIDER_ADDRESS,
@@ -18,13 +19,15 @@ import { defaultCatalog } from "./catalog.ts";
 import { AlgorandChainClient } from "./chain.ts";
 import { loadProviderConfig } from "./provider-config.ts";
 import { createProviderInstance, type InstanceSettings } from "./provider-instance.ts";
-import { SettlementConfigError, type SettlementEndpoints, settlementEndpoints } from "./settlement-endpoints.ts";
+import { bindHost, SettlementConfigError, type SettlementEndpoints, settlementEndpoints } from "./settlement-endpoints.ts";
 import { jsonLogger, systemClock } from "./util.ts";
 
 const env = process.env;
 let endpoints: SettlementEndpoints;
+let hostname: string;
 try {
   endpoints = settlementEndpoints(env);
+  hostname = bindHost(env);
 } catch (e) {
   const code = e instanceof SettlementConfigError ? e.code : "CONFIG_INVALID";
   process.stderr.write(
@@ -59,10 +62,11 @@ setInterval(() => void reconciler.runOnce().catch((e) => log.warn("reconcile.err
 void reconciler.runOnce();
 
 const port = instance?.port ?? Number(env.PORT ?? 8402);
-serve({ fetch: app.fetch, port }, () =>
+serve({ fetch: app.fetch, port, hostname }, (info) =>
   log.info("server.start", {
     providerId: instance?.providerId ?? "default",
-    port,
+    port: info.port,
+    address: info.address,
     payTo: settings.payTo,
     network: ALGORAND_TESTNET,
     settlement: endpoints.mode,

@@ -53,6 +53,7 @@ export function child(entry: string, env: Record<string, string>) {
     });
   const exited = new Promise<number | null>((r) => c.once("exit", (code) => r(code)));
   return {
+    pid: c.pid,
     lines,
     waitFor: (re: RegExp) =>
       new Promise<string>((resolve, reject) => {

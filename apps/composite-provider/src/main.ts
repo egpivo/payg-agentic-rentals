@@ -5,7 +5,7 @@
 // providers is retried until they answer, then the server starts listening.
 import { serve } from "@hono/node-server";
 import { ALGORAND_TESTNET } from "@payg/rental-domain";
-import { AlgorandChainClient, jsonLogger, SettlementConfigError, settlementEndpoints, systemClock } from "@payg/rental-server";
+import { AlgorandChainClient, bindHost, jsonLogger, SettlementConfigError, settlementEndpoints, systemClock } from "@payg/rental-server";
 import { ALGORAND_TESTNET_GENESIS_HASH } from "@x402/avm";
 import { HTTPFacilitatorClient } from "@x402/core/server";
 import { loadCompositeConfig } from "./config.ts";
@@ -19,8 +19,10 @@ const cfg = loadCompositeConfig(env.COMPOSITE_CONFIG, env);
 // Mock settlement must never reach a live network (no live TestNet transactions are authorized).
 // Task 010.1: same explicit, loopback-only endpoint rules as rental-server (no defaults; live refused).
 let endpoints: ReturnType<typeof settlementEndpoints>;
+let hostname: string;
 try {
   endpoints = settlementEndpoints(env);
+  hostname = bindHost(env);
 } catch (e) {
   const code = e instanceof SettlementConfigError ? e.code : "CONFIG_INVALID";
   throw new Error(`${code}: ${(e as Error).message} (composite settlement is MOCK only)`);
@@ -44,11 +46,12 @@ async function start() {
 const provider = await start();
 setInterval(() => void provider.reconciler.runOnce().catch((e) => log.warn("reconcile.error", { error: String(e) })), 5_000);
 void provider.reconciler.runOnce();
-serve({ fetch: provider.app.fetch, port: cfg.port }, () =>
+serve({ fetch: provider.app.fetch, port: cfg.port, hostname }, (info) =>
   log.info("server.start", {
     providerId: cfg.providerId,
     kind: "composite",
-    port: cfg.port,
+    port: info.port,
+    address: info.address,
     payTo: cfg.payTo,
     network: ALGORAND_TESTNET,
     resources: [...provider.catalog.keys()],

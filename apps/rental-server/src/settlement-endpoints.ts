@@ -46,3 +46,15 @@ export function settlementEndpoints(env: NodeJS.ProcessEnv): SettlementEndpoints
   }
   return { mode: "mock", facilitatorUrl: out.FACILITATOR_URL, algodUrl: out.ALGOD_URL, indexerUrl: out.INDEXER_URL };
 }
+
+/**
+ * Listen address of a provider/device process (Task 010.1 final review). Settlement is mock-only
+ * until Gate E1, so every process binds 127.0.0.1 by default; BIND_HOST may name another loopback
+ * address, and anything else (0.0.0.0, ::, a LAN address) is refused.
+ */
+export function bindHost(env: NodeJS.ProcessEnv): string {
+  const h = env.BIND_HOST?.trim() || "127.0.0.1";
+  if (!/^(?:127(?:\.\d{1,3}){3}|::1|localhost)$/i.test(h))
+    throw new SettlementConfigError("BIND_HOST_NOT_LOOPBACK", "BIND_HOST must be a loopback address in mock settlement mode");
+  return h;
+}

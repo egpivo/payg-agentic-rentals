@@ -8,15 +8,16 @@
 // Real processes (MCP binary, rental-server, device-sim, mock facilitator) on 127.0.0.1. No sleeps:
 // barriers are ready lines, a gate proxy and a facilitator that parks settle until released.
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import type { IncomingMessage } from "node:http";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { after, before, describe, test } from "node:test";
 import { activationPaymentId } from "../src/lifecycle.ts";
-import { call, type McpProc, type Provider, sharedCatalog, startHttp, startMcp, startProvider, tempHome } from "./helpers.ts";
-import { payerOf, signedLines, startMcpProc, startStack } from "./runtime-helpers.ts";
+import { call, MAIN, type McpProc, type Provider, ROOT, sharedCatalog, startHttp, startMcp, startProvider, tempHome } from "./helpers.ts";
+import { NODE_ARGS, payerOf, signedLines, startMcpProc, startStack } from "./runtime-helpers.ts";
 
 const sha = (s: string) => createHash("sha256").update(s).digest("hex");
 const secretsOf = (home: string) => JSON.parse(readFileSync(join(home, "secrets.json"), "utf8"));
@@ -290,4 +291,83 @@ describe("D1 review, Decision 2B: signed but not confirmed, SIGKILL, restart on 
       await m2.close();
     }
   });
+});
+
+describe("D1 final review, Fix 2: tampered reservation identity fails closed", () => {
+  /** Start the real MCP binary; it must refuse before serving. Returns exit status + logged code. */
+  const startRefused = (s: Awaited<ReturnType<typeof startStack>>, home: string) => {
+    const r = spawnSync(process.execPath, [...NODE_ARGS, MAIN], {
+      cwd: ROOT,
+      env: { PATH: process.env.PATH ?? "", ...s.mcpEnv(home) },
+      input: "",
+      encoding: "utf8",
+      timeout: 60_000,
+    });
+    const line = r.stderr.split("\n").find((l) => l.includes('"event":"secrets.refused"'));
+    const ev = line ? JSON.parse(line) : {};
+    return { status: r.status, code: ev.code ?? null, message: String(ev.message ?? ""), stdout: r.stdout, stderr: r.stderr };
+  };
+
+  // [case, tamper, logged refusal code, store code named in the message]
+  const cases: [string, (d: any) => void, string, string][] = [
+    [
+      "record agentRef",
+      (d) => (d.reservations[0].agentRef = `mcp-${randomBytes(16).toString("base64url")}`),
+      "PERSISTENCE_FAILED",
+      "SECRETS_CORRUPT",
+    ],
+    ["record providerUrl", (d) => (d.reservations[0].providerUrl = "http://127.0.0.1:1"), "PROVIDER_MISMATCH", "another provider"],
+    [
+      "store + record providerUrl",
+      (d) => {
+        d.providerUrl = "http://127.0.0.1:1";
+        d.reservations[0].providerUrl = "http://127.0.0.1:1";
+      },
+      "PROVIDER_MISMATCH",
+      "another provider",
+    ],
+  ];
+  for (const [name, tamper, code, detail] of cases) {
+    test(`tampered ${name} → MCP refuses to start (${code}); no access, activation or payment`, async (tc) => {
+      const s = await startStack(); // fresh provider per case (exclusive resource)
+      tc.after(() => s.stop());
+      const home = s.newHome(`home-tamper-${name.replace(/\W+/g, "-")}`);
+      const m1 = await startMcp(s.mcpEnv(home));
+      const r = await call(m1, "reserve_resource", { requestId: "req-tamper-0001", resourceId: "dev-scope-01", durationSec: 300 });
+      assert.equal(r.env.ok, true, r.text);
+      const rentalId = r.env.data.rentalId as string;
+      const payer1 = payerOf(m1.stderr());
+      await m1.close();
+
+      const file = join(home, "secrets.json");
+      const d = JSON.parse(readFileSync(file, "utf8"));
+      tamper(d);
+      writeFileSync(file, JSON.stringify(d), { mode: 0o600 });
+      const tampered = readFileSync(file, "utf8");
+
+      // Fail closed: the store is refused at startup, before any tool (reserve_resource with the
+      // original requestId, get_rental, activate_rental, release_rental) can be served.
+      const out = startRefused(s, home);
+      // Observed refusal: exit 3 (secrets.refused). A foreign agentRef surfaces as PERSISTENCE_FAILED
+      // naming SECRETS_CORRUPT; a foreign provider binding as PROVIDER_MISMATCH.
+      assert.deepEqual([out.status, out.code], [3, code], out.stderr);
+      assert.ok(out.message.includes(detail), out.stderr);
+      assert.equal(out.stdout, ""); // nothing served over MCP
+      assert.equal(signedLines(out.stderr).length, 0);
+      assert.equal(readFileSync(file, "utf8"), tampered); // refused store is not rewritten
+      const journalBefore = readFileSync(join(home, "payments.json"), "utf8"); // created empty by the first MCP
+      assert.equal(JSON.parse(journalBefore).payments.length, 0); // no payment record, no bytes
+
+      const ev = await s.evidence();
+      assert.deepEqual([ev.settlements.length, ev.calls.verify.length, ev.calls.settle.length], [0, 0, 0]);
+      const db = new DatabaseSync(s.dbPath, { readOnly: true });
+      try {
+        const row = db.prepare("SELECT state, payer FROM rentals WHERE rental_id = ?").get(rentalId) as any;
+        assert.deepEqual([row.state, row.payer], ["HELD", payer1]);
+        assert.equal((db.prepare("SELECT COUNT(*) AS n FROM payment_events").get() as any).n, 0);
+      } finally {
+        db.close();
+      }
+    });
+  }
 });
