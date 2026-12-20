@@ -586,3 +586,44 @@ Scope limited to four blockers on PR #4 (owner master plan, Track A).
 - (d) Quote must cover `durationSec + skewSec`; `BACKING_OBSERVED` refuses with `DURATION_NOT_BACKED` and sets `exclusiveUntil = now + durationSec`.
 - (e) Property test: no unresolved obligation disappears/regresses across random transitions from every state.
 - Commit `6a3ead3`; tests 384/384 (was 375); CI 50437215479 (PR) and 50437211601 (push) success.
+
+## Task 007.3 — Generic Composite Provider (Gate C3) (2026-12-19)
+- Branch `feat/composite-provider` from `main` @ `bd6ded6` (includes merged PR #6 `478f035`, PR #7 `bd6ded6`, PR #8 `4d46b6a`). Roadmap rows 005.5, 007.1 and 007.2 are now MERGED. 007.3 is PR_OPEN (draft).
+- New app `apps/composite-provider`:
+  - `config`, `catalog` (discovery + manifest + `validateManifest` with nested manifests);
+  - `client` (ordinary protocol);
+  - `protocol` (`CompositeProtocol implements RentalProtocol`, wrapping a stock `RentalService`);
+  - `orchestrator` (composition domain driven over HTTP);
+  - `settlement` (MOCK component payer; manual/mock refunds behind interfaces);
+  - `store` (own SQLite: durable customer ↔ component mapping, write-ahead intents, append-only events);
+  - `instance`, `main` (refuses non-loopback facilitator/algod/indexer).
+- Generic rental-server changes:
+  - `RentalProtocol` interface;
+  - `POST /rentals/:id/cancel` (unpaid HELD → EXPIRED `cancelled`, idempotent);
+  - `ServiceHooks.onActivationClaim`, `peek`, `clampHold`, `cancelHeld`, `releaseInternal`;
+  - provider config `resaleAllowed` (default false).
+- Config only: `config/composites/event-production.example.json`, `config/composites/media-campaign.example.json` (depth two), `config/providers/ads.example.json`. The example providers set `resaleAllowed: true`. No example names in `src`.
+- Tests:
+  - `gate-c3.test.ts` (11): three primitive providers + device sims over real loopback HTTP, mock facilitator/chain/algod, one FakeClock, no sleeps.
+  - `depth-two.test.ts` (2).
+  - `rental-server/test/cancel.test.ts` (2).
+- Not done: Task 008 financial authority; composite renewals; component-token re-issue; acquisition timeout.
+- No live network, no secrets, no wallet creation or funding, no transactions. The mock payer key is generated in-process, never funded, and used only against mock facilitators.
+
+## PR #11 remediation — C3-P2-1..4 (2026-12-20)
+- Branch `feat/composite-provider` (PR #11, draft), on top of `e5cd487`. Normal push, no history rewrite, not merged.
+- C3-P2-4 (component outcome semantics): `classifyOutcome` in `client.ts` (`success` / `definitive_rejection` / `unknown`). A typed 4xx is definitive only if no payment was signed; after signing, every non-success (202, 400, 401, 403, 404, 409, 5xx, lost response) is `unknown`: component stays UNRESOLVED, obligations kept, never re-signed, reconciled by re-observing the component rental and resending the SAME persisted payment. No new component payment is signed while another is unresolved. Unknown reserve outcomes keep the release obligation (idempotent reserve replay). Never ACTIVE without a confirmed payment and token for every component.
+- C3-P2-2 (ACQUIRING deadline): `composition.acquisitionDeadlineSec` (default 120); absolute deadline persisted in `composite_rentals.acquire_deadline` on first entry to ACQUIRING and reused after restart. New domain state `RECOVERY_REQUIRED` and events `ACQUISITION_DEADLINE{unresolved}`, `RECOVERY_RESOLVED` (`packages/rental-domain/src/composition.ts`). Expiry records refund + release obligations, revokes access, never activates; `RECOVERY_REQUIRED → REFUND_DUE` only when every release obligation has evidence.
+- C3-P2-1 (write-ahead refund): `refund_intents` table; `RefundSettlement.prepare/send` (optional); intent persisted before send; crash → same intent resent, never a new one (unless superseded with owner-approved evidence). Legacy `submit`-only settlements get a `submit_started` marker and are never resubmitted automatically after an interrupted call.
+- C3-P2-3 (secrets at rest): AES-256-GCM (row/column-bound AAD) for component renterKeys, component tokens, the withheld customer token and the mock payer key; key from a 0600 key file (`secretsKeyFile`, default `<dbPath>.orchestration.key`), not an env var. DB created 0600; DB/-wal/-shm/key file with group/other bits → refuse to start. Legacy plaintext rows sealed in place on open.
+- Tests: new `apps/composite-provider/test/remediation-c3.test.ts` (19); updated two `gate-c3.test.ts` cases whose old expectation (post-sign rejection = definitive failure) was the bug; domain tests for the new transitions.
+- API changes relevant to PR #12: `CompositeState` gains `RECOVERY_REQUIRED`; `CompositeEvent` gains two events; `RefundSettlement` gains optional `prepare`/`send`; `CompositeStore` constructor takes optional `StoreOptions`; `OrchestratorDeps.acquisitionDeadlineSec` optional; test `MockRefunds` is now write-ahead (`prepared`, `sends`, `submitted` getter). HTTP routes and `RentalProtocol` unchanged.
+- No live network, no secrets read, no keys, no real signatures, nothing merged.
+
+## PR #11 remediation — I-1 / C3-F1 / C3-F2 (owner decisions 1 and 2) (2026-12-20)
+- Merge order approved: #10 → #9 → #11 → #12. PR #11 now contains PR #9 (`origin/feat/mcp-lifecycle`) via a normal merge (no rebase, no force-push); it must merge after #9. Conflicts: `apps/rental-server/src/app.ts` (kept #11's async routes + #9's rotate route), roadmap and this log (both sides kept).
+- I-1: `rotateAccessToken(rentalId, renterKey)` is now a REQUIRED member of `RentalProtocol` (no optional method / 501 fallback). `CompositeProtocol.rotateAccessToken` rotates the customer-facing composite token (401/404 auth, 409 unless the composite is ACTIVE with confirmed customer payment, atomic hash swap, serialized per rental, never pays/signs/logs). `ProtocolClient.rotateAccessToken` for components (primitive or nested composite).
+- C3-F1: component observed ACTIVE with our persisted payment but no token → rotate, token sealed at rest, composite proceeds to ACTIVE without waiting for the deadline; rotation failure retried next reconcile; no new payment/signature.
+- C3-F2: customer refund and component releases are independent durable obligations. Deadline → `REFUND_DUE` (no more RECOVERY_REQUIRED gate; legacy records moved by RECOVERY_RESOLVED without release gate). New `accounting_entries` table (`customer_refund_owed`, `customer_refund_settled`, `agency_loss`). Domain helpers `customerRefundStatus`, `componentReleaseStatus`; view fields `composite.refund.status`, `composite.releases[]` (additive).
+- Tests: new `apps/composite-provider/test/remediation-i1-c3f.test.ts` (L1 primitive rotate via the composite client; L2 component recovery, customer rotation, 409 matrix, concurrency, nested composite preview; C3-F2 independence, evidence, crash/same txId, agency loss, restart, legacy record). Two superseded `remediation-c3.test.ts` cases removed (moved); domain deadline tests updated. L3 recursion tests: to be added on PR #12.
+- Mocks and loopback only: no testnet.env, keys or keystores read; no Algod/Indexer/Facilitator; no real signature or transaction. Not merged.

@@ -88,7 +88,12 @@ export type CompositeState =
   | "ENDED"
   | "REFUND_DUE"
   | "REFUND_PENDING"
-  | "REFUNDED";
+  | "REFUNDED"
+  /**
+   * LEGACY (C3-P2-2, superseded by C3-F2): no longer entered. A record persisted in it is moved to
+   * REFUND_DUE by RECOVERY_RESOLVED; its release obligations are kept and tracked per component.
+   */
+  | "RECOVERY_REQUIRED";
 
 export const COMPOSITE_STATES: readonly CompositeState[] = [
   "HELD",
@@ -103,6 +108,7 @@ export const COMPOSITE_STATES: readonly CompositeState[] = [
   "REFUND_DUE",
   "REFUND_PENDING",
   "REFUNDED",
+  "RECOVERY_REQUIRED",
 ];
 export const TERMINAL_COMPOSITE_STATES: readonly CompositeState[] = ["REFUSED", "EXPIRED", "ENDED", "REFUNDED"];
 
@@ -596,7 +602,7 @@ export function openObligations(list: readonly Obligation[]): Obligation[] {
   return list.filter((o) => o.state !== "done");
 }
 
-const PAID_STATES: readonly CompositeState[] = ["ACQUIRING", "ACTIVE", "DEGRADED", "REFUND_DUE", "REFUND_PENDING"];
+const PAID_STATES: readonly CompositeState[] = ["ACQUIRING", "ACTIVE", "DEGRADED", "REFUND_DUE", "REFUND_PENDING", "RECOVERY_REQUIRED"];
 
 /** Refusal at reserve: release every component except the refusers (fail closed: unknown outcomes too). Never a refund (B2). */
 export function obligationsOnRefusal(rental: Pick<CompositeRental, "components">, refusedKeys: readonly string[]): Obligation[] {
@@ -616,7 +622,32 @@ export function obligationsOnComponentFailure(rental: CompositeRental, failedKey
 
 /** F6/M8: full price while owed; "0" once REFUNDED or when nothing is owed. */
 export function refundLiability(rental: Pick<CompositeRental, "state" | "price">): string {
-  return rental.state === "REFUND_DUE" || rental.state === "REFUND_PENDING" ? parseAmount(rental.price).toString() : "0";
+  return rental.state === "REFUND_DUE" || rental.state === "REFUND_PENDING" || rental.state === "RECOVERY_REQUIRED"
+    ? parseAmount(rental.price).toString()
+    : "0";
+}
+
+/**
+ * C3-F2: customer refund status, driven ONLY by refund evidence: "refunded" requires the
+ * refund_customer obligation closed with the confirmed refund txId (REFUNDED state).
+ */
+export type CustomerRefundStatus = "none" | "owed" | "submitted" | "refunded";
+export function customerRefundStatus(rental: Pick<CompositeRental, "state" | "obligations" | "refundTxId">): CustomerRefundStatus {
+  const ob = rental.obligations.find((o) => o.kind === "refund_customer");
+  if (rental.state === "REFUNDED" && ob?.state === "done" && ob.evidence && ob.evidence === rental.refundTxId) return "refunded";
+  if (rental.state === "REFUND_PENDING" && rental.refundTxId) return "submitted";
+  if (rental.state === "REFUND_DUE" || rental.state === "RECOVERY_REQUIRED" || rental.state === "REFUND_PENDING") return "owed";
+  return "none";
+}
+
+/** C3-F2: per-component release status, independent of the customer refund. */
+export function componentReleaseStatus(
+  rental: Pick<CompositeRental, "obligations" | "components">,
+): { key: string; state: "none" | Obligation["state"]; evidence: string | null }[] {
+  return rental.components.map((c) => {
+    const o = rental.obligations.find((x) => x.kind === "release_component" && x.target === c.key);
+    return { key: c.key, state: o ? o.state : "none", evidence: o?.evidence ?? null };
+  });
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -638,7 +669,11 @@ export type CompositeEvent =
   | { type: "EXPIRED" }
   | { type: "REFUND_SUBMITTED"; txId: string }
   | { type: "REFUND_CONFIRMED"; txId: string }
-  | { type: "REFUND_ABSENT"; ownerApproved: boolean; cannotSettleEvidence: string };
+  | { type: "REFUND_ABSENT"; ownerApproved: boolean; cannotSettleEvidence: string }
+  /** ACQUIRING deadline passed. `unresolved`: some component payment outcome is still unknown. */
+  | { type: "ACQUISITION_DEADLINE"; unresolved: boolean }
+  /** Legacy RECOVERY_REQUIRED → REFUND_DUE (C3-F2: the refund no longer waits for release evidence). */
+  | { type: "RECOVERY_RESOLVED" };
 
 export const COMPOSITE_EVENT_TYPES: readonly CompositeEvent["type"][] = [
   "HOLD_LAPSED",
@@ -656,6 +691,8 @@ export const COMPOSITE_EVENT_TYPES: readonly CompositeEvent["type"][] = [
   "REFUND_SUBMITTED",
   "REFUND_CONFIRMED",
   "REFUND_ABSENT",
+  "ACQUISITION_DEADLINE",
+  "RECOVERY_RESOLVED",
 ];
 
 /** [*] → HELD (every hold verified and a feasible nested hold) or REFUSED (release obligations recorded). */
@@ -728,6 +765,16 @@ export function transition(rental: CompositeRental, event: CompositeEvent, now: 
         return to("ACTIVE", { exclusiveUntil: now + event.durationSec });
       }
       if (event.type === "COMPONENT_FAILED") return to("REFUND_DUE", {}, obligationsOnComponentFailure(r, event.key));
+      // C3-P2-2 / C3-F2: the deadline never activates and never erases obligations. The customer
+      // refund and each component release are independent obligations: the refund is owed now
+      // (REFUND_DUE), while unknown component outcomes stay unresolved in their own release
+      // obligation until provider evidence closes it (`unresolved` is journal detail only).
+      if (event.type === "ACQUISITION_DEADLINE") return to("REFUND_DUE", {}, refundAndRelease());
+      return invalid(r, event);
+    case "RECOVERY_REQUIRED":
+      // C3-F2 (legacy records): the refund no longer waits for component release evidence.
+      // Open release obligations are kept as they are (never dropped, never closed here).
+      if (event.type === "RECOVERY_RESOLVED") return to("REFUND_DUE", {}, [refundObligation(r)]);
       return invalid(r, event);
     case "ACTIVE":
       if (event.type === "COMPONENT_NOT_ACTIVE") {
@@ -786,6 +833,7 @@ export function projectState(s: CompositeState): CustomerProjection {
       return { error: "COMPONENT_UNAVAILABLE" };
     case "REFUND_DUE":
     case "REFUND_PENDING":
+    case "RECOVERY_REQUIRED":
       return { error: "REFUND_OWED" };
     case "REFUNDED":
       return { error: "REFUNDED" };

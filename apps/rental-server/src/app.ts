@@ -3,11 +3,37 @@
 import { timingSafeEqual } from "node:crypto";
 import { Hono } from "hono";
 import { HEADER_PAYMENT_SIGNATURE } from "./payments.ts";
-import type { RentalService } from "./service.ts";
 import type { HttpResult, Logger } from "./util.ts";
 
+type Res = HttpResult | Promise<HttpResult>;
+
+/**
+ * The ordinary rental protocol (docs/architecture/agent-provider-interaction.md §1). RentalService
+ * implements it for primitive resources; a Composite Provider implements the same interface, so a
+ * customer (or another composite) needs no composite-specific client.
+ */
+export interface RentalProtocol {
+  listResources(): Res;
+  getResource(resourceId: string): Res;
+  reserve(input: Record<string, unknown>, agentRef: string, renterKey: string | undefined): Res;
+  activate(rentalId: string, renterKey: string | undefined, header: string | undefined, url: string): Res;
+  view(rentalId: string, renterKey: string | undefined): Res;
+  quoteRenewal(rentalId: string, renterKey: string | undefined, input: Record<string, unknown>): Res;
+  payRenewal(renewalId: string, renterKey: string | undefined, header: string | undefined, url: string): Res;
+  /**
+   * Token recovery (A3-P1-1 / I-1). REQUIRED for every provider, primitive or composite: replace
+   * the rental's single access token with a new one, invalidating the previous one at once.
+   * renterKey-authenticated (401 missing, 404 wrong key or unknown rental); 409 unless the rental
+   * is ACTIVE with its activation payment confirmed. Never pays, never signs; never logs the token.
+   */
+  rotateAccessToken(rentalId: string, renterKey: string | undefined): Res;
+  release(rentalId: string, renterKey: string | undefined): Res;
+  cancel(rentalId: string, renterKey: string | undefined): Res;
+  introspect(token: unknown, resourceId: unknown): Res;
+}
+
 export interface AppOptions {
-  service: RentalService;
+  service: RentalProtocol;
   introspectSecret: string;
   log: Logger;
 }
@@ -41,10 +67,10 @@ export function createApp({ service, introspectSecret, log }: AppOptions) {
     log.info("http", { method: c.req.method, path: c.req.path, status: c.res.status, ms: Math.round(performance.now() - t) });
   });
 
-  app.get("/resources", (c) => send(c, service.listResources()));
-  app.get("/resources/:resourceId", (c) => send(c, service.getResource(c.req.param("resourceId"))));
+  app.get("/resources", async (c) => send(c, await service.listResources()));
+  app.get("/resources/:resourceId", async (c) => send(c, await service.getResource(c.req.param("resourceId"))));
   app.post("/rentals", async (c) =>
-    send(c, service.reserve(await body(c), agentRefOf(c.req.header("X-Agent-Ref")), c.req.header("X-Renter-Key"))),
+    send(c, await service.reserve(await body(c), agentRefOf(c.req.header("X-Agent-Ref")), c.req.header("X-Renter-Key"))),
   );
   app.post("/rentals/:rentalId/activate", async (c) =>
     send(
@@ -52,9 +78,9 @@ export function createApp({ service, introspectSecret, log }: AppOptions) {
       await service.activate(c.req.param("rentalId"), c.req.header("X-Renter-Key"), c.req.header(HEADER_PAYMENT_SIGNATURE), c.req.url),
     ),
   );
-  app.get("/rentals/:rentalId", (c) => send(c, service.view(c.req.param("rentalId"), c.req.header("X-Renter-Key"))));
+  app.get("/rentals/:rentalId", async (c) => send(c, await service.view(c.req.param("rentalId"), c.req.header("X-Renter-Key"))));
   app.post("/rentals/:rentalId/renewals", async (c) =>
-    send(c, service.quoteRenewal(c.req.param("rentalId"), c.req.header("X-Renter-Key"), await body(c))),
+    send(c, await service.quoteRenewal(c.req.param("rentalId"), c.req.header("X-Renter-Key"), await body(c))),
   );
   app.post("/renewals/:renewalId/pay", async (c) =>
     send(
@@ -62,15 +88,18 @@ export function createApp({ service, introspectSecret, log }: AppOptions) {
       await service.payRenewal(c.req.param("renewalId"), c.req.header("X-Renter-Key"), c.req.header(HEADER_PAYMENT_SIGNATURE), c.req.url),
     ),
   );
-  app.post("/rentals/:rentalId/access-token/rotate", (c) =>
-    send(c, service.rotateAccessToken(c.req.param("rentalId"), c.req.header("X-Renter-Key"))),
+  app.post("/rentals/:rentalId/access-token/rotate", async (c) =>
+    send(c, await service.rotateAccessToken(c.req.param("rentalId"), c.req.header("X-Renter-Key"))),
   );
-  app.post("/rentals/:rentalId/release", (c) => send(c, service.release(c.req.param("rentalId"), c.req.header("X-Renter-Key"))));
+  app.post("/rentals/:rentalId/release", async (c) =>
+    send(c, await service.release(c.req.param("rentalId"), c.req.header("X-Renter-Key"))),
+  );
+  app.post("/rentals/:rentalId/cancel", async (c) => send(c, await service.cancel(c.req.param("rentalId"), c.req.header("X-Renter-Key"))));
   app.post("/internal/introspect", async (c) => {
     const secret = c.req.header("X-Introspect-Secret") ?? "";
     if (!safeEqual(secret, introspectSecret)) return c.json({ error: "UNAUTHORIZED" }, 401);
     const b = await body(c);
-    return send(c, service.introspect(b.token, b.resourceId));
+    return send(c, await service.introspect(b.token, b.resourceId));
   });
 
   app.onError((err, c) => {

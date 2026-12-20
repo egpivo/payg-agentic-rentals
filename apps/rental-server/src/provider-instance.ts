@@ -8,7 +8,7 @@ import { openDb } from "./db.ts";
 import { PaymentGateway } from "./payments.ts";
 import { catalogOf, type ProviderInstance } from "./provider-config.ts";
 import { Reconciler } from "./reconciler.ts";
-import { RentalService } from "./service.ts";
+import { RentalService, type ServiceHooks } from "./service.ts";
 import type { Clock, Logger } from "./util.ts";
 
 export interface InstanceDeps {
@@ -19,6 +19,8 @@ export interface InstanceDeps {
   chainConfirm?: { attempts: number; delayMs: number };
   reconcileGraceSec?: number;
   explorerTxUrl?: (txId: string) => string;
+  /** Orchestration hooks (Task 007.3 Composite Provider). */
+  hooks?: ServiceHooks;
 }
 
 /** What wiring needs; a full ProviderInstance, or the legacy single-provider env settings. */
@@ -48,6 +50,7 @@ export function createProviderInstance(cfg: InstanceSettings, deps: InstanceDeps
     deps.clock,
     deps.log,
     deps.chain,
+    deps.hooks,
   );
   const reconciler =
     deps.reconcileGraceSec === undefined
