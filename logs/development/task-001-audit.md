@@ -711,3 +711,12 @@ Scope limited to four blockers on PR #4 (owner master plan, Track A).
 - Fix 1, binding: rental-server, device-sim and composite now listen on `bindHost(env)`: 127.0.0.1 by default, other loopback addresses only via `BIND_HOST`, and a non-loopback value (`0.0.0.0`, `::`, LAN) is refused with `BIND_HOST_NOT_LOOPBACK`, exit 2. Ready lines report the actual `server.address()`. The device-sim default `RENTAL_SERVER_URL` changed from localhost to 127.0.0.1. The mock facilitator was already 127.0.0.1-only. The launcher has no bind setting of its own (children use the default). Outbound guards are unchanged.
 - Fix 2, tampering: `SecretsStore` now refuses a store whose reservation records carry another agentRef (`SECRETS_CORRUPT`). Tampered records (agentRef, record providerUrl, store providerUrl) stop the MCP at startup with exit 3 (`PERSISTENCE_FAILED`/`SECRETS_CORRUPT`, or `PROVIDER_MISMATCH`) before any tool is served. The tests assert 0 signatures, 0 verify/settle calls, an empty journal, and the provider rental still HELD with the original payer and 0 payment_events.
 - New tests: `runtime-d1-binding.test.ts` (3); 3 tamper cases in `runtime-d1-identity.test.ts`. Payment core diff is still empty.
+
+## Task 010 Gate D1 closeout — PR #16 merged (2026-12-20)
+
+- The owner approved D1 at head `ae36530` (CI 50627693668 / 50627685890). It was merged as `d36ead4`, and `main` CI 50635088144 passed.
+- `git diff 1d05be5 d36ead4 -- apps/rental-mcp/src/payments/` is empty, so the payment core is unchanged.
+- Owner notes carried into D2:
+  - Loopback-only binding must not be loosened to support remote providers; a remote deployment needs its own network-boundary and authentication design.
+  - A real-process test of the composite provider's non-loopback refusal is required in D2.
+- Still not authorized: TestNet or MainNet access, real signing or payment, wallets, Gate E1, deployment.
