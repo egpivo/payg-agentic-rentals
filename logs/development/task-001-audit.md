@@ -519,6 +519,34 @@ Scope limited to four blockers on PR #4 (owner master plan, Track A).
 - Verification status: **VERIFIED_OFFLINE** (not VERIFIED_TESTNET). Live use still needs Gate E1.
 - Closeout CI: run 50437236619 on `76353fa`, success.
 
+## Task 005.6 — MCP rental lifecycle tools (Gate A3) (2026-12-19)
+- Added `apps/rental-mcp/src/lifecycle.ts` (`RentalLifecycle`): `activate_rental`, `operate_device`, `release_rental` MCP tools (registered only when a lifecycle with a payment coordinator is injected). Reuses the reservation credentials and secrets store, `PaymentCoordinator`, `GuardedSigner`, `X402ProviderSubmitter`; adds an HTTP `ProviderTransport` (`POST /rentals/{id}/activate` with PAYMENT-SIGNATURE, status lookup via `GET /rentals/{id}`).
+- Deterministic paymentId per rental (`act-<sha256(rentalId)>`); a retry re-uses the journaled intent, so the coordinator never re-signs (unknown outcome → `PAYMENT_PENDING` with the original txId). The access token is persisted in the 0600 secrets store before the payment is reported settled, registered with the redactor, and never returned (tool output: `accessToken: "stored_locally"`).
+- Fix: the TestNet genesis hash in the payment adapter (`NETWORKS`, `TESTNET_GENESIS_HASH_B64`) and docs was wrong (`…CDe1J4hfqaZv6I=`); corrected to `SGO1GKSzyE7IEPItTxCByw9x8FmnrCDexi9/cOUJOiI=` (the value used by `@x402/avm` and the provider). Found because the provider rejected the first end-to-end payment with INVALID_NETWORK; live TestNet payments would have failed the same way.
+- Acceptance test `apps/rental-mcp/test/lifecycle.test.ts` (3 tests): discovery, reserve, pay+activate, operate, occupied resource refused for agent B with no signer/journal activity, release, B rents, duplicate activate/release without new payments, unknown outcome preserving txId/bytes across retries, released/expired rentals cannot operate, no secret in any tool response.
+- Full suite 350/350 locally; typecheck, lint, build, `npm audit` (0), `git diff --check` clean. Mocks only: no wallet secret, no network beyond loopback, no transaction.
+- **Gate A3:** owner review required. Not merged.
+
+## A3-P1-1 remediation — PR #9 token recovery by rotation (Gate A3-R) (2026-12-20)
+- Owner decision: Option A (provider-side recovery). The provider stores only `sha256(token)`, so the original token cannot be recovered. Implemented **rotation**: `POST /rentals/{id}/access-token/rotate` (renterKey auth; ACTIVE + confirmed activation payment + within period). One IMMEDIATE transaction swaps the stored hash in place, so exactly one valid token exists and concurrent rotations leave one. The token is never logged or traced.
+- `authRental` now compares renterKey hashes in constant time (`timingSafeEqual`).
+- MCP `activate_rental`: a confirmed payment without a stored token is never reported as usable (the `accessToken:"unavailable"` result is removed). The lifecycle rotates once (no payment, no signature) and stores the token; on failure it returns `TOKEN_RECOVERY_FAILED` (retryable).
+- Review P2 fixed: provider `release` returns 409 `PAYMENT_IN_PROGRESS` (was `NOT_ACTIVE`) for SETTLING/UNKNOWN; MCP `release_rental` refuses with `PAYMENT_PENDING` while its activation payment is signed/submitted/unknown.
+- Tests: `apps/rental-server/test/token-rotation.test.ts` (7) and 3 new cases in `apps/rental-mcp/test/lifecycle.test.ts` (lost activation response → recovery with signs=1/settles=1; lost rotation response → retry; release with a pending payment).
+- Mocks only: no wallet secret, no network beyond loopback, no transaction. Not merged.
+
+## Task 005.7 — live network adapters, offline verified (Gate A4) — 2026-12-19
+- Branch `feat/live-adapters` from `4d46b6a`. New `apps/rental-mcp/src/payments/live/` (algod ChainParamsSource, HTTP ProviderTransport, HTTP indexer search client, facilitator adapter, USDC readiness + opt-in builder/validator, `createLiveAdapters`) and gated operator CLI `cli/usdc-optin.ts`.
+- Offline only: tests use local node:http servers on 127.0.0.1 and injected fetch; no algod/indexer/facilitator contacted, no wallet file read, no opt-in, no payment, ephemeral keys only.
+- Fixed TestNet genesis hash constant to `SGO1GKSzyE7IEPItTxCByw9x8FmnrCDexi9/cOUJOiI=` (identical to PR #9's replacement; test asserts equality with @x402/avm).
+- Local: typecheck, lint, build, full suite 375/375, `npm audit` 0, `git diff --check` clean. Status VERIFIED_OFFLINE; live use requires Gate E1.
+
+## PR #10 remediation — A4-P2-1 / A4-P2-2: opt-in through GuardedSigner (2026-12-20)
+- Owner decision: all signing through the existing `GuardedSigner`; no separate signer.
+- `asset_optin` intent purpose (amount 0, receiver = sender, no fee payer, fixed opt-in markers); explicit `SpendingPolicy.assetOptIn` branch (absent → OPTIN_NOT_ALLOWED); byte validator `validateOptInPlan` run at build and in `GuardedSigner`; payment and opt-in builders refuse each other's intents.
+- `live/optin-run.ts` rewritten: coordinator + journal + `GuardedSigner` + `KeystoreSigningBackend` (via `lockingKeystoreBackend`) + `AlgodOptInSubmitter`; deterministic paymentId per attempt; re-run recovers, never re-signs. The direct `signMessage` path is removed (`grep -rn signMessage apps/rental-mcp/src` → only `unlock.ts` definition and `keystore-backend.ts`); a test asserts it.
+- CLI requires `--journal-home`. Tests: new `optin-guarded.test.ts` (15), mock-algod end-to-end updated. Offline only: no network, no secrets read, no opt-in run, ephemeral test keys.
+
 ## Task 007.2 — Independent provider instances via configuration (Gate C2) (2026-12-19)
 - Added `apps/rental-server/src/provider-config.ts` (zod schema, already used by rental-mcp; same pinned version added to rental-server): providerId, payTo, port, dbPath, `introspectSecretEnv` (name of the env var holding the secret; secrets never in the file), optional device port/URL, timing, catalogue (resources, prices, holdSec, operations, device model).
 - `findInstanceConflicts` / `assertNoInstanceConflicts` and CLI `npm run check:providers -- <files>`: refuse shared providerId, DB path, payTo, any port (server or device), secret env name or secret value. Secret values are never printed.
@@ -591,22 +619,6 @@ Scope limited to four blockers on PR #4 (owner master plan, Track A).
 - Tests: new `apps/composite-provider/test/remediation-c3.test.ts` (19); updated two `gate-c3.test.ts` cases whose old expectation (post-sign rejection = definitive failure) was the bug; domain tests for the new transitions.
 - API changes relevant to PR #12: `CompositeState` gains `RECOVERY_REQUIRED`; `CompositeEvent` gains two events; `RefundSettlement` gains optional `prepare`/`send`; `CompositeStore` constructor takes optional `StoreOptions`; `OrchestratorDeps.acquisitionDeadlineSec` optional; test `MockRefunds` is now write-ahead (`prepared`, `sends`, `submitted` getter). HTTP routes and `RentalProtocol` unchanged.
 - No live network, no secrets read, no keys, no real signatures, nothing merged.
-
-## Task 005.6 — MCP rental lifecycle tools (Gate A3) (2026-12-19)
-- Added `apps/rental-mcp/src/lifecycle.ts` (`RentalLifecycle`): `activate_rental`, `operate_device`, `release_rental` MCP tools (registered only when a lifecycle with a payment coordinator is injected). Reuses the reservation credentials and secrets store, `PaymentCoordinator`, `GuardedSigner`, `X402ProviderSubmitter`; adds an HTTP `ProviderTransport` (`POST /rentals/{id}/activate` with PAYMENT-SIGNATURE, status lookup via `GET /rentals/{id}`).
-- Deterministic paymentId per rental (`act-<sha256(rentalId)>`); a retry re-uses the journaled intent, so the coordinator never re-signs (unknown outcome → `PAYMENT_PENDING` with the original txId). The access token is persisted in the 0600 secrets store before the payment is reported settled, registered with the redactor, and never returned (tool output: `accessToken: "stored_locally"`).
-- Fix: the TestNet genesis hash in the payment adapter (`NETWORKS`, `TESTNET_GENESIS_HASH_B64`) and docs was wrong (`…CDe1J4hfqaZv6I=`); corrected to `SGO1GKSzyE7IEPItTxCByw9x8FmnrCDexi9/cOUJOiI=` (the value used by `@x402/avm` and the provider). Found because the provider rejected the first end-to-end payment with INVALID_NETWORK; live TestNet payments would have failed the same way.
-- Acceptance test `apps/rental-mcp/test/lifecycle.test.ts` (3 tests): discovery, reserve, pay+activate, operate, occupied resource refused for agent B with no signer/journal activity, release, B rents, duplicate activate/release without new payments, unknown outcome preserving txId/bytes across retries, released/expired rentals cannot operate, no secret in any tool response.
-- Full suite 350/350 locally; typecheck, lint, build, `npm audit` (0), `git diff --check` clean. Mocks only: no wallet secret, no network beyond loopback, no transaction.
-- **Gate A3:** owner review required. Not merged.
-
-## A3-P1-1 remediation — PR #9 token recovery by rotation (Gate A3-R) (2026-12-20)
-- Owner decision: Option A (provider-side recovery). The provider stores only `sha256(token)`, so the original token cannot be recovered. Implemented **rotation**: `POST /rentals/{id}/access-token/rotate` (renterKey auth; ACTIVE + confirmed activation payment + within period). One IMMEDIATE transaction swaps the stored hash in place, so exactly one valid token exists and concurrent rotations leave one. The token is never logged or traced.
-- `authRental` now compares renterKey hashes in constant time (`timingSafeEqual`).
-- MCP `activate_rental`: a confirmed payment without a stored token is never reported as usable (the `accessToken:"unavailable"` result is removed). The lifecycle rotates once (no payment, no signature) and stores the token; on failure it returns `TOKEN_RECOVERY_FAILED` (retryable).
-- Review P2 fixed: provider `release` returns 409 `PAYMENT_IN_PROGRESS` (was `NOT_ACTIVE`) for SETTLING/UNKNOWN; MCP `release_rental` refuses with `PAYMENT_PENDING` while its activation payment is signed/submitted/unknown.
-- Tests: `apps/rental-server/test/token-rotation.test.ts` (7) and 3 new cases in `apps/rental-mcp/test/lifecycle.test.ts` (lost activation response → recovery with signs=1/settles=1; lost rotation response → retry; release with a pending payment).
-- Mocks only: no wallet secret, no network beyond loopback, no transaction. Not merged.
 
 ## PR #11 remediation — I-1 / C3-F1 / C3-F2 (owner decisions 1 and 2) (2026-12-20)
 - Merge order approved: #10 → #9 → #11 → #12. PR #11 now contains PR #9 (`origin/feat/mcp-lifecycle`) via a normal merge (no rebase, no force-push); it must merge after #9. Conflicts: `apps/rental-server/src/app.ts` (kept #11's async routes + #9's rotate route), roadmap and this log (both sides kept).

@@ -384,6 +384,36 @@ The owner approved the encrypted keystore for the MVP and accepted the documente
 
 Fixed during closeout: (1) scrypt floor 2^14 → 2^15; (2) a non-canonical address (valid checksum but non-zero padding bits in the last character) could pass the old intent check; it is now refused.
 
+## 6g. Live network adapters, offline verified (Task 005.7, Gate A4)
+
+All in `apps/rental-mcp/src/payments/live/`; assembled only by `createLiveAdapters({ live: true, network: TestNet, algodUrl, indexerUrl, facilitatorUrl, providerUrls, timeoutMs, ... })`. Nothing selects them by default. Every URL and timeout is explicit (no public-endpoint default); https only (http only on loopback, for local mocks); redirects refused.
+
+| Component | Behaviour |
+|---|---|
+| `AlgodChainParamsSource` | `GET /versions`, `/v2/transactions/params`, `/v2/blocks/{last-round}`; genesis hash **and** id must be TestNet on all three (MainNet refused by name); anchor = chain round + that block's timestamp; firstValid/lastValid from rounds; min-fee ∈ [1000, 5000], fee-per-byte ≤ cap; stale anchor, timeout, non-200, malformed → refusal (`ChainParamsError`), never a default view. |
+| `HttpProviderTransport` | `POST /rentals/{id}/activate` with `PAYMENT-SIGNATURE` (= @x402/core encoding) and `X-Renter-Key`; provider allow-list; header computed once per txId and resent byte-identically; a different payload for a known txId is refused. 200+same txId+confirmed → settled; 202/other txId/timeout/redirect → pending; any error status → refusal **non-definitive** (bytes were disclosed; only chain evidence after lastValid may close the payment). |
+| `HttpIndexerSearchClient` | Identity per search (`/health` healthy + `/v2/blocks/{round}` TestNet genesis); `GET /v2/transactions?txid&min-round&max-round`; current-round from the same response; 404/5xx/timeout/next-token (partial)/wrong network → throw → `unknown`. Lagging indexer → absent_window_open (A1.1 unchanged). |
+| `HttpFacilitatorAdapter` | Same wire format as @x402/core `HTTPFacilitatorClient` (verified by test); settle once, never retried; settled only for `success` + the expected txId; otherwise `unknown`. |
+| `UsdcAccountReadiness` | algod `/v2/accounts/{addr}` after the TestNet identity check: funded, ALGO ≥ min-balance + reserve, opted in to 10458941, not frozen, USDC ≥ needed; doubt → `unknown`. |
+| `buildUsdcOptIn` / `validateUsdcOptIn` | Standalone reference builder/validator. **Not on any signing path since PR #10** (see "Opt-in through GuardedSigner" below). |
+| `cli/usdc-optin.ts` | Operator entry point for the opt-in. Refuses (exit 2, before any file or network access) without `--i-have-gate-e1-approval` and all of `--keystore --confirm-address --algod --timeout-ms --journal-home`. Since PR #10 it only wires `runUsdcOptIn` (below); it never calls `signMessage`. |
+
+### Opt-in through GuardedSigner (PR #10, findings A4-P2-1 / A4-P2-2, 2026-12-20)
+
+Owner decision: all signing goes through the existing `GuardedSigner`. The opt-in is therefore modelled as a payment-journal intent and driven by the ordinary `PaymentCoordinator`:
+
+`asset_optin` intent → policy (`assetOptIn` branch) → journal (authorization + signingClaim + plan/txId, one locked update) → `GuardedSigner` → `KeystoreSigningBackend` → journal (signed bytes) → `AlgodOptInSubmitter` (POST the same bytes) → chain evidence (algod pending lookup, `confirmed-round`).
+
+- **Model extension (smallest safe):** `PaymentIntent.purpose` ∈ {`rental_activation`, `asset_optin`}. The schema requires, for `asset_optin`: amount exactly `"0"`, recipient = payer, no fee payer, `providerUrl = urn:payg:asset-optin:v1`, `rentalId = asset-optin`. A `rental_activation` amount must still be > 0. Intents of existing payments hash exactly as before.
+- **Policy branch:** optional `SpendingPolicy.assetOptIn {network, asaId, maxFee}`. Absent → `OPTIN_NOT_ALLOWED`. The branch allows only a 0-amount self transfer of that one asset on an allowed network with the asset in `allowedAssets`; payment allow-lists and spend limits are neither consulted nor able to widen it. Existing policies (no `assetOptIn`) hash exactly as before. The runner uses `optInOnlyPolicy()` (all payment limits 0, empty provider/recipient lists).
+- **Byte validator `validateOptInPlan`** (at build time and in `GuardedSigner` immediately before the backend): one ungrouped canonical transaction; type axfer; TestNet genesis hash `SGO1GKSzyE7IEPItTxCByw9x8FmnrCDexi9/cOUJOiI=` and id `testnet-v1.0` (MainNet refused explicitly); sender = receiver = the account; asset 10458941; amount 0; no closeRemainderTo / assetSender / rekeyTo; fee ≤ `policy.assetOptIn.maxFee` (and ≤ 5000); lease = H(intent); fixed note; firstValid/lastValid within the intent expiry bound (same round rule as §6d); txId = the plan txId, which is journaled with the authorization. `buildPaymentGroup`/`validatePaymentGroup` refuse an opt-in intent and the opt-in builder refuses a payment intent (`TXN_WRONG_TYPE`).
+- **Journal and recovery:** paymentId `optin-10458941-<account>-<attempt>` is deterministic, so a re-run (also after a restart) finds the record: signed/submitted/unknown → `recover()` (lookup, then resubmit the **same** bytes); a held or `outcome_unknown` claim → `SIGNING_CLAIM_UNRESOLVED` (owner resolution, §6a.2); confirmed → reported, nothing sent. A new attempt number is used only if every earlier attempt is rejected **and** holds no exposure (`holdsExposure`).
+- **Key lifecycle:** `lockingKeystoreBackend(key)` zeroizes the key right after its single `KeystoreSigningBackend.sign` call; the CLI also locks it in `finally`.
+- **Submitter:** `AlgodOptInSubmitter` never returns `rejected`; any doubt is `pending` → `unknown` → recovery.
+- Tests: `apps/rental-mcp/test/optin-guarded.test.ts` (15) plus the mock-algod end-to-end in `live-adapters.test.ts`.
+
+TestNet genesis hash corrected to `SGO1GKSzyE7IEPItTxCByw9x8FmnrCDexi9/cOUJOiI=` (equal to @x402/avm `ALGORAND_TESTNET_GENESIS_HASH`, asserted by test). Status: **VERIFIED_OFFLINE**; live use requires Gate E1.
+
 ## 7. Future MCP integration (not implemented)
 A future `activate_rental({rentalId, paymentId})` tool, behind an explicit `pay` capability, would:
 - build the intent from the stored reservation and a freshly fetched quote;

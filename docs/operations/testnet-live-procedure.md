@@ -7,7 +7,7 @@ Asset: TestNet USDC, ASA **10458941**. Amount: one payment ≤ the P9 per-tx cap
 
 ## 0. Preconditions (all required)
 1. Gate E1 approval recorded in `logs/development/task-001-audit.md` naming this file and its commit.
-2. A production `ChainParamsSource` (algod) and an HTTP `ProviderTransport` exist, are reviewed and merged (not part of Task 005.5).
+2. The Task 005.7 live adapters (`createLiveAdapters`: algod `ChainParamsSource`, HTTP `ProviderTransport`, indexer client, facilitator client, USDC readiness) are reviewed and merged (Gate A4). They are verified offline only.
 3. The operator works on their own machine, in a terminal (TTY). No CI, no agent session holds the passphrase.
 4. The existing Phase 0 wallet file (`~/.payg-phase0/testnet.env`) is **not** used or read by this procedure.
 5. Spending policy: per-tx 50000, session ≤ 200000, allow-list = the provider's recipient and ASA 10458941 only.
@@ -26,7 +26,15 @@ node --import tsx apps/rental-mcp/src/cli/keystore-create.ts --out ~/.payg-signe
 - USDC: after step 3, obtain ≤ 0.10 TestNet USDC from the Circle faucet. This is the **maximum exposure** of the run.
 
 ## 3. Opt-in to USDC ASA 10458941
-- A 0-amount `axfer` to self for ASA 10458941, signed with the same keystore. This needs an opt-in helper that is **not** implemented (the keystore backend only signs intent-bound payments behind `GuardedSigner`); it must be reviewed before Gate E1, or the opt-in is done with a reviewed external tool that the owner approves explicitly.
+- Only with Gate E1 approval recorded. Operator, in a TTY:
+```
+node --import tsx apps/rental-mcp/src/cli/usdc-optin.ts --i-have-gate-e1-approval \
+  --keystore ~/.payg-signer/testnet.keystore.json --confirm-address <ADDR from step 1> \
+  --algod <approved TestNet algod https URL> --timeout-ms 10000 \
+  --journal-home ~/.payg-signer/optin-journal
+```
+- The CLI verifies TestNet genesis (MainNet refused), checks readiness (funded, not already opted in), and drives an `asset_optin` intent through the payment coordinator: policy → journal → GuardedSigner (keystore backend; key locked right after) → signed bytes journaled → one POST → pending lookup. It never re-signs. An `unknown` outcome prints the txId; **re-running the same command** recovers the journaled attempt by resubmitting / looking up the same bytes. An unresolved signing claim requires owner resolution.
+- Then confirm readiness (`UsdcAccountReadiness`: opted in, USDC ≥ amount) before step 5.
 - Evidence: opt-in txId and confirmed round.
 
 ## 4. Unlock
