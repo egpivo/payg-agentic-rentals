@@ -121,6 +121,11 @@ export class SecretsStore {
           if (r.data.reservations.some((x) => x.providerUrl !== providerUrl)) {
             throw new StoreError("SECRETS_PROVIDER_MISMATCH", "a reservation record is bound to a different provider URL");
           }
+          // Task 010.1: every reservation belongs to this store's renter identity. A record with
+          // another agentRef (tampering or a foreign record) makes the whole store unusable: fail closed.
+          if (r.data.reservations.some((x) => x.agentRef !== r.data.agentRef)) {
+            throw new StoreError("SECRETS_CORRUPT", "a reservation record is bound to a different renter identity");
+          }
           return r.data;
         },
       },

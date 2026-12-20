@@ -3,18 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { after, before, describe, test } from "node:test";
-import {
-  call,
-  PAYER,
-  type Provider,
-  sha256,
-  sharedCatalog,
-  startHttp,
-  startLossyProxy,
-  startMcp,
-  startProvider,
-  tempHome,
-} from "./helpers.ts";
+import { call, type Provider, sha256, sharedCatalog, startHttp, startLossyProxy, startMcp, startProvider, tempHome } from "./helpers.ts";
 
 let p: Provider;
 before(async () => {
@@ -22,12 +11,18 @@ before(async () => {
 });
 after(() => p.close());
 
+/** Task 010.1: PAYG_PAYMENT_MODE is required; mock mode needs a loopback device URL for reserve (never contacted here). */
+const MOCK = { PAYG_PAYMENT_MODE: "mock" } as const;
+const RESERVE = { ...MOCK, PAYG_MCP_CAPABILITY: "reserve", PAYG_DEVICE_URL: "http://127.0.0.1:9" } as const;
+/** The payer of a mock-mode MCP process: its ephemeral key's address, announced in mcp.started. */
+const payerOf = (stderr: string) => JSON.parse(stderr.split("\n").find((l) => l.includes('"event":"mcp.started"')) ?? "{}").payer;
+
 const secretsOf = (home: string) => JSON.parse(readFileSync(join(home, "secrets.json"), "utf8"));
 
 describe("MCP stdio", () => {
   test("read-only (default): initialization, tool discovery, listing and retrieval; reservation rejected", async () => {
     const home = tempHome();
-    const m = await startMcp({ PAYG_PROVIDER_URL: p.url, PAYG_RENTAL_HOME: home });
+    const m = await startMcp({ ...MOCK, PAYG_PROVIDER_URL: p.url, PAYG_RENTAL_HOME: home });
     try {
       assert.equal(m.client.getServerVersion()?.name, "payg-rental");
       const tools = (await m.client.listTools()).tools.map((t) => t.name).sort();
@@ -70,13 +65,21 @@ describe("MCP stdio", () => {
     const m = await startMcp({
       PAYG_PROVIDER_URL: p.url,
       PAYG_RENTAL_HOME: home,
-      PAYG_MCP_CAPABILITY: "reserve",
-      PAYG_PAYER_ADDRESS: PAYER,
+      ...RESERVE,
     });
     const texts: string[] = [];
     try {
       const tools = (await m.client.listTools()).tools.map((t) => t.name).sort();
-      assert.deepEqual(tools, ["get_rental", "get_resource", "list_resources", "reserve_resource"]);
+      // Task 010.1: mock mode wires the complete lifecycle into the real binary.
+      assert.deepEqual(tools, [
+        "activate_rental",
+        "get_rental",
+        "get_resource",
+        "list_resources",
+        "operate_device",
+        "release_rental",
+        "reserve_resource",
+      ]);
 
       const r = await call(m, "reserve_resource", { requestId: "req-stdio-0001", resourceId: "dev-scope-01", durationSec: 300 });
       texts.push(r.text);
@@ -89,7 +92,7 @@ describe("MCP stdio", () => {
       texts.push(g.text);
       assert.equal(g.env.ok, true, g.text);
       assert.equal(g.env.data.rentalId, rentalId);
-      assert.equal(g.env.data.payer, PAYER);
+      assert.equal(g.env.data.payer, payerOf(m.stderr())); // the ephemeral mock key's address
 
       // occupied: a second reservation is refused by the provider, with a sanitized error
       const again = await call(m, "reserve_resource", { requestId: "req-stdio-0002", resourceId: "dev-scope-01", durationSec: 300 });
@@ -118,7 +121,7 @@ describe("MCP stdio", () => {
     const prov = await startProvider();
     const proxy = await startLossyProxy(prov.url);
     const home = tempHome();
-    const env = { PAYG_RENTAL_HOME: home, PAYG_MCP_CAPABILITY: "reserve", PAYG_PAYER_ADDRESS: PAYER, PAYG_HTTP_TIMEOUT_MS: "3000" };
+    const env = { PAYG_RENTAL_HOME: home, ...RESERVE, PAYG_HTTP_TIMEOUT_MS: "3000" };
     try {
       // 1st process: the provider commits the reservation but the response is lost
       const m1 = await startMcp({ ...env, PAYG_PROVIDER_URL: proxy.url });
@@ -166,18 +169,22 @@ describe("MCP stdio", () => {
     }
   });
 
+  // Task 010.1: each mock-mode process has its own ephemeral key (a different payer after the
+  // restart); the retry is still recognized by its caller arguments and replayed.
   test("MCP response lost after local completion, then restart and exact retry: one reservation (non-exclusive)", async () => {
     const prov = await startProvider({ catalog: sharedCatalog });
     const home = tempHome();
-    const env = { PAYG_PROVIDER_URL: prov.url, PAYG_RENTAL_HOME: home, PAYG_MCP_CAPABILITY: "reserve", PAYG_PAYER_ADDRESS: PAYER };
+    const env = { PAYG_PROVIDER_URL: prov.url, PAYG_RENTAL_HOME: home, ...RESERVE };
     try {
       const m1 = await startMcp(env);
       const first = await call(m1, "reserve_resource", { requestId: "req-shared-001", resourceId: "lic-seat-01", durationSec: 300 });
       assert.equal(first.env.ok, true, first.text);
+      const payer1 = payerOf(m1.stderr());
       await m1.close(); // the caller never saw this answer
       const m2 = await startMcp(env);
       const again = await call(m2, "reserve_resource", { requestId: "req-shared-001", resourceId: "lic-seat-01", durationSec: 300 });
-      assert.equal(again.env.data.rentalId, first.env.data.rentalId);
+      assert.notEqual(payerOf(m2.stderr()), payer1);
+      assert.equal(again.env.data.rentalId, first.env.data.rentalId, again.text);
       assert.equal(again.env.data.replayed, true);
       assert.equal(prov.rentalCount(), 1);
       const conflict = await call(m2, "reserve_resource", { requestId: "req-shared-001", resourceId: "lic-seat-01", durationSec: 600 });
@@ -199,7 +206,7 @@ describe("MCP stdio", () => {
       res.end();
     });
     const home = tempHome();
-    const env = { PAYG_RENTAL_HOME: home, PAYG_MCP_CAPABILITY: "reserve", PAYG_PAYER_ADDRESS: PAYER };
+    const env = { PAYG_RENTAL_HOME: home, ...RESERVE };
     try {
       const m1 = await startMcp({ ...env, PAYG_PROVIDER_URL: proxy.url });
       assert.equal(
@@ -217,6 +224,6 @@ describe("MCP stdio", () => {
   });
 
   test("invalid configuration: plain http to a non-loopback host is refused at startup", async () => {
-    await assert.rejects(startMcp({ PAYG_PROVIDER_URL: "http://provider.example.com", PAYG_RENTAL_HOME: tempHome() }));
+    await assert.rejects(startMcp({ ...MOCK, PAYG_PROVIDER_URL: "http://provider.example.com", PAYG_RENTAL_HOME: tempHome() }));
   });
 });

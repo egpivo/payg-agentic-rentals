@@ -414,7 +414,28 @@ Owner decision: all signing goes through the existing `GuardedSigner`. The opt-i
 
 TestNet genesis hash corrected to `SGO1GKSzyE7IEPItTxCByw9x8FmnrCDexi9/cOUJOiI=` (equal to @x402/avm `ALGORAND_TESTNET_GENESIS_HASH`, asserted by test). Status: **VERIFIED_OFFLINE**; live use requires Gate E1.
 
-## 7. Future MCP integration (not implemented)
+## 6h. Runtime payment modes (Task 010.1, Gate D1)
+This section describes how the MCP process wires the payment core. The core itself (§1–§6g: coordinator, journal, `GuardedSigner`, policy, validators, recovery) is unchanged; `git diff` of `apps/rental-mcp/src/payments/` against `main` is empty for this task.
+
+| `PAYG_PAYMENT_MODE` | Behaviour |
+|---|---|
+| missing / empty | startup refused: `PAYMENT_MODE_REQUIRED`, exit 2. There is no default. |
+| anything but `mock`/`live` | startup refused: `PAYMENT_MODE_INVALID`, exit 2. |
+| `live` | startup refused: `LIVE_MODE_NOT_AUTHORIZED`, exit 4, until the owner approves Gate E1. No keystore or live adapter is wired into the MCP binary. |
+| `mock` | the only runnable mode (below). |
+
+Mock mode (`apps/rental-mcp/src/runtime/`):
+- **Signing:** `EphemeralMockSigningBackend`: an Ed25519 key of 32 random bytes generated in memory at process start. It is never written to disk, never read from the environment or argv, never exported and never funded. The payer is that key's address; `PAYG_PAYER_ADDRESS` is refused (`PAYER_ADDRESS_NOT_ALLOWED`). Every payment still runs `PaymentCoordinator → PaymentAuthority → GuardedSigner` (policy re-check, authorization, plan binding, Ed25519 verification) `→ X402ProviderSubmitter`.
+- **Chain parameters:** `MockChainParams` computes the view locally (TestNet genesis as the identifier the provider pins, anchor round at the current time). No algod.
+- **Policy and journal:** `<PAYG_MCP_HOME>/policy.json` (owner-written, never created automatically; missing → every payment denied) and `<PAYG_MCP_HOME>/payments.json`, the same files and rules as §4–§5.
+- **Recovery:** before the server accepts calls, pending reservations are resent and `PaymentCoordinator.recoverAll()` resolves `signed`/`submitted`/`unknown` payments with their original bytes or txId. It never signs.
+- **Network:** the provider and device URLs must be loopback (`PROVIDER_NOT_LOOPBACK`, `DEVICE_NOT_LOOPBACK`). In addition, a process-wide guard wraps `fetch` and `net.Socket#connect` and refuses any non-loopback destination before a socket is opened (`MOCK_NETWORK_REFUSED`, logged as `network.refused`).
+- **Audit:** every signature is logged as `mock_signer.signed {paymentId, txId}` (no bytes). `npm run mcp:journal` (with `PAYG_MCP_HOME` and `PAYG_PROVIDER_URL`) prints each payment's public status and state history, never signed bytes.
+- **Limitation:** the key is per process. A reservation made before an MCP restart declares the old payer; activating it from the new process is refused by the intent binding check before anything is signed. Payments already signed are recovered normally (same bytes).
+
+Provider side: `rental-server` and the composite entry point require `FACILITATOR_URL`, `ALGOD_URL` and `INDEXER_URL` explicitly. There are no defaults, and each must be loopback (`<NAME>_REQUIRED`, `<NAME>_NOT_LOOPBACK`, exit 2). `PROVIDER_LIVE_SETTLEMENT` is refused with `LIVE_MODE_NOT_AUTHORIZED`. Provider, device and composite processes listen on `127.0.0.1` by default; a non-loopback `BIND_HOST` is refused (`BIND_HOST_NOT_LOOPBACK`). In the MCP's secrets store, every reservation must carry the store's `agentRef` and provider URL. Otherwise the store is refused at startup (exit 3), before any tool is served. The loopback mock facilitator (`npm run start:mock-facilitator`, 127.0.0.1 only) serves `/supported`, `/verify` and `/settle`, plus the algod/indexer reads the provider needs. It verifies each payment for real (canonical single-sig axfer, pinned genesis, valid Ed25519 signature by the sender, exact payTo/asset/amount), settles idempotently per txId into an in-memory mock ledger with sequential rounds, and optionally appends every decision to `MOCK_FACILITATOR_EVIDENCE` (JSONL). `GET /_mock/evidence` returns the ledger and call log.
+
+## 7. Future MCP integration (superseded: see §6h and `server.ts`)
 A future `activate_rental({rentalId, paymentId})` tool, behind an explicit `pay` capability, would:
 - build the intent from the stored reservation and a freshly fetched quote;
 - call `PaymentCoordinator.pay`;
