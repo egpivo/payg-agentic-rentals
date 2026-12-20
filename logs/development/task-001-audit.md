@@ -519,6 +519,18 @@ Scope limited to four blockers on PR #4 (owner master plan, Track A).
 - Verification status: **VERIFIED_OFFLINE** (not VERIFIED_TESTNET). Live use still needs Gate E1.
 - Closeout CI: run 50437236619 on `76353fa`, success.
 
+## Task 005.7 — live network adapters, offline verified (Gate A4) — 2026-12-19
+- Branch `feat/live-adapters` from `4d46b6a`. New `apps/rental-mcp/src/payments/live/` (algod ChainParamsSource, HTTP ProviderTransport, HTTP indexer search client, facilitator adapter, USDC readiness + opt-in builder/validator, `createLiveAdapters`) and gated operator CLI `cli/usdc-optin.ts`.
+- Offline only: tests use local node:http servers on 127.0.0.1 and injected fetch; no algod/indexer/facilitator contacted, no wallet file read, no opt-in, no payment, ephemeral keys only.
+- Fixed TestNet genesis hash constant to `SGO1GKSzyE7IEPItTxCByw9x8FmnrCDexi9/cOUJOiI=` (identical to PR #9's replacement; test asserts equality with @x402/avm).
+- Local: typecheck, lint, build, full suite 375/375, `npm audit` 0, `git diff --check` clean. Status VERIFIED_OFFLINE; live use requires Gate E1.
+
+## PR #10 remediation — A4-P2-1 / A4-P2-2: opt-in through GuardedSigner (2026-12-20)
+- Owner decision: all signing through the existing `GuardedSigner`; no separate signer.
+- `asset_optin` intent purpose (amount 0, receiver = sender, no fee payer, fixed opt-in markers); explicit `SpendingPolicy.assetOptIn` branch (absent → OPTIN_NOT_ALLOWED); byte validator `validateOptInPlan` run at build and in `GuardedSigner`; payment and opt-in builders refuse each other's intents.
+- `live/optin-run.ts` rewritten: coordinator + journal + `GuardedSigner` + `KeystoreSigningBackend` (via `lockingKeystoreBackend`) + `AlgodOptInSubmitter`; deterministic paymentId per attempt; re-run recovers, never re-signs. The direct `signMessage` path is removed (`grep -rn signMessage apps/rental-mcp/src` → only `unlock.ts` definition and `keystore-backend.ts`); a test asserts it.
+- CLI requires `--journal-home`. Tests: new `optin-guarded.test.ts` (15), mock-algod end-to-end updated. Offline only: no network, no secrets read, no opt-in run, ephemeral test keys.
+
 ## Task 007.2 — Independent provider instances via configuration (Gate C2) (2026-12-19)
 - Added `apps/rental-server/src/provider-config.ts` (zod schema, already used by rental-mcp; same pinned version added to rental-server): providerId, payTo, port, dbPath, `introspectSecretEnv` (name of the env var holding the secret; secrets never in the file), optional device port/URL, timing, catalogue (resources, prices, holdSec, operations, device model).
 - `findInstanceConflicts` / `assertNoInstanceConflicts` and CLI `npm run check:providers -- <files>`: refuse shared providerId, DB path, payTo, any port (server or device), secret env name or secret value. Secret values are never printed.

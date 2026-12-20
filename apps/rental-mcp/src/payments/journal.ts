@@ -170,6 +170,11 @@ export class PaymentJournal {
     return this.f.read();
   }
 
+  /** Snapshot without creating the journal file (null if it does not exist yet). */
+  readExisting() {
+    return this.f.readExisting();
+  }
+
   update<R>(fn: (d: JournalData) => R): Promise<R> {
     return this.f.update(fn);
   }

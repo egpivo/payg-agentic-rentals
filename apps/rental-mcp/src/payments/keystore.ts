@@ -19,7 +19,7 @@ import { canonicalJson } from "./canonical.ts";
 
 export const KEYSTORE_FORMAT = "payg-algorand-keystore";
 export const KEYSTORE_VERSION = 1;
-export const TESTNET_GENESIS_HASH_B64 = "SGO1GKSzyE7IEPItTxCByw9x8FmnrCDe1J4hfqaZv6I=";
+export const TESTNET_GENESIS_HASH_B64 = "SGO1GKSzyE7IEPItTxCByw9x8FmnrCDexi9/cOUJOiI=";
 export const TESTNET_GENESIS_ID = "testnet-v1.0";
 export const TESTNET_CAIP2 = "algorand:SGO1GKSzyE7IEPItTxCByw9x8FmnrCDe";
 /** Refused everywhere (listed so the refusal is explicit, not accidental). */
