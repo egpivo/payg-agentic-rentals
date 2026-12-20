@@ -7,10 +7,11 @@
     ".": "./src/index.ts"
   },
   "dependencies": {
-    "@payg/rental-domain": "0.1.0",
     "@hono/node-server": "2.1.13",
+    "@payg/rental-domain": "0.1.0",
     "@x402/avm": "2.34.0",
     "@x402/core": "2.34.0",
-    "hono": "4.13.27"
+    "hono": "4.13.27",
+    "zod": "4.6.7"
   }
 }

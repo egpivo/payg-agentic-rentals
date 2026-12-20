@@ -18,28 +18,58 @@ const Address = z.string().refine(isValidAlgorandAddress, "invalid Algorand addr
 /** CAIP-2 Algorand network id, e.g. algorand:SGO1GKSzyE7IEPItTxCByw9x8FmnrCDe (TestNet). */
 const Network = z.string().regex(/^algorand:[A-Za-z0-9+/=]{8,64}$/);
 
-export const PaymentIntent = z.strictObject({
-  version: z.literal(PAYMENT_INTENT_VERSION),
-  paymentId: Id,
-  requestId: Id,
-  rentalId: z.string().min(1).max(128),
-  providerUrl: z.string().min(1),
-  network: Network,
-  payer: Address,
-  recipient: Address,
-  asset: z.strictObject({ asaId: z.string().regex(/^[1-9][0-9]{0,19}$/) }),
-  amount: BaseUnits,
-  /** Unix seconds. min(quote expiry, reservation hold deadline). */
-  expiresAt: z.number().int().positive(),
-  purpose: z.literal("rental_activation"),
-  createdAt: z.number().int().positive(),
-  /**
-   * Task 005.4: the facilitator's fee payer from the quote (x402 `extra.feePayer`). When set, the
-   * transaction is a sponsored group and the payer pays 0 ALGO in fees. Optional: absent from the
-   * canonical JSON (and so from the hash) when not used.
-   */
-  feePayer: Address.optional(),
-});
+/** Canonical non-negative integer (only an `asset_optin` intent may carry "0"). */
+const IntentUnits = z.string().regex(/^(0|[1-9][0-9]{0,30})$/);
+
+/**
+ * PR #10 / A4-P2-1 (2026-12-20): the ONLY non-payment purpose. An `asset_optin` intent describes a
+ * 0-amount self asset transfer of the network's USDC ASA (opt-in). It goes through exactly the same
+ * coordinator → policy → journal → GuardedSigner → submitter path as a payment; the schema, the
+ * policy (`assetOptIn` branch) and the byte validator (validateOptInPlan) each refuse any amount
+ * other than 0, any receiver other than the sender, any fee payer and any other asset.
+ */
+export const OPTIN_PURPOSE = "asset_optin" as const;
+/** Fixed pseudo provider URL of the opt-in journal / binding (no provider is contacted). */
+export const OPTIN_PROVIDER_URL = "urn:payg:asset-optin:v1";
+export const OPTIN_RENTAL_ID = "asset-optin";
+
+export const PaymentIntent = z
+  .strictObject({
+    version: z.literal(PAYMENT_INTENT_VERSION),
+    paymentId: Id,
+    requestId: Id,
+    rentalId: z.string().min(1).max(128),
+    providerUrl: z.string().min(1),
+    network: Network,
+    payer: Address,
+    recipient: Address,
+    asset: z.strictObject({ asaId: z.string().regex(/^[1-9][0-9]{0,19}$/) }),
+    amount: IntentUnits,
+    /** Unix seconds. min(quote expiry, reservation hold deadline). */
+    expiresAt: z.number().int().positive(),
+    purpose: z.enum(["rental_activation", OPTIN_PURPOSE]),
+    createdAt: z.number().int().positive(),
+    /**
+     * Task 005.4: the facilitator's fee payer from the quote (x402 `extra.feePayer`). When set, the
+     * transaction is a sponsored group and the payer pays 0 ALGO in fees. Optional: absent from the
+     * canonical JSON (and so from the hash) when not used.
+     */
+    feePayer: Address.optional(),
+  })
+  .superRefine((i, ctx) => {
+    if (i.purpose === "rental_activation") {
+      // unchanged rule for payments: a strictly positive amount
+      if (!BaseUnits.safeParse(i.amount).success) ctx.addIssue({ code: "custom", message: "payment amount must be positive" });
+      return;
+    }
+    // asset_optin: amount exactly 0, to self, no fee payer, fixed provider/rental markers
+    if (i.amount !== "0") ctx.addIssue({ code: "custom", message: "opt-in amount must be 0" });
+    if (i.recipient !== i.payer) ctx.addIssue({ code: "custom", message: "opt-in receiver must be the account itself" });
+    if (i.feePayer !== undefined) ctx.addIssue({ code: "custom", message: "opt-in has no fee payer" });
+    if (i.providerUrl !== OPTIN_PROVIDER_URL || i.rentalId !== OPTIN_RENTAL_ID) {
+      ctx.addIssue({ code: "custom", message: "opt-in intent must use the opt-in markers" });
+    }
+  });
 export type PaymentIntent = z.infer<typeof PaymentIntent>;
 
 /** The provider's quote for this payment, taken from its x402 PAYMENT-REQUIRED requirements. */
@@ -131,6 +161,45 @@ export function buildIntent(args: {
       ...(q.feePayer ? { feePayer: q.feePayer } : {}),
     },
     nowSec,
+  );
+}
+
+/**
+ * Build an `asset_optin` intent for `account` (PR #10). paymentId is deterministic per (asset,
+ * account, attempt) so that a re-run finds the journaled record and recovers it instead of signing;
+ * a new attempt number is used only after every earlier attempt was rejected WITHOUT exposure.
+ */
+export const optInPaymentId = (account: string, asaId: string, attempt: number) => `optin-${asaId}-${account}-${attempt}`;
+export function buildOptInIntent(args: {
+  account: string;
+  network: string;
+  asaId: string;
+  attempt: number;
+  nowSec: number;
+  ttlSec: number;
+}): PaymentIntent {
+  if (!Number.isInteger(args.attempt) || args.attempt < 1 || args.attempt > 1000)
+    throw new IntentError("INTENT_INVALID", "opt-in attempt out of range");
+  if (!Number.isInteger(args.ttlSec) || args.ttlSec < 1 || args.ttlSec > 3600)
+    throw new IntentError("INTENT_INVALID", "opt-in ttl out of range");
+  const id = optInPaymentId(args.account, args.asaId, args.attempt);
+  return validateIntent(
+    {
+      version: PAYMENT_INTENT_VERSION,
+      paymentId: id,
+      requestId: id,
+      rentalId: OPTIN_RENTAL_ID,
+      providerUrl: OPTIN_PROVIDER_URL,
+      network: args.network,
+      payer: args.account,
+      recipient: args.account,
+      asset: { asaId: args.asaId },
+      amount: "0",
+      expiresAt: args.nowSec + args.ttlSec,
+      purpose: OPTIN_PURPOSE,
+      createdAt: args.nowSec,
+    },
+    args.nowSec,
   );
 }
 

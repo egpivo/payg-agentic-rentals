@@ -7,7 +7,8 @@
 //   4. the current policy is the authorized policy (same hash) and its static rules still pass
 //   5. (Task 005.4) the transaction plan is the authorized one (planHash = authorization.txnHash)
 //      and its BYTES decode to exactly the intent's payment (validatePaymentGroup), including
-//      lastValid ≤ the intent expiry bound
+//      lastValid ≤ the intent expiry bound; for an `asset_optin` intent (PR #10) the bytes must be
+//      exactly the 0-amount self opt-in allowed by policy.assetOptIn (validateOptInPlan)
 // Only then is the backend asked to sign exactly those unsigned bytes. Its output must be a signed
 // transaction whose inner bytes are identical to them, with the authorized txId; anything else is
 // an ambiguous outcome (a signature over something exists). Key material never passes through this module; a
@@ -24,9 +25,10 @@ import {
   submissionGroup,
   TxnError,
   type TxnLimits,
+  validateOptInPlan,
   validatePaymentGroup,
 } from "./algorand.ts";
-import { IntentError, intentHash, type PaymentIntent, validateIntent } from "./intent.ts";
+import { IntentError, intentHash, OPTIN_PURPOSE, type PaymentIntent, validateIntent } from "./intent.ts";
 import { type Authorization, loadPolicySnapshot, type PolicySource, staticViolations } from "./policy.ts";
 
 export interface SignedPayment {
@@ -146,7 +148,15 @@ export class GuardedSigner {
       throw new SignerError("TXN_ALTERED", "transaction differs from the authorized transaction");
     }
     try {
-      validatePaymentGroup(plan, valid, this.nowSec(), this.limits);
+      if (valid.purpose === OPTIN_PURPOSE) {
+        // PR #10: opt-in bytes validated against the CURRENT (authorized) policy's opt-in fee cap.
+        // staticViolations above already refused an opt-in when policy.assetOptIn is absent.
+        const cap = snap.policy.assetOptIn;
+        if (!cap) throw new TxnError("TXN_WRONG_TYPE", "opt-in is not permitted by the policy");
+        validateOptInPlan(plan, valid, this.nowSec(), BigInt(cap.maxFee));
+      } else {
+        validatePaymentGroup(plan, valid, this.nowSec(), this.limits);
+      }
     } catch (e) {
       if (e instanceof TxnError && e.code === "TXN_INTENT_EXPIRED") throw new SignerError("INTENT_EXPIRED", "intent has expired");
       throw new SignerError("TXN_INVALID", `transaction rejected by the signer (${e instanceof TxnError ? e.code : "TXN_MALFORMED"})`);

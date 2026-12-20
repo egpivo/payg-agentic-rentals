@@ -203,3 +203,5 @@ export function isDefinitivelyAbsent(args: {
   if (args.nodeRound === null || args.indexerRound === null) return false;
   return args.nodeRound > args.lastValid && args.indexerRound > args.lastValid;
 }
+
+export * from "./composition.ts";
