@@ -627,3 +627,62 @@ Scope limited to four blockers on PR #4 (owner master plan, Track A).
 - C3-F2: customer refund and component releases are independent durable obligations. Deadline → `REFUND_DUE` (no more RECOVERY_REQUIRED gate; legacy records moved by RECOVERY_RESOLVED without release gate). New `accounting_entries` table (`customer_refund_owed`, `customer_refund_settled`, `agency_loss`). Domain helpers `customerRefundStatus`, `componentReleaseStatus`; view fields `composite.refund.status`, `composite.releases[]` (additive).
 - Tests: new `apps/composite-provider/test/remediation-i1-c3f.test.ts` (L1 primitive rotate via the composite client; L2 component recovery, customer rotation, 409 matrix, concurrency, nested composite preview; C3-F2 independence, evidence, crash/same txId, agency loss, restart, legacy record). Two superseded `remediation-c3.test.ts` cases removed (moved); domain deadline tests updated. L3 recursion tests: to be added on PR #12.
 - Mocks and loopback only: no testnet.env, keys or keystores read; no Algod/Indexer/Facilitator; no real signature or transaction. Not merged.
+
+## Task 007.4 — Rentals of Rentals, depth two (Gate C4) (2026-12-19)
+- Branch `feat/rentals-of-rentals`, stacked on `feat/composite-provider` (PR #11, head `e5cd487`, CI 50439990394 / 50439952882). Draft PR; do not merge without owner authorization.
+- New `apps/composite-provider/test/gate-c4.test.ts` (7 tests). Media Campaign → {Event Production → {Venue, AV, Livestream}, Ads}; both composites run the same Composite Provider code; the hierarchy comes only from config. Covers:
+  - ordinary-protocol discovery and reservation;
+  - recursive acquisition (exactly one rental per provider);
+  - nested hold and access windows with skew;
+  - two-level forwarding;
+  - release to every primitive;
+  - cycle (`CYCLE`) and depth (`DEPTH_EXCEEDED`) rejection, with no holds;
+  - leaf loss while ACTIVE (REFUND_DUE at both levels, fail closed);
+  - crash and restart at the outer and inner level (no duplicate payment);
+  - refused leaf hold (no payment, all holds cancelled);
+  - no-lost-obligation invariant.
+- No changes to 007.3 production code were needed: depth two exposed no generic bug.
+- Docs: `composite-provider.md` §Depth two (Gate C4 evidence table), `docs/operations/ror-demo.md` (mock-only runbook), roadmap rows 007.3 and 007.4.
+- No live network, secrets, wallets, funding or transactions.
+
+## PR #12 remediation — C4-P2-1, C4-P2-2 (2026-12-20)
+- Branch `feat/rentals-of-rentals` (PR #12, draft). `origin/feat/composite-provider` (`9b0d3c7`, the PR #11 remediation) was merged forward with a normal merge: no rebase, no history rewrite, nothing merged into `main`. The audit-log and roadmap conflicts were resolved by keeping both entries.
+- Behaviour taken over from #11: `RECOVERY_REQUIRED`, `ACQUISITION_DEADLINE`/`RECOVERY_RESOLVED`, unknown-after-signing (202), 0600 `<path>.key`, and write-ahead `MockRefunds`. In `gate-c4.test.ts` case 8b, the "≠ 200" expectation was tightened to "202 and ACQUIRING, component payment `unknown`, no refund decided". No assertion was weakened.
+- C4-P2-1 (manifest binding):
+  - `component_links.bound_ref_hash` and `bound_manifest_id` are persisted at reservation (`quoteHash(ComponentRef)` and the nested manifestId).
+  - `revalidateComponent` (`catalog.ts`) re-discovers a component and compares it with the bound values. It runs before any component is reserved (on a change, nothing is reserved and the customer gets `409 MANIFEST_CHANGED`/`QUOTE_CHANGED`), before anything is signed for a composite component (a change is definitive and nothing is signed), and before access (`ACQUIRING→ACTIVE`, every forward, every `ACTIVE` reconcile). A change after payment leads to `DEGRADED→REFUND_DUE` with release obligations. An unverifiable binding fails closed with no state change.
+  - The depth, component, leaf and `resaleAllowed` checks are kept: the bound manifest is re-validated.
+  - The cycle and self-reference checks now compare `providerIdentityKey` (loopback aliases and the trailing hostname dot are normalised).
+- C4-P2-2 (propagation, polling only):
+  - `observeEx` requires a bound composite component's view to carry the bound `composite.manifestId` and a consistent `composite.state`. Otherwise the component is `UNOBSERVABLE`: access is denied and nothing degrades.
+  - An inner `DEGRADED`/`REFUND_*`/`RECOVERY_REQUIRED`/... counts as lost backing, so the outer goes to `REFUND_DUE`.
+  - Reconcile now re-observes `ACTIVE` composites, so a loss is reflected within one interval per level even without traffic.
+  - The outer view shows `components[].innerComposite`.
+  - Refund completion stays per level and needs its own evidence.
+  - Latency and limitations are documented in `composite-provider.md` §State propagation and `ror-demo.md`.
+- Tests:
+  - New `apps/composite-provider/test/remediation-c4.test.ts` (9): binding persisted; change before reservation → rejected, no hold, no payment; restart with the same manifest → OK; change while HELD → the inner is never paid, refund owed, obligations kept; change while ACTIVE → 403, refund, release obligations; inner unreachable → 503, no false refund; leaf unknown → denied; inconsistent view → fail closed; inner REFUND_DUE → outer reflects it via reconcile, with no false refund completion.
+  - New domain tests (3) for the identity normalisation.
+  - A mutation check (binding check and inner-loss mapping disabled) makes the new tests fail.
+- No live network, no secrets or keys read, no real signatures, no PR merged.
+## PR #12 remediation — C4-F1 manifest/quote separation + L3 recursive token recovery (owner Decisions 1 and 3) (2026-12-20)
+- Branch `feat/rentals-of-rentals` (PR #12, draft). `origin/feat/composite-provider` (`1b692fc`: PR #11 with I-1/C3-F1/C3-F2, containing PR #9) merged with a normal merge (no rebase, no force). Conflicts were in `orchestrator.ts` (header + constants), the roadmap and this log; both behaviours were kept. C4-P2-1/2 (bound_ref_hash, bound_manifest_id, revalidateComponent, inner-loss mapping) run on PR #11's state machine (deadline → `REFUND_DUE`; `RECOVERY_REQUIRED` legacy only).
+- C4-F1, three separately versioned parts:
+  - The **composition manifest** has `manifestId` (full content, unchanged) plus `manifestHash` over material fields only. Per component these are provider, resource, role, duration, hold, payTo, `resaleAllowed`, depth/path/leaves and the nested material hash (recursive).
+  - The **component quote** covers amount, currency, durationSec, quoteId and expiry; expiry = min(published, fetch time + `composition.quoteTtlSec`, default 60). A composite publishes `manifestHash`, `quoteId` and `quoteExpiresAt`.
+  - The **reservation commitment** binds manifestHash, the component quote hashes, the price and the customer authorization (`commitmentHash`). It is stored in the new `reservation_commitments` table and the `reservation.committed` event. The new `issued_quotes` table keeps every customer quote, and new link columns `bound_material_hash`, `bound_nested_manifest_hash` and `bound_quote` were added.
+  - Rules before payment: every new reservation refreshes the quotes. A material change gives `409 MANIFEST_CHANGED` and is not adopted at runtime. A harmless update with the same total price is accepted. A total price change gives `409 QUOTE_CHANGED` with the new quote, and the customer re-authorizes. An expired or unknown quote gives `QUOTE_EXPIRED` / `QUOTE_CHANGED`. The optional cost-plus pricing is `markup`.
+  - Rules after payment: re-validation covers material identity only. The committed component price is a ceiling: a higher 402 is never signed (`PRICE_ABOVE_COMMITMENT`, then refund and release). A lower 402 is paid, and the customer price is unchanged. The customer price must equal the commitment (preflight and claim).
+  - `RentalService` gains `replaceResource` and `priorReservation` (additive).
+- Existing tests: three cases in `remediation-c4.test.ts` changed the inner composite PRICE to simulate a manifest change. Under Decision 3 a price change is a quote change, so they now use a MATERIAL change (`resaleAllowed: false`). The "change before reservation" case now asserts that no customer rental exists at all; this check is stronger than before. No safety assertion was removed.
+- New tests:
+  - `remediation-c4f1.test.ts` (13): harmless update; fixed-price absorb; price change → refused, then re-authorized; expired/unknown quote; expired nested quote; three material changes; nested structure change vs nested price change; manifest change after payment; price above / below the commitment after payment; journal hashes.
+  - `recovery-l3.test.ts` (1, L3): lost leaf reply under B and lost B reply under A, both recovered by rotation; customer rotation; wrong/missing renter at every level; one sign/settle per payment; no token logged.
+  - Mutation checks (authorization price check disabled; price included in the material hash) make the C4-F1 tests fail.
+- Mocks and loopback only: no testnet.env, keys or keystores read; no Algod/Indexer/Facilitator; no real signature or transaction. Nothing merged; Gate E1 not authorized.
+
+## Task 009S — PR #12 replacement from clean main (2026-12-20)
+
+- Order executed with owner authorization: #10 merge commit `54d526b` (main CI 50572239390 ✔), #9 merge commit `2d01b71` (50572566525 ✔), #11 squash `aecde92` (50572999671 ✔; tree identical to the #11 head `d329f2d`; the non-building `a1ffef8` is not in `main`).
+- PR #12 (`feat/rentals-of-rentals`, `19ea61f`) still carries #11's unsquashed ancestry (`e5cd487`, `9b0d3c7`, `a1ffef8`, `1b692fc`). Its own changes are exactly `git diff 1b692fc 19ea61f` (20 files). That diff was applied onto `main` `aecde92` as branch `feat/rentals-of-rentals-v2`, with no force-push or rewrite of the shared branch. Only conflict: this audit log, rebuilt as main's log plus #12's entries (no duplicates).
+- Check: every file under `apps/`, `packages/`, `config/` and the package manifests matches `19ea61f`, except `apps/rental-mcp/**`, which carries the #10 changes now on `main`. So the #11 changes are not duplicated.

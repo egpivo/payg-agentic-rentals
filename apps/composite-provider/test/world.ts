@@ -205,8 +205,8 @@ export class World {
     };
     const cfg = parseCompositeConfig(cfgRaw, { [raw.introspectSecretEnv]: secret }, `${example}.example.json`);
     const { facilitator, chain } = mockNetwork(this.clock);
-    const build = (faults?: CompositeDeps["faults"]) =>
-      createCompositeProvider(cfg, {
+    const build = (faults?: CompositeDeps["faults"], c = cfg) =>
+      createCompositeProvider(c, {
         facilitator,
         chain,
         clock: this.clock.now,
@@ -240,11 +240,22 @@ export class World {
       },
       down: () => server.stop(),
       up: () => server.start(),
-      /** Simulated crash + restart: the process state is lost, the DB files are kept. */
-      async restart() {
+      /**
+       * Simulated crash + restart: the process state is lost, the DB files are kept. With
+       * `resourceOverrides` the provider comes back with a CHANGED configuration (e.g. a new price,
+       * hence a new manifest) on the same URL, payTo and DB.
+       */
+      async restart(restartOpts: { resourceOverrides?: Record<string, unknown> } = {}) {
         await server.stop();
         holder.provider.close();
-        holder.provider = await build(undefined);
+        const c = restartOpts.resourceOverrides
+          ? parseCompositeConfig(
+              { ...cfgRaw, resources: cfgRaw.resources.map((r: any) => ({ ...r, ...restartOpts.resourceOverrides })) },
+              { [raw.introspectSecretEnv]: secret },
+              `${example}.example.json`,
+            )
+          : cfg;
+        holder.provider = await build(undefined, c);
         await server.start();
         return holder.provider;
       },

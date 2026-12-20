@@ -278,6 +278,24 @@ export class RentalService {
     return ok(200, { ...r, available: r.available && occ.available, occupiedUntil: occ.occupiedUntil });
   }
 
+  /**
+   * C4-F1: replace the published terms of an existing catalogue entry (a composite refreshes its
+   * customer quote). Only NEW reservations use them: a reservation keeps the amount it recorded.
+   */
+  replaceResource(r: Resource): void {
+    if (!this.catalog.has(r.resourceId)) throw new Error(`unknown resource ${r.resourceId}`);
+    this.catalog.set(r.resourceId, r);
+  }
+
+  /** C4-F1: the rental an idempotent reserve replay (same agentRef + idempotencyKey) would return, if any. */
+  priorReservation(agentRef: string, idempotencyKey: unknown): string | null {
+    if (typeof idempotencyKey !== "string") return null;
+    const row = this.db
+      .prepare("SELECT rental_id FROM rentals WHERE agent_ref = ? AND idempotency_key = ?")
+      .get(agentRef, idempotencyKey) as Row | undefined;
+    return row ? (row.rental_id as string) : null;
+  }
+
   // ---------------------------------------------------------------- reserve
   /**
    * Reserve with a client-generated renterKey (Task 005.1): 32 random bytes, base64url (43 chars,
