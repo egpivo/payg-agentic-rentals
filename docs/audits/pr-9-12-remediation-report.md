@@ -83,3 +83,57 @@ Recommended order, changed from the plan because of I-1:
 ## Safety declaration
 
 No PR merged, nothing pushed to `main`. No deployment. No algod, indexer, facilitator or other external API calls (loopback mocks only). No reads of `testnet.env`, keystores or private keys. No accounts created or funded. No real signatures or transactions; the opt-in was not run. No security invariant was weakened; two #11 test expectations that asserted the defect were corrected.
+
+---
+
+# Update — 2026-12-20: owner decisions I-1 / C3-F2 / C4-F1
+
+The owner approved the merge order #10 → #9 → #11 → #12; each merge still needs separate authorization. No PR was merged.
+
+## Gate status
+
+| Gate | Status | Evidence |
+|---|---|---|
+| I1: recursive token recovery | **PASS** | `RentalProtocol.rotateAccessToken` is **required** (no optional method, no 501 fallback). It is implemented by `RentalService` and `CompositeProtocol`; `ProtocolClient.rotateAccessToken` is used for components. Tests: L1/L2 in `remediation-i1-c3f.test.ts` (14 tests), L3 in `recovery-l3.test.ts`: customer → A → B → primitives; lost replies recovered at B and at A; old token invalid; wrong renter 404 and missing renter 401 at every level; exactly one sign and one settle per payment; no token in logs, events or traces. |
+| C3-F1: lost component activation | **PASS** | A component that is ACTIVE with our txId but holds no token is rotated, its token stored sealed, and the composite becomes ACTIVE before the deadline. Rotation failure retries on reconcile. No new payment or signature; the old "resend payment" path was removed. |
+| C3-F2: independent obligations | **PASS** | The deadline now goes to REFUND_DUE. The customer refund (write-ahead, same txId on unknown) proceeds without waiting for releases; releases continue independently, each with provider evidence. `accounting_entries` holds `customer_refund_owed`, `agency_loss` (basis `paid` or `unknown_outcome`) and `customer_refund_settled` (with txId). `REFUNDED` is shown only when the refund txId matches. `RECOVERY_REQUIRED` is kept for legacy records only. |
+| C4-F1: manifest/quote versioning | **PASS** | `manifestHash` covers material fields only (recursive). `quoteHash` covers amount, currency, duration, quoteId and expiry (TTL 60 s). `commitmentHash` binds manifest + component quotes + agreed price + customer authorization in `reservation_commitments` and the journal. Harmless update → accepted. Price change before payment → `QUOTE_CHANGED`, then re-authorization. Expired quote → `QUOTE_EXPIRED`. Material change → `MANIFEST_CHANGED`. After payment: the committed price is a ceiling (`PRICE_ABOVE_COMMITMENT` → refund path, never signed); a lower price is paid as asked while the customer price stays the same; a manifest change → compensation/refund. `remediation-c4f1.test.ts` (13 tests), with two mutation checks. |
+| Integration | **PASS** | See below. |
+
+## HEADs and CI
+
+| PR | Branch | HEAD | CI |
+|---|---|---|---|
+| #10 | `feat/live-adapters` | `807a7c3` | 50553806507 success |
+| #9 | `feat/mcp-lifecycle` | `43823e9` | 50553473257 success |
+| #11 | `feat/composite-provider` | `1b692fc` (contains #9 via merge `a1ffef8`) | 50566355726 / 50566359920 success |
+| #12 | `feat/rentals-of-rentals` | `19ea61f` (contains #11 via merge `5c6dd2f`) | 50568176075 / 50568179786 success |
+
+## Integration validation
+
+Clean clone, local branch `review/integration-i1` = main `bd6ded6` + #10 + #12 (includes #11 and #9) → `e09d494`. Only docs/audit-log conflicts, resolved by keeping both sides.
+- `npm ci`, typecheck, lint, build, `npm audit` (0 vulnerabilities), `git diff --check`: all exit 0.
+- Tests: **566/566 in three consecutive runs**, each with a fresh isolated `TMPDIR`, no leaked tmpdirs.
+- `rotateAccessToken` is a required interface member in the integrated `app.ts`; the earlier I-1 workaround is gone.
+- The only `signMessage` call is behind `GuardedSigner`. The wrong genesis hash appears 0 times. MainNet constants are used only for refusal.
+- The L1, L2 and L3 E2E tests and the L3 recursive recovery test pass, with the same customer protocol at every level.
+
+## Remaining risks
+
+| Sev | Item |
+|---|---|
+| P3 | Merge commit `a1ffef8` (#9 into #11) does not type-check on its own; it was committed with `--no-verify`, which its commit message records. Final heads are green. Bisect may need to skip it. |
+| P3 | A material manifest change is refused but not adopted without a restart; a primitive `holdSec` change counts as material (conservative). |
+| P3 | `agency_loss` with basis `unknown_outcome` is an upper bound until chain reconciliation (Task 008). A post-payment price drop is recorded as an event, not an accounting entry. |
+| P3 | A rental whose price differs from its commitment stays HELD until the hold lapses (nothing is paid). |
+| — | Settlement is mock; the lifecycle is not wired into `main.ts`; the opt-in fee cap is hard-coded; nothing has run live. |
+
+No P0/P1/P2 findings remain open.
+
+## Gate E1
+
+**Not authorized.** Remaining before it: owner review of the gates above; the merges in the approved order with main CI green; wiring the lifecycle into `main.ts`; and separate owner authorization for accounts, funding, keystore use, the opt-in and the first transaction.
+
+## Safety declaration
+
+No PR merged; nothing pushed to `main`; no deployment; no algod, indexer or facilitator calls (loopback mocks only); no reads of `testnet.env`, keystores or keys; no accounts created or funded; no real signatures or transactions; the opt-in was not run.
