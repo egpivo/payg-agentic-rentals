@@ -81,6 +81,9 @@ export function createApp({ service, introspectSecret, log }: AppOptions) {
       await service.payRenewal(c.req.param("renewalId"), c.req.header("X-Renter-Key"), c.req.header(HEADER_PAYMENT_SIGNATURE), c.req.url),
     ),
   );
+  app.post("/rentals/:rentalId/access-token/rotate", async (c) =>
+    send(c, await service.rotateAccessToken(c.req.param("rentalId"), c.req.header("X-Renter-Key"))),
+  );
   app.post("/rentals/:rentalId/release", async (c) =>
     send(c, await service.release(c.req.param("rentalId"), c.req.header("X-Renter-Key"))),
   );
