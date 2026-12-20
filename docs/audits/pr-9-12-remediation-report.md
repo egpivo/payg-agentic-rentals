@@ -137,3 +137,86 @@ No P0/P1/P2 findings remain open.
 ## Safety declaration
 
 No PR merged; nothing pushed to `main`; no deployment; no algod, indexer or facilitator calls (loopback mocks only); no reads of `testnet.env`, keystores or keys; no accounts created or funded; no real signatures or transactions; the opt-in was not run.
+
+---
+
+# Task 009R — Git integration audit (2026-12-20)
+
+## 1. Root cause of `a1ffef8`
+
+`a1ffef8` (parents `9b0d3c7` = PR #11, `43823e9` = PR #9) was reproduced in a clean worktree after `npm ci`:
+
+```
+apps/rental-server/src/app.ts(85,27): error TS2339: Property 'rotateAccessToken' does not exist on type 'RentalProtocol'.
+```
+
+That is the only error, but it also makes `build` fail (exit 2). Tests pass (477/477) because tsx does not type-check.
+
+**Cause:** a **semantic merge conflict** that was resolved incompletely in the merge commit. It is not a textual mistake.
+- PR #11 introduced the abstraction `RentalProtocol`. `app.ts` now types its service as that interface, implemented by `RentalService` and `CompositeProtocol`.
+- PR #9 added `RentalService.rotateAccessToken` plus a route that calls it through the concrete service.
+- The textual resolution kept #9's route, but the interface member, and the `CompositeProtocol` implementation the member then requires, were deferred to the next commit `1b692fc`.
+
+Classification against the investigation list:
+- **Interface mismatch:** yes.
+- **Incomplete conflict resolution / missing subsequent change:** yes, deliberate (`--no-verify`, recorded in the commit message).
+- **Incorrect intermediate branch state:** a consequence of the above.
+
+Experiment: adding only the interface member to the `a1ffef8` tree still fails, with TS2741/TS2420 because `CompositeProtocol` is missing `rotateAccessToken`. A correct merge therefore has to include the composite implementation as well. There is no one-line fix.
+
+## 2. Every PR commit checked
+
+Each commit from `origin/main` to the heads of #10, #11 and #12 (#9's commits are included through #11). For each one: checkout, `npm ci` whenever the lockfile changed, then typecheck, lint, build and the full test suite with an isolated `TMPDIR`.
+
+| Commit | Parents | typecheck | lint | build | tests |
+|---|---|---|---|---|---|
+| `6d1f1de` (#9) | `4d46b6a` | ok | ok | ok | 350/350 |
+| `43823e9` (#9 head) | `6d1f1de` | ok | ok | ok | 360/360 |
+| `d55f2d5` (#10) | `4d46b6a` | ok | ok | ok | 375/375 |
+| `807a7c3` (#10 head) | `d55f2d5` | ok | ok | ok | 390/390 |
+| `e5cd487` (#11) | `bd6ded6` | ok | ok | ok | 442/442 |
+| `9b0d3c7` (#11) | `e5cd487` | ok | ok | ok | 464/464 |
+| **`a1ffef8` (#11, merge of #9)** | `9b0d3c7` `43823e9` | **FAIL** | ok | **FAIL** | 477/477 |
+| `1b692fc` (#11 head) | `a1ffef8` | ok | ok | ok | 490/490 |
+| `14d6a9b` (#12) | `e5cd487` | ok | ok | ok | 449/449 |
+| `f0d4e48` (#12, merge of #11) | `14d6a9b` `9b0d3c7` | ok | ok | ok | 471/471 |
+| `8d24cb1` (#12) | `f0d4e48` | ok | ok | ok | 483/483 |
+| `5c6dd2f` (#12, merge of #11) | `8d24cb1` `1b692fc` | ok | ok | ok | 509/509 |
+| `19ea61f` (#12 head) | `5c6dd2f` | ok | ok | ok | 523/523 |
+
+**`a1ffef8` is the only failing commit.** All three other integration merges (`f0d4e48`, `5c6dd2f`, and the `4d46b6a` base) pass on their own.
+
+## 3. Is remediation necessary?
+
+The repository merges PRs with merge commits (for example `bd6ded6`, `478f035`, `4d46b6a`). A normal merge of #11 would therefore put `a1ffef8` into `main`'s history, leaving `main` with one non-building commit. It would never be on the first-parent line, but `git bisect` without `--first-parent` can land on it. Remediation is therefore **advisable, not safety-critical**: there is no runtime or security impact, and every PR head and the integration build cleanly.
+
+Options, smallest first. No history has been rewritten, as the restrictions require.
+
+| Option | What | Rewrite? | Result on `main` |
+|---|---|---|---|
+| **A (recommended)** | Merge #10 and #9 with merge commits as usual; merge **#11 and #12 with squash**. #9 is already on `main` by then, so the squash of #11 contains only #11's own changes. | No | `a1ffef8` never reaches `main`; every commit on `main` builds. The full history stays on the PR branches. |
+| B | Owner-approved rewrite of `feat/composite-provider`: replace `a1ffef8` with a merge whose resolution includes `RentalProtocol.rotateAccessToken` and the `CompositeProtocol` implementation, then replay `1b692fc`'s remaining changes and redo #12's merge `5c6dd2f`. Force-push #11 and #12 with lease. | **Yes (needs approval)** | Merge commits kept, every commit builds. Costs a re-review of rewritten SHAs and re-running CI. |
+| C | Keep it and document it. | No | One known non-building commit on `main`. Not recommended, and explicitly rejected by the owner ("do not simply mark the commit as bisect-skip"). |
+
+Integration-policy note for future work: a merge commit must contain the full semantic resolution (interface + implementations). `--no-verify` on a merge is not acceptable. The audit log records this.
+
+## 4. Integration evidence (unchanged heads)
+
+The heads were re-verified just before this audit: #10 `807a7c3`, #9 `43823e9`, #11 `1b692fc`, #12 `19ea61f`. They are identical to those validated in integration branch `e09d494` (main `bd6ded6` + #10 + #12 ⊇ #11 ⊇ #9): `npm ci`, typecheck, lint, build, **566/566 × 3 consecutive runs** with isolated `TMPDIR`s and no leaked tmpdirs, `npm audit` 0, `git diff --check` clean. CI on every head is green (run IDs above). The per-commit table in §2 adds 13 independent full-suite runs.
+
+## 5. Remaining risks
+
+- `a1ffef8`: resolved for `main` by Option A; Option B needs owner approval.
+- The P3 items listed in the earlier update are unchanged.
+
+## 6. Merge-readiness recommendation
+
+**Ready for owner merge authorization**, under Option A:
+1. #10 (merge commit), then check `main` CI;
+2. #9 (merge commit), then check `main` CI;
+3. #11 (**squash**), then check `main` CI;
+4. #12: retarget its base to `main` after #11 lands, **squash**, then check `main` CI.
+
+If the owner prefers merge commits throughout, approve Option B first. Gate E1 remains unauthorized.
+
+No PR merged, nothing pushed to `main`, no history rewritten, no wallet/key/keystore access, no external network.
