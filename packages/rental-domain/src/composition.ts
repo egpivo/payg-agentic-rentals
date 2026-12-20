@@ -209,6 +209,27 @@ export function providerIdOf(baseUrl: string, payTo: string): ProviderId {
   return `${u.protocol}//${u.hostname.toLowerCase()}${port}${path}#${payTo}`;
 }
 
+/**
+ * Identity used for SELF_REFERENCE / CYCLE comparison (C4-P2-1 follow-up): the canonical
+ * providerId with host aliases folded — loopback names/addresses (localhost, 127.0.0.0/8, ::1)
+ * compare equal and a trailing dot on the hostname is ignored. Conservative: aliases can only
+ * make a cycle MORE likely to be detected. Unparseable ids compare by their raw string.
+ */
+export function providerIdentityKey(id: string): string {
+  const i = typeof id === "string" ? id.lastIndexOf("#") : -1;
+  if (i <= 0) return String(id);
+  let u: URL;
+  try {
+    u = new URL(id.slice(0, i));
+  } catch {
+    return id;
+  }
+  let host = u.hostname.toLowerCase().replace(/\.$/, "");
+  if (host === "localhost" || host === "[::1]" || /^127\.\d+\.\d+\.\d+$/.test(host)) host = "loopback";
+  const port = u.port && u.port !== DEFAULT_PORTS[u.protocol] ? `:${u.port}` : "";
+  return `${u.protocol}//${host}${port}${u.pathname.replace(/\/+$/, "")}#${id.slice(i + 1)}`;
+}
+
 /** Deterministic JSON: sorted object keys, no whitespace. Rejects non-JSON values. */
 export function canonicalJson(v: unknown): string {
   if (v === null || typeof v === "boolean" || typeof v === "string") return JSON.stringify(v);
@@ -347,7 +368,8 @@ export function validateManifest(m: CompositionManifest, ctx: ValidationContext)
     const k = componentKey(c);
     if (seen.has(k)) err("DUPLICATE_COMPONENT", p);
     seen.add(k);
-    if (c.providerId === m.providerId) err("SELF_REFERENCE", `${p}.providerId`);
+    if (typeof c.providerId === "string" && providerIdentityKey(c.providerId) === providerIdentityKey(m.providerId))
+      err("SELF_REFERENCE", `${p}.providerId`);
     const d = c.declared;
     const depthOk = !!d && Number.isSafeInteger(d.depth) && d.depth >= 0 && Array.isArray(d.compositionPath);
     const l = d ? declaredLeaves(c) : Number.NaN;
@@ -377,7 +399,8 @@ export function validateManifest(m: CompositionManifest, ctx: ValidationContext)
       }
       maxDepth = Math.max(maxDepth, eff.depth);
       leaves += eff.leaves;
-      if (eff.compositionPath.includes(m.providerId)) err("CYCLE", `${p}.declared.compositionPath`);
+      const self = providerIdentityKey(m.providerId);
+      if (eff.compositionPath.some((x) => providerIdentityKey(x) === self)) err("CYCLE", `${p}.declared.compositionPath`);
     }
     const q = c.quote;
     if (!q || !isValidAmount(q.amount)) {

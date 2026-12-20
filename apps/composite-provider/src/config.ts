@@ -38,8 +38,14 @@ const compositeResourceSchema = z
     resourceId: id,
     type: z.string().min(1).max(64),
     title: z.string().min(1).max(200),
-    /** Customer price for durationSec (base units); must cover the sum of component prices. */
-    price: baseUnits,
+    /** Fixed customer price for durationSec (base units); must cover the sum of component prices. */
+    price: baseUnits.optional(),
+    /**
+     * C4-F1: cost-plus pricing. When set, the customer price = sum of the current component quotes
+     * + markup, re-computed whenever a component quote is refreshed (a total-price change before
+     * payment requires a renewed customer authorization). Exactly one of price / markup.
+     */
+    markup: baseUnits.optional(),
     durationSec: z.number().int().positive(),
     /** Upper bound for the customer hold; the effective hold is nested inside every component hold. */
     holdSec: z.number().int().positive().max(3600),
@@ -50,7 +56,8 @@ const compositeResourceSchema = z
       .min(1)
       .refine((cs) => new Set(cs.map((c) => c.role)).size === cs.length, "duplicate role within one composite"),
   })
-  .strict();
+  .strict()
+  .refine((r) => (r.price === undefined) !== (r.markup === undefined), "exactly one of price / markup");
 
 export const compositeConfigSchema = z
   .object({
@@ -84,12 +91,14 @@ export const compositeConfigSchema = z
         obsWindowSec: z.number().int().positive().default(30),
         /**
          * C3-P2-2: max seconds a paid composite may stay ACQUIRING. Persisted per rental when
-         * acquisition starts; on expiry → RECOVERY_REQUIRED / REFUND_DUE (never ACTIVE).
+         * acquisition starts; on expiry → REFUND_DUE (C3-F2) (never ACTIVE).
          */
         acquisitionDeadlineSec: z.number().int().positive().max(86_400).default(120),
+        /** C4-F1: lifetime (s) of a quote this composite derives for a component or issues to a customer. */
+        quoteTtlSec: z.number().int().positive().max(3600).default(60),
       })
       .strict()
-      .default({ activationBudgetSec: 20, skewSec: 5, obsWindowSec: 30, acquisitionDeadlineSec: 120 }),
+      .default({ activationBudgetSec: 20, skewSec: 5, obsWindowSec: 30, acquisitionDeadlineSec: 120, quoteTtlSec: 60 }),
     /** Only "mock" exists in 007.3: Task 008 provides the real shared financial authority. */
     settlement: z.object({ mode: z.literal("mock") }).strict(),
     resources: z

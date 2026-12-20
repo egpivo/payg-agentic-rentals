@@ -31,6 +31,7 @@ import {
   openObligations,
   priceFor,
   projectState,
+  providerIdentityKey,
   providerIdOf,
   type Resource,
   refundLiability,
@@ -967,5 +968,31 @@ describe("Gate C1 review (items a–e)", () => {
     const back = transition(pending, { type: "REFUND_ABSENT", ownerApproved: true, cannotSettleEvidence: "lastValid passed" }, NOW);
     assert.deepEqual(back.supersededRefundTxIds, [{ txId: "RTX", evidence: "lastValid passed" }]);
     assert.equal(openObligations(back.obligations).filter((o) => o.kind === "refund_customer").length, 1);
+  });
+});
+
+describe("Cycle check compares normalized provider identities (C4-P2-1 follow-up)", () => {
+  test("loopback aliases compare equal; distinct hosts, ports and payTo do not", () => {
+    const a = providerIdOf("http://127.0.0.1:9000", ADDR("A"));
+    assert.equal(providerIdentityKey(a), providerIdentityKey(providerIdOf("http://localhost:9000/", ADDR("A"))));
+    assert.equal(providerIdentityKey(a), providerIdentityKey(providerIdOf("http://[::1]:9000", ADDR("A"))));
+    assert.equal(providerIdentityKey(SELF), providerIdentityKey(providerIdOf("https://COMPOSITE.example.", ADDR("A"))));
+    assert.notEqual(providerIdentityKey(a), providerIdentityKey(providerIdOf("http://127.0.0.1:9001", ADDR("A"))));
+    assert.notEqual(providerIdentityKey(a), providerIdentityKey(providerIdOf("http://127.0.0.1:9000", ADDR("B"))));
+    assert.notEqual(providerIdentityKey(SELF), providerIdentityKey(P("other")));
+  });
+  test("a path naming self through a host alias is a CYCLE", () => {
+    const self = providerIdOf("http://127.0.0.1:9000", ADDR("A"));
+    const alias = providerIdOf("http://localhost:9000", ADDR("A"));
+    const m = manifest({
+      providerId: self,
+      components: [{ ...leaf("p1", "a"), declared: { depth: 1, compositionPath: [P("p1"), alias] } }],
+      price: "1000",
+    });
+    assert.ok(codes(m).includes("CYCLE"));
+  });
+  test("a component naming self through a trailing-dot alias is SELF_REFERENCE", () => {
+    const alias = providerIdOf("https://composite.example.", ADDR("A"));
+    assert.ok(codes(manifest({ components: [{ ...leaf("x", "a"), providerId: alias }], price: "1000" })).includes("SELF_REFERENCE"));
   });
 });

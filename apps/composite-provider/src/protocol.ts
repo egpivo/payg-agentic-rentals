@@ -12,8 +12,9 @@ import {
   refundLiability,
 } from "@payg/rental-domain";
 import { fail, type HttpResult, ok, type RentalProtocol, type RentalService, sha256 } from "@payg/rental-server";
-import type { CatalogEntry } from "./catalog.ts";
+import { type CatalogEntry, type CompositeQuote, commitmentOf, quoteHash } from "./catalog.ts";
 import type { Orchestrator } from "./orchestrator.ts";
+import type { QuoteBook, Refresh } from "./quotes.ts";
 import type { CompositeStore } from "./store.ts";
 
 const ACQUIRING_LIKE = ["SETTLING", "UNKNOWN", "ACQUIRING"];
@@ -24,13 +25,65 @@ export class CompositeProtocol implements RentalProtocol {
     private readonly orch: Orchestrator,
     private readonly store: CompositeStore,
     private readonly catalog: Map<string, CatalogEntry>,
+    private readonly quotes?: QuoteBook,
   ) {}
 
-  listResources() {
+  /** C4-F1: published resources carry manifestHash + the current (non-expired when possible) quote. */
+  async listResources() {
+    if (this.quotes) for (const id of this.catalog.keys()) await this.quotes.current(id);
     return this.inner.listResources();
   }
-  getResource(resourceId: string) {
+  async getResource(resourceId: string) {
+    if (this.quotes && this.catalog.has(resourceId)) await this.quotes.current(resourceId);
     return this.inner.getResource(resourceId);
+  }
+
+  /** Public view of a customer quote (what a customer authorizes by naming its quoteId). */
+  private quoteView(q: CompositeQuote | undefined) {
+    return q
+      ? {
+          quoteId: q.quoteId,
+          price: q.price,
+          asset: q.asset,
+          durationSec: q.durationSec,
+          manifestHash: q.manifestHash,
+          expiresAt: q.expiresAt,
+        }
+      : null;
+  }
+
+  private refusal(r: Exclude<Refresh, { ok: true }>, resourceId: string): HttpResult {
+    const quote = this.quoteView(this.catalog.get(resourceId)?.quote);
+    if (r.reason === "PRICE_BELOW_COST")
+      return fail(409, "QUOTE_CHANGED", "component costs now exceed the composite price; not offered at this price", { quote: null });
+    return fail(409, r.reason, "the composite cannot be reserved on its validated terms; nothing was reserved or paid", {
+      ...(r.reason === "MANIFEST_CHANGED" ? {} : { quote }),
+    });
+  }
+
+  /**
+   * C4-F1 customer authorization. Without `quoteId` the customer reserves at the published price
+   * (the 402 challenge states it before anything is paid). With `quoteId` the named quote must be
+   * one this composite issued, unexpired, for the same material manifest and the same total
+   * price; a new quoteId/expiry at the same price is a harmless update and is accepted.
+   */
+  private authorize(asked: unknown, current: CompositeQuote): HttpResult | null {
+    if (asked === undefined) return null;
+    const now = Math.floor(this.orch.clockNow());
+    const quote = this.quoteView(current);
+    if (typeof asked !== "string") return fail(400, "BAD_REQUEST", "quoteId must be a string");
+    const prev = this.store.issuedQuote(asked);
+    if (!prev || prev.resourceId !== current.resourceId)
+      return fail(409, "QUOTE_CHANGED", "unknown quote; re-authorize with the current quote", { quote });
+    if (prev.manifestHash !== current.manifestHash)
+      return fail(409, "MANIFEST_CHANGED", "the composition changed since this quote; nothing was reserved", { quote });
+    if (prev.expiresAt <= now) return fail(409, "QUOTE_EXPIRED", "the quote has expired; re-authorize with the current quote", { quote });
+    if (prev.price !== current.price)
+      return fail(409, "QUOTE_CHANGED", "the total price changed; re-authorize with the current quote", {
+        quote,
+        previousPrice: prev.price,
+      });
+    return null;
   }
 
   /** The composite's manifest plus every verified manifest below it (for the next level up). */
@@ -47,6 +100,21 @@ export class CompositeProtocol implements RentalProtocol {
 
   // ------------------------------------------------------------------ reserve
   async reserve(input: Record<string, unknown>, agentRef: string, renterKey: string | undefined): Promise<HttpResult> {
+    const resourceId = String(input.resourceId);
+    // C4-F1: a NEW reservation is made on refreshed quotes and the validated manifest. A replay of
+    // an earlier request (same agentRef + idempotencyKey) returns that reservation unchanged.
+    if (this.quotes && this.catalog.has(resourceId) && renterKey && !this.inner.priorReservation(agentRef, input.idempotencyKey)) {
+      const fr = await this.quotes.refresh(resourceId);
+      // UNREACHABLE: fall through on the last validated terms; the orchestrator re-checks every
+      // component before reserving it and refuses (fail closed) while one cannot be checked.
+      if (!fr.ok && fr.reason !== "UNREACHABLE") return this.refusal(fr, resourceId);
+      const q = this.catalog.get(resourceId)?.quote;
+      if (fr.ok && q) {
+        const denied = this.authorize(input.quoteId, q);
+        if (denied) return denied;
+      } else if (input.quoteId !== undefined)
+        return fail(409, "QUOTE_EXPIRED", "quotes cannot be refreshed right now; nothing was reserved", { quote: null });
+    }
     const res = this.inner.reserve(input, agentRef, renterKey);
     if (res.status !== 201 && res.status !== 200) return res;
     const body = res.body as { rentalId: string; holdUntil: number };
@@ -96,22 +164,69 @@ export class CompositeProtocol implements RentalProtocol {
           payTo: c.payTo,
           idempotencyKey: components[i].requestId,
           renterKey: randomBytes(32).toString("base64url"),
+          // C4-P2-1: bind this reservation to the quote / manifest validated at discovery.
+          boundRefHash: quoteHash(c.ref),
+          boundManifestId: c.ref.declared.manifestId ?? null,
+          // C4-F1: material identity and the committed component quote, separately.
+          boundMaterialHash: c.materialHash ?? null,
+          boundNestedManifestHash: c.nestedManifestHash ?? null,
+          boundQuote: c.quote ? JSON.stringify(c.quote) : null,
         })),
+        this.commitmentFor(rentalId, entry, input.quoteId),
       );
     }
     const rec = await this.orch.open(rentalId);
     if (rec.state !== "HELD") return this.unavailable(rentalId, rec);
     const peek = this.inner.peek(rentalId)!;
+    const c = this.store.commitment(rentalId);
     return ok(res.status, {
       ...body,
       holdUntil: peek.holdUntil,
-      composite: { manifestId: rec.manifestId, components: rec.components.length },
+      composite: {
+        manifestId: rec.manifestId,
+        components: rec.components.length,
+        ...(c ? { manifestHash: c.manifestHash, quoteId: c.quoteId, commitmentHash: c.commitmentHash } : {}),
+      },
     });
+  }
+
+  /** C4-F1: the reservation commitment (manifest hash + component quotes + price + authorization). */
+  private commitmentFor(rentalId: string, entry: CatalogEntry, askedQuoteId: unknown) {
+    if (!entry.quote || !entry.manifestHash) return undefined;
+    const c = commitmentOf({
+      rentalId,
+      resourceId: entry.resource.resourceId,
+      manifestId: entry.resource.manifestId,
+      manifestHash: entry.manifestHash,
+      compositeQuoteId: entry.quote.quoteId,
+      price: entry.manifest.price,
+      componentQuotes: entry.components.filter((x) => x.quote).map((x) => x.quote!),
+      authorization:
+        typeof askedQuoteId === "string"
+          ? { kind: "quote", customerQuoteId: askedQuoteId }
+          : { kind: "published_price", customerQuoteId: null },
+      committedAt: Math.floor(this.orch.clockNow()),
+    });
+    return {
+      manifestId: c.manifestId,
+      manifestHash: c.manifestHash,
+      quoteId: c.compositeQuoteId,
+      price: c.price,
+      commitmentHash: c.commitmentHash,
+      json: c,
+    };
   }
 
   private unavailable(rentalId: string, rec: CompositeRental): HttpResult {
     const l = this.store.get(rentalId)!;
     const owed = refundLiability(rec);
+    // C4-P2-1: a component that changed since discovery is reported explicitly.
+    const changed = this.store.events(rentalId).find((e) => e.event === "component.binding_rejected");
+    if (changed && rec.state === "REFUSED")
+      return fail(409, changed.detail.reason, "a component changed since discovery; reservation refused, nothing paid", {
+        rentalId,
+        component: changed.detail.role,
+      });
     return fail(409, "COMPONENT_UNAVAILABLE", "a backing resource is unavailable", {
       rentalId,
       unavailable: l.links.filter((x) => rec.components.find((c) => c.key === x.key)?.observed?.state !== "HELD").map((x) => x.role),
@@ -185,12 +300,25 @@ export class CompositeProtocol implements RentalProtocol {
     if (rec.exclusiveUntil !== null && body.exclusiveUntil !== null)
       body.exclusiveUntil = Math.min(body.exclusiveUntil, rec.exclusiveUntil);
     if (rec.state === "HELD" && rec.holdUntil !== null) body.holdUntil = Math.min(body.holdUntil, rec.holdUntil);
+    const commitment = this.store.commitment(rentalId);
     body.composite = {
       state: rec.state,
       manifestId: rec.manifestId,
+      ...(commitment
+        ? {
+            manifestHash: commitment.manifestHash,
+            commitment: { quoteId: commitment.quoteId, price: commitment.price, commitmentHash: commitment.commitmentHash },
+          }
+        : {}),
       components: l.links.map((x) => {
         const h = rec.components.find((c) => c.key === x.key);
-        return { role: x.role, observed: h?.observed?.state ?? null, paymentStatus: h?.paymentStatus ?? "none" };
+        const inner = (h?.observed as { compositeState?: string } | null | undefined)?.compositeState;
+        return {
+          role: x.role,
+          observed: h?.observed?.state ?? null,
+          paymentStatus: h?.paymentStatus ?? "none",
+          ...(inner ? { innerComposite: inner } : {}),
+        };
       }),
       obligations: rec.obligations.map((o) => ({ kind: o.kind, state: o.state, evidence: o.evidence })),
       refund: { liability: refundLiability(rec), txId: rec.refundTxId, status: customerRefundStatus(rec) },
