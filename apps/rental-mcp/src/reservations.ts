@@ -51,10 +51,17 @@ const DEFINITIVE_REFUSALS = new Set([
   "INVALID_RENTER_KEY",
 ]);
 
-// Idempotency compares the CALLER's arguments. The payer is process identity, not an argument:
-// in mock payment mode (Task 010.1) every process has its own ephemeral key, so a retry after a
-// restart carries a different payer and must still replay the stored request (whose payer the
-// provider already holds). The stored request is always the one resent.
+// Reservation identity (Task 010.1 audit, see PR #16):
+// - The stable renter identity is the secrets home: one SecretsStore per (PAYG_MCP_HOME, provider
+//   URL) with a persistent, non-secret `agentRef` created once, plus a fresh renterKey per
+//   reservation. A requestId is looked up ONLY inside that store, and a record must carry the
+//   store's agentRef (checked below), so a different home/renter can never resolve it.
+// - At the provider, idempotency is (agentRef, idempotencyKey) and a replay must present the same
+//   renterKey; idempotencyKey and renterKey are random per reservation, never derived from requestId.
+// - Idempotency compares the CALLER's arguments. The payer is process identity, not an argument: in
+//   mock payment mode every process has its own ephemeral key. The STORED request (original payer)
+//   is the one resent, and activation builds the intent from it, so a new payer can neither change
+//   the reservation's terms nor pay for it (assertBinding refuses before signing).
 const sameRequest = (a: ReservationRequest, b: ReservationRequest) => a.resourceId === b.resourceId && a.durationSec === b.durationSec;
 const now = () => new Date().toISOString();
 const fromStore = (e: unknown, sent: boolean) => {
@@ -138,7 +145,12 @@ export class RentalAgent {
     try {
       [rec, existed] = await this.store.update((d) => {
         const found = d.reservations.find((r) => r.requestId === requestId);
-        if (found) return [structuredClone(found), true] as const;
+        if (found) {
+          // Stable identity binding: a stored reservation belongs to this store's renter identity.
+          if (found.agentRef !== d.agentRef || found.providerUrl !== this.store.providerUrl)
+            throw new StoreError("SECRETS_CORRUPT", "reservation is bound to another renter identity");
+          return [structuredClone(found), true] as const;
+        }
         const fresh: ReservationRecord = {
           requestId,
           providerUrl: this.store.providerUrl,

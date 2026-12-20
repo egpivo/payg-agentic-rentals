@@ -55,7 +55,6 @@ async function main() {
     for (const r of recovered) log.info("payment.recovered", { paymentId: r.paymentId, state: r.state, txId: r.txId });
   }
   const server = createMcpServer(agent, { capability: cfg.capability, log, redactor, lifecycle: runtime?.lifecycle });
-  await server.connect(new StdioServerTransport());
   log.info("mcp.started", {
     capability: cfg.capability,
     provider: cfg.providerUrl,
@@ -64,6 +63,7 @@ async function main() {
     payer: runtime?.payer ?? null,
     lifecycleTools: runtime !== null,
   });
+  await server.connect(new StdioServerTransport());
 }
 
 main().catch((e) => {

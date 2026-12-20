@@ -9,6 +9,7 @@
 // Ed25519 signature by its sender, paying exactly the required asset/amount to the required payTo.
 // Settle is idempotent per txId (a repeated settle returns the original evidence and is counted).
 // Evidence is deterministic: rounds are assigned sequentially from MOCK_FIRST_ROUND in settle order.
+import { createHash } from "node:crypto";
 import { appendFileSync } from "node:fs";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -31,6 +32,8 @@ export interface MockSettlement {
   amount: string;
   confirmedRound: number;
   roundTime: number;
+  /** sha256 of the base64 signed payment transaction exactly as received (byte-identity evidence). */
+  signedTxnSha256: string;
 }
 
 export interface MockFacilitatorOptions {
@@ -39,6 +42,12 @@ export interface MockFacilitatorOptions {
   /** Optional append-only JSONL file with every verify/settle decision. */
   evidenceFile?: string;
   nowSec?: () => number;
+  /**
+   * TEST/DRILL ONLY: hold every first-time settle until POST /_mock/release-settle. `onHeld` is
+   * called when a settle is parked (used to kill a client at a deterministic point). No sleeps.
+   */
+  holdSettle?: boolean;
+  onHeld?: (txId: string) => void;
 }
 
 type Check = { ok: true; s: Omit<MockSettlement, "seq" | "confirmedRound" | "roundTime"> } | { ok: false; reason: string };
@@ -71,6 +80,7 @@ function checkPayment(body: any): Check {
   return {
     ok: true,
     s: {
+      signedTxnSha256: createHash("sha256").update(String(inner.paymentGroup[i])).digest("hex"),
       txId: t.txId(),
       payer: t.sender.toString(),
       receiver: at.receiver.toString(),
@@ -114,6 +124,7 @@ export async function startMockFacilitator(opts: MockFacilitatorOptions) {
     if (opts.evidenceFile) appendFileSync(opts.evidenceFile, `${JSON.stringify({ kind, at: nowSec(), ...entry })}\n`, { mode: 0o600 });
   };
   const round = () => MOCK_FIRST_ROUND + ledger.size;
+  const held: (() => void)[] = [];
 
   const server = createServer(async (req, res) => {
     const url = new URL(req.url ?? "/", "http://127.0.0.1");
@@ -139,6 +150,12 @@ export async function startMockFacilitator(opts: MockFacilitatorOptions) {
           audit.settle.push(e);
           record("settle", e);
           return send(res, 200, { success: false, errorReason: c.reason, transaction: "", network: MOCK_NETWORK });
+        }
+        if (opts.holdSettle && !ledger.has(c.s.txId)) {
+          await new Promise<void>((resolve) => {
+            held.push(resolve);
+            opts.onHeld?.(c.s.txId);
+          });
         }
         const prior = ledger.get(c.s.txId);
         const settled = prior ?? { ...c.s, seq: ledger.size + 1, confirmedRound: round() + 1, roundTime: nowSec() };
@@ -182,6 +199,12 @@ export async function startMockFacilitator(opts: MockFacilitatorOptions) {
             ]
           : [];
         return send(res, 200, { "current-round": round(), transactions: txs });
+      }
+      // ---- drill control (mock only): release every held settle
+      if (req.method === "POST" && path === "/_mock/release-settle") {
+        const n = held.length;
+        for (const r of held.splice(0)) r();
+        return send(res, 200, { released: n });
       }
       // ---- audit (mock only)
       if (req.method === "GET" && path === "/_mock/evidence")
