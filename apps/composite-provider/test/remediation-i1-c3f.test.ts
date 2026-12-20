@@ -11,7 +11,7 @@
 // Levels: L1 = a primitive provider's rotate through the composite's protocol client;
 // L2 = a composite over primitives (component recovery + customer-facing rotation);
 // nested composite (outer → inner composite → primitives) recovery is included as a preview.
-// L3 (composite of composite of composite) is to be added on PR #12.
+// L3 (customer → composite → composite → primitives, both replies lost): recovery-l3.test.ts (PR #12).
 import assert from "node:assert/strict";
 import { afterEach, beforeEach, describe, test } from "node:test";
 import { newRenterKey } from "../../rental-server/test/helpers.ts";

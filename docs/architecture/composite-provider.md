@@ -194,6 +194,39 @@ A nested manifest is verified at discovery, but the inner provider can restart w
 - A restart of the inner composite with the **same** manifest changes nothing.
 - Cycle checks (`SELF_REFERENCE`, `CYCLE`) compare `providerIdentityKey` values: the canonical providerId with loopback aliases (`localhost`, `127.0.0.0/8`, `::1`) folded and a trailing hostname dot ignored. Before, they compared raw strings.
 
+### Manifest / quote / commitment versioning (C4-F1, owner Decision 3, 2026-12-20)
+
+C4-P2-1 bound everything to one hash, so a harmless price change refused or refunded a rental. The binding now has three separately versioned parts (`apps/composite-provider/src/catalog.ts`, `quotes.ts`):
+
+| Part | Identity | Covers | Excludes |
+|---|---|---|---|
+| **Composition manifest** | `manifestId` (full content, as before) + **`manifestHash`** (material fields only) | per component: providerId, resourceId, role, bought duration, holdSec, payTo, `resaleAllowed`, declared depth / compositionPath / leaves and, for a composite component, the nested **material** manifestHash (recursive); the composite's own providerId, resourceId, durationSec, settlement | prices, currency, quote ids and expiries, the composite price |
+| **Component quote** | `quoteId` (published by the component, or derived from the price terms) + `quoteHash` | amount, currency (network + asaId), durationSec, quoteId, `expiresAt` = min(published `quoteExpiresAt`, fetch time + `composition.quoteTtlSec`, default 60 s) | identity / structure |
+| **Reservation commitment** | `commitmentHash` | manifestId + manifestHash + customer quoteId + every component quote (with hash) + agreed price + customer authorization (`quote` with the named quoteId, or `published_price`) | — |
+
+A composite publishes `manifestHash`, `quoteId` and `quoteExpiresAt` on `GET /resources/:id`, so the next level up versions it exactly like a primitive. The customer price is either fixed (`price`) or cost-plus (`markup`: sum of current component quotes + markup).
+
+**Before customer payment**
+
+- Every NEW reservation first refreshes the component quotes (`QuoteBook.refresh`: full re-discovery through the ordinary protocol). A replay of an earlier request (same agentRef + idempotencyKey) returns that reservation unchanged.
+- **Material manifest change** (component swap / another payee, `resaleAllowed` withdrawn, changed structure or hold window, nested structure change) → `409 MANIFEST_CHANGED`, nothing reserved. The changed manifest is not adopted at runtime: every earlier quote for the old manifest is invalid, and the operator restarts the composite (full discovery and validation) to offer the new composition.
+- **Quote change with the same total price** (new quoteId or expiry; a component price change absorbed by a fixed composite price) → harmless: a new customer quote is issued, the reservation is accepted (also with the earlier, still valid quoteId) and bound to the refreshed component quotes.
+- **Total price change** → a customer naming its earlier `quoteId` gets `409 QUOTE_CHANGED` with `quote` (the new quote) and `previousPrice`; nothing is reserved. Reserving again with the new quoteId re-authorizes. A customer that names no quoteId reserves at the current published price, which the 402 challenge states before anything is paid.
+- **Expired quotes are never reused**: a named expired quote → `409 QUOTE_EXPIRED` with a fresh quote; an unknown quoteId → `409 QUOTE_CHANGED`; a component whose published quote has expired (e.g. an inner composite that cannot refresh) → `409 QUOTE_EXPIRED`. Costs above a fixed price → `409 QUOTE_CHANGED` (`quote: null`).
+- Immediately before each component is reserved the component is re-validated (`phase "pre"`): same material hash, same price and currency, quote not expired. A harmless update is re-bound (`component.quote_refreshed`). The component's reserve reply must not be priced above the commitment and (composite component) must carry the bound material `manifestHash`; otherwise the hold is unusable and the reservation is refused with release obligations. A nested `manifestId` change with the same material hash is re-bound (`component.manifest_version_rebound`).
+
+**After customer payment** (the commitment is fixed)
+
+- Component acquisition uses the committed `manifestHash`: a composite component is re-validated on material identity only (`phase "post"`; its price is fixed by the component rental already held). A material change → never paid; `REFUND_DUE` with the customer refund and release obligations (C3-F2).
+- The committed component price is a **ceiling**. A 402 asking more is never signed (`component.payment_refused`, `PRICE_ABOVE_COMMITMENT`) and goes to the existing compensation / refund path. A 402 asking **less** is paid as asked (`component.price_below_commitment`); the customer price stays the committed price and the difference stays with the agency.
+- The customer pays exactly the committed price: preflight and the payment claim refuse a customer rental or record whose price differs from the commitment.
+
+**Journal**: `reservation_commitments` (one row per rental, never updated) and the `reservation.committed` event carry manifestId, manifestHash, compositeQuoteId, every component quote and quoteHash, the price, the authorization and the commitmentHash. `issued_quotes` keeps every customer quote. `customer.payment_claimed` carries commitmentHash and manifestHash. Component links keep `bound_material_hash`, `bound_nested_manifest_hash` and `bound_quote`. `GET /rentals/:id` shows `composite.manifestHash` and `composite.commitment`. Rows written before C4-F1 keep the exact C4-P2-1 comparison. Evidence: `apps/composite-provider/test/remediation-c4f1.test.ts`.
+
+### Recursive token recovery at Level 3 (I-1 / C3-F1, PR #12)
+
+`apps/composite-provider/test/recovery-l3.test.ts`: customer → composite A → composite B → primitives. In one rental, B loses a primitive's activation reply and A loses B's. B recovers its leaf token by rotation (B becomes `ACTIVE`). A then recovers B's composite token through B's `rotateAccessToken` (A becomes `ACTIVE`). The customer rotates A's token, and the old token is invalid at once. A wrong or missing renterKey is rejected at every level (404 / 401). Each payment has exactly one signature and one settlement, and no token appears in logs, composite events or provider traces.
+
 ### State propagation (C4-P2-2): polling, latency and limits
 
 There is no push or event channel between levels. The outer composite learns the inner state only by polling the ordinary `GET /rentals/:id` of its component rental:
@@ -212,7 +245,8 @@ Evidence: `apps/composite-provider/test/remediation-c4.test.ts`.
 
 - **Mock settlement only.** Secrets in the orchestration DB are encrypted (see §Secrets at rest), but the key file sits next to the DB by default. Task 008 replaces the payer and refunds with the shared financial authority.
 - **Refunds.** The default refund strategy is manual: a refund stays owed and visible (`composite.refund.liability`) until a strategy prepares, sends and verifies it. No real refund settlement exists yet.
-- **Lost component token.** Resolved by C3-F1 (token rotation, above). Level-3 recursive recovery tests are to be added on PR #12.
+- **Lost component token.** Resolved by C3-F1 (token rotation, above). Level-3 recursive recovery is tested in `recovery-l3.test.ts` (PR #12).
+- **Manifest / quote versioning (C4-F1).** A material manifest change is detected and refused, but never adopted at runtime: offering a new composition needs a restart (full discovery and validation). A reservation made while a component cannot be refreshed proceeds on the last validated terms only if every component re-validates right before it is reserved (fail closed otherwise). A lower component price after payment is kept by the agency; the customer price never changes after payment. The ceiling check reads the component's 402 challenge; a provider settling more than it asked is a facilitator-level matter (Task 008).
 - **Agency loss is an upper bound** for `unknown_outcome` component payments: a signed payment that never settled is still recorded; Task 008 (financial authority) reconciles it against chain evidence.
 - **Unknown component payment after a component rental ended.** If a component rental is observed `ENDED`/`EXPIRED` while our payment to it is unknown, the composite releases and refunds the customer; recovering a possibly-settled component payment from that provider is out of scope (Task 008).
 - **No renewals.** Composite renewals return `409 RENEWAL_NOT_SUPPORTED`.

@@ -7,6 +7,7 @@ import { type FetchLike, ProtocolClient } from "./client.ts";
 import type { CompositeInstance } from "./config.ts";
 import { type FaultHook, Orchestrator } from "./orchestrator.ts";
 import { CompositeProtocol } from "./protocol.ts";
+import { QuoteBook } from "./quotes.ts";
 import { type ComponentPayer, ManualRefundSettlement, MockComponentPayer, newMockPayerKey, type RefundSettlement } from "./settlement.ts";
 import { CompositeStore } from "./store.ts";
 
@@ -32,7 +33,7 @@ export async function createCompositeProvider(cfg: CompositeInstance, deps: Comp
   const store = new CompositeStore(orchestrationDbPath(cfg.dbPath), deps.clock, { secretsKeyFile: cfg.secretsKeyFile });
   let catalog: Map<string, CatalogEntry>;
   try {
-    catalog = await discover(cfg, client, margins);
+    catalog = await discover(cfg, client, margins, deps.clock());
     store.saveCatalog(
       [...catalog.values()].map((e) => ({ resourceId: e.resource.resourceId, manifestId: e.resource.manifestId, entry: e })),
     );
@@ -47,7 +48,7 @@ export async function createCompositeProvider(cfg: CompositeInstance, deps: Comp
         JSON.stringify(a.map((c) => [c.role, c.providerUrl, c.resourceId, c.durationSec]).sort());
       return (
         !!s &&
-        s.manifest.price === r.price &&
+        (r.markup !== undefined || s.manifest.price === r.price) &&
         s.manifest.durationSec === r.durationSec &&
         s.manifest.providerId === selfProviderId(cfg) &&
         same(s.components) === same(r.components)
@@ -88,10 +89,12 @@ export async function createCompositeProvider(cfg: CompositeInstance, deps: Comp
     margins,
     obsWindowSec: cfg.composition.obsWindowSec,
     acquisitionDeadlineSec: cfg.composition.acquisitionDeadlineSec,
+    quoteTtlSec: cfg.composition.quoteTtlSec,
     faults: deps.faults,
   });
   hooks.onActivationClaim = (rentalId, txId) => orchestrator.onActivationClaim(rentalId, txId);
-  const protocol = new CompositeProtocol(base.service, orchestrator, store, catalog);
+  const quotes = new QuoteBook(cfg, client, margins, deps.clock, catalog, store, base.service);
+  const protocol = new CompositeProtocol(base.service, orchestrator, store, catalog, quotes);
 
   const app = createApp({ service: protocol, introspectSecret: cfg.introspectSecret, log: deps.log });
   app.get("/resources/:resourceId/manifest", (c) => {
@@ -138,6 +141,7 @@ export async function createCompositeProvider(cfg: CompositeInstance, deps: Comp
     service: base.service,
     orchestrator,
     protocol,
+    quotes,
     payer,
     app,
     reconciler,

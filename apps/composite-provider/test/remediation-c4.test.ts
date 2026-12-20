@@ -14,8 +14,11 @@ import { type Composite, MockRefunds, type Primitive, World } from "./world.ts";
 const LEAVES = ["venue", "av", "livestream", "ads"] as const;
 type Leaf = (typeof LEAVES)[number];
 const INNER_ROLES = ["venue", "av", "livestream"] as const;
-/** A changed inner configuration: a different price is a different manifest (new manifestId). */
-const CHANGED = { resourceOverrides: { price: "150001" } };
+/**
+ * A MATERIAL change of the inner composite: it withdraws its resale permission. (C4-F1: a price
+ * change alone is a quote change, not a manifest change — see remediation-c4f1.test.ts.)
+ */
+const CHANGED = { resourceOverrides: { resaleAllowed: false } };
 
 let w: World;
 let p: Record<Leaf, Primitive>;
@@ -109,15 +112,14 @@ describe("PR #12 remediation — C4-P2-1 manifest binding", () => {
   test("inner manifest changes between discovery and reservation → MANIFEST_CHANGED, no hold, no payment", async () => {
     const inner = await buildInner();
     const outer = await buildOuter(inner);
-    const before = await innerManifestId(inner);
     await inner.restart(CHANGED);
-    assert.notEqual(await innerManifestId(inner), before, "the inner composite now publishes another manifest");
 
     const r = await outer.reserve();
     assert.equal(r.res.status, 409, JSON.stringify(r.body));
     assert.equal(r.body.error, "MANIFEST_CHANGED");
-    assert.equal(r.body.component, "event");
-    assert.equal(eventsOf(outer, r.body.rentalId, "component.binding_rejected")[0].detail.reason, "MANIFEST_CHANGED");
+    // C4-F1: the quote refresh before the reservation detects it: no customer rental at all.
+    assert.equal(r.body.rentalId, undefined);
+    assert.equal(rentalsAtComposite(outer), 0);
     // Nothing was reserved anywhere (the check runs before ANY component is reserved).
     assert.equal(rentalsAtComposite(inner), 0);
     for (const k of LEAVES) assert.equal(rentalsAt(p[k]), 0, `${k}: no hold`);

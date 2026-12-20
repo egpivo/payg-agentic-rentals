@@ -50,8 +50,9 @@ import {
   transition,
 } from "@payg/rental-domain";
 import { type Clock, fail, type HttpResult, type Logger, ok, type RentalService } from "@payg/rental-server";
+import { decodePaymentRequiredHeader } from "@x402/core/http";
 import type { CatalogEntry, Margins, Revalidation } from "./catalog.ts";
-import { OP_SEPARATOR, quoteHash, revalidateComponent } from "./catalog.ts";
+import { type ComponentQuoteVersion, DEFAULT_QUOTE_TTL_SEC, OP_SEPARATOR, quoteHash, revalidateComponent } from "./catalog.ts";
 import { classifyOutcome, type ProtocolClient } from "./client.ts";
 import type { ComponentPayer, RefundSettlement } from "./settlement.ts";
 import type { CompositeStore, Link, Loaded } from "./store.ts";
@@ -78,6 +79,8 @@ export interface OrchestratorDeps {
   obsWindowSec: number;
   /** C3-P2-2: max seconds in ACQUIRING (default 120). */
   acquisitionDeadlineSec?: number;
+  /** C4-F1: lifetime of a derived component quote (default 60). */
+  quoteTtlSec?: number;
   faults?: FaultHook;
 }
 
@@ -112,6 +115,11 @@ export class Orchestrator {
   private readonly locks = new Map<string, Promise<unknown>>();
 
   constructor(private readonly d: OrchestratorDeps) {}
+
+  /** Current time (injected clock), for callers that must agree with the orchestrator. */
+  clockNow(): number {
+    return this.now;
+  }
 
   private get now() {
     return this.d.clock();
@@ -193,6 +201,11 @@ export class Orchestrator {
       this.d.store.event(link.rentalId, "component.binding_unverified", { role: link.role, reason: "view_manifest_mismatch" });
       return { obs: unobservable(), innerLost: false };
     }
+    // C4-F1: the inner rental must also carry the bound MATERIAL manifest hash (when both know it).
+    if (link.boundNestedManifestHash && typeof comp.manifestHash === "string" && comp.manifestHash !== link.boundNestedManifestHash) {
+      this.d.store.event(link.rentalId, "component.binding_unverified", { role: link.role, reason: "view_manifest_hash_mismatch" });
+      return { obs: unobservable(), innerLost: false };
+    }
     const innerLost = INNER_COMPOSITE_LOST.includes(comp.state);
     // The inner rental may still read ACTIVE while its composite is not (e.g. DEGRADED): not usable.
     if (obs.state === "ACTIVE" && comp.state !== "ACTIVE") return { obs: unobservable(comp.state), innerLost };
@@ -221,7 +234,39 @@ export class Orchestrator {
     const refHash = link.boundRefHash ?? (comp ? quoteHash(comp.ref) : null);
     const bound = link.boundRefHash ? link.boundManifestId : (comp?.ref.declared.manifestId ?? null);
     if (!refHash) return { ok: false, reason: "QUOTE_CHANGED", detail: "no bound quote" };
-    const v = await revalidateComponent(this.d.client, link, { refHash, manifestId: bound }, this.d.margins);
+    const q = link.boundQuote ? (JSON.parse(link.boundQuote) as ComponentQuoteVersion) : null;
+    // C4-F1: before the component rental exists the price is still open ("pre"); afterwards it is
+    // fixed by that rental and only the material identity is re-validated ("post").
+    const phase = link.componentRentalId ? "post" : "pre";
+    const v = await revalidateComponent(
+      this.d.client,
+      link,
+      {
+        refHash,
+        manifestId: bound,
+        materialHash: link.boundRefHash ? link.boundMaterialHash : null,
+        amount: q ? link.amount : undefined,
+        asset: q?.asset ?? null,
+      },
+      this.d.margins,
+      { now: this.now, phase, ttlSec: this.d.quoteTtlSec ?? DEFAULT_QUOTE_TTL_SEC },
+    );
+    if (v.ok && v.fresh && phase === "pre" && q && v.fresh.quote.quoteHash !== q.quoteHash) {
+      // Harmless quote update (same material identity, same price, valid): re-bind the fresh terms.
+      this.d.store.updateLink(l.meta.rentalId, link.key, {
+        boundRefHash: v.fresh.refHash,
+        boundManifestId: v.fresh.manifestId,
+        boundQuote: JSON.stringify(v.fresh.quote),
+      });
+      this.d.store.event(l.meta.rentalId, "component.quote_refreshed", {
+        role: link.role,
+        previousQuoteHash: q.quoteHash,
+        quoteHash: v.fresh.quote.quoteHash,
+        quoteId: v.fresh.quote.quoteId,
+        amount: v.fresh.quote.amount,
+        expiresAt: v.fresh.quote.expiresAt,
+      });
+    }
     if (!v.ok)
       this.d.store.event(l.meta.rentalId, v.reason === "UNREACHABLE" ? "component.binding_unverified" : "component.binding_rejected", {
         role: link.role,
@@ -303,12 +348,20 @@ export class Orchestrator {
           componentRentalId: r.body.rentalId,
           holdUntil: r.body.holdUntil,
         });
-        obs.set(link.key, {
-          state: r.body.state,
-          holdUntil: typeof r.body.holdUntil === "number" ? r.body.holdUntil : null,
-          exclusiveUntil: null,
-          at: this.now,
-        });
+        // C4-F1: the hold must match the commitment: never a higher price, never another material
+        // manifest. A mismatch leaves the hold unusable (→ REFUSED, release obligation kept).
+        const mismatch = this.reservedMismatch(rentalId, link, r.body);
+        obs.set(
+          link.key,
+          mismatch
+            ? { state: "UNOBSERVABLE", holdUntil: null, exclusiveUntil: null, at: this.now }
+            : {
+                state: r.body.state,
+                holdUntil: typeof r.body.holdUntil === "number" ? r.body.holdUntil : null,
+                exclusiveUntil: null,
+                at: this.now,
+              },
+        );
         this.d.faults?.("after_component_reserved", { rentalId, role: link.role });
       } else {
         // No payment is involved in a reserve. A definitive rejection means no component rental
@@ -354,12 +407,55 @@ export class Orchestrator {
     return this.load(rentalId).rec;
   }
 
+  /**
+   * C4-F1: compare a component's reserve reply with the commitment. A higher amount than
+   * committed, or (composite component) another MATERIAL manifest hash → rejected. A new
+   * manifestId with the same material hash (harmless nested quote update) is re-bound, so the
+   * fail-closed view check (C4-P2-2) keeps matching the component rental.
+   */
+  private reservedMismatch(rentalId: string, link: Link, body: any): string | null {
+    let reason: string | null = null;
+    let detail = "";
+    if (typeof body?.amount === "string" && /^[0-9]{1,19}$/.test(body.amount) && BigInt(body.amount) > BigInt(link.amount)) {
+      reason = "QUOTE_CHANGED";
+      detail = `component hold priced above the commitment (${link.amount} → ${body.amount})`;
+    }
+    const comp = body?.composite;
+    if (!reason && link.boundNestedManifestHash && comp && typeof comp === "object") {
+      if (typeof comp.manifestHash === "string" && comp.manifestHash !== link.boundNestedManifestHash) {
+        reason = "MANIFEST_CHANGED";
+        detail = "component hold bound to another material manifest";
+      } else if (
+        comp.manifestHash === link.boundNestedManifestHash &&
+        typeof comp.manifestId === "string" &&
+        comp.manifestId !== link.boundManifestId
+      ) {
+        this.d.store.updateLink(rentalId, link.key, { boundManifestId: comp.manifestId });
+        this.d.store.event(rentalId, "component.manifest_version_rebound", {
+          role: link.role,
+          previousManifestId: link.boundManifestId,
+          manifestId: comp.manifestId,
+          manifestHash: comp.manifestHash,
+        });
+      }
+    }
+    if (!reason) return null;
+    this.d.store.event(rentalId, "component.binding_rejected", { role: link.role, reason, detail, boundManifestId: link.boundManifestId });
+    return reason;
+  }
+
   // ------------------------------------------------------------------ activation
   /** Re-observe every component hold right before customer payment. False = refused, nothing paid. */
   preflight(rentalId: string): Promise<boolean> {
     return this.serial(rentalId, async () => {
       const l = this.load(rentalId);
       if (l.rec.state !== "HELD") return false;
+      // C4-F1: the customer rental must be priced exactly at the committed price.
+      const commitment = this.d.store.commitment(rentalId);
+      if (commitment && this.d.inner.peek(rentalId)?.amount !== commitment.price) {
+        this.d.store.event(rentalId, "reservation.price_mismatch", { committed: commitment.price });
+        return false;
+      }
       const obs = await this.observeAll(l);
       const rec = this.withObservations(l.rec, obs);
       const valid = rec.components.every(
@@ -393,8 +489,17 @@ export class Orchestrator {
     );
     if (l.rec.state !== "HELD" || !preflightPassed || !holdsValid)
       return fail(409, "COMPONENT_UNAVAILABLE", "backing holds are not verified; payment not accepted");
+    // C4-F1: the customer pays exactly the committed price, never more.
+    const commitment = this.d.store.commitment(rentalId);
+    // (The customer rental amount itself is checked in preflight, outside this transaction.)
+    if (commitment && l.rec.price !== commitment.price)
+      return fail(409, "QUOTE_CHANGED", "the reservation price differs from the committed price; payment not accepted");
     try {
-      this.apply(l.rec, { type: "CUSTOMER_PAYMENT_VERIFIED", txId, preflightPassed, holdsValid }, "customer.payment_claimed", { txId });
+      this.apply(l.rec, { type: "CUSTOMER_PAYMENT_VERIFIED", txId, preflightPassed, holdsValid }, "customer.payment_claimed", {
+        txId,
+        commitmentHash: commitment?.commitmentHash ?? null,
+        manifestHash: commitment?.manifestHash ?? null,
+      });
     } catch (e) {
       return fail(409, "COMPONENT_UNAVAILABLE", e instanceof DomainError ? e.code : "refused");
     }
@@ -486,6 +591,17 @@ export class Orchestrator {
     return this.load(rentalId).rec;
   }
 
+  /** Amount a component's 402 asks from us for `payTo` (null when absent or unreadable). */
+  private challengedAmount(header: string, payTo: string): bigint | null {
+    try {
+      const pr = decodePaymentRequiredHeader(header);
+      const a = pr.accepts.find((x) => x.payTo === payTo);
+      return a && /^[0-9]{1,19}$/.test(String(a.amount)) ? BigInt(a.amount) : null;
+    } catch {
+      return null;
+    }
+  }
+
   /** Customer access ends (token revoked) whenever backing is lost or refunded. */
   private endCustomerAccess(rentalId: string) {
     this.d.inner.releaseInternal(rentalId);
@@ -564,9 +680,28 @@ export class Orchestrator {
           failed.push(link.key);
           continue;
         }
+        // C4-F1: after customer payment the committed component price is a ceiling. A challenge
+        // above it is never paid (→ compensation / refund). A lower one is paid as asked; the
+        // customer price stays the committed price.
+        const asked = this.challengedAmount(pr, link.payTo);
+        if (asked !== null && asked > BigInt(link.amount)) {
+          rec = this.patchHolding(rec, link.key, { paymentStatus: "failed" });
+          this.d.store.save(rec, "component.payment_refused", {
+            role: link.role,
+            reason: "PRICE_ABOVE_COMMITMENT",
+            committed: link.amount,
+            requested: asked.toString(),
+            classification: "definitive_rejection",
+          });
+          failed.push(link.key);
+          continue;
+        }
+        const payAmount = asked !== null && asked < BigInt(link.amount) ? asked.toString() : link.amount;
+        if (payAmount !== link.amount)
+          this.d.store.event(rentalId, "component.price_below_commitment", { role: link.role, committed: link.amount, paid: payAmount });
         let intent: { header: string; txId: string };
         try {
-          intent = await this.d.payer.pay(pr, { payTo: link.payTo, amount: link.amount });
+          intent = await this.d.payer.pay(pr, { payTo: link.payTo, amount: payAmount });
         } catch (e) {
           // The payer refused to sign (e.g. quote mismatch): nothing was signed, definitive.
           rec = this.patchHolding(rec, link.key, { paymentStatus: "failed" });
@@ -585,7 +720,12 @@ export class Orchestrator {
           this.d.store.db
             .prepare("UPDATE composite_rentals SET record_json = ?, state = ?, updated_at = ? WHERE rental_id = ?")
             .run(JSON.stringify(rec), rec.state, this.now, rentalId);
-          this.d.store.event(rentalId, "component.payment_intent", { role: link.role, txId: intent.txId, amount: link.amount });
+          this.d.store.event(rentalId, "component.payment_intent", {
+            role: link.role,
+            txId: intent.txId,
+            amount: payAmount,
+            committed: link.amount,
+          });
         });
         this.d.faults?.("after_component_payment_intent", { rentalId, role: link.role });
         link = this.load(rentalId).links.find((x) => x.key === link0.key)!;

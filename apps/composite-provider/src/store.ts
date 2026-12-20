@@ -17,6 +17,8 @@ import { assertPrivateFile, createPrivateFile, loadOrCreateKeyFile, SecretBox } 
 
 export type Db = DatabaseSync;
 
+type BoundCols = "boundRefHash" | "boundManifestId" | "boundMaterialHash" | "boundNestedManifestHash" | "boundQuote";
+
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS composite_rentals (
   rental_id      TEXT PRIMARY KEY,         -- the customer-facing rental id
@@ -93,6 +95,30 @@ CREATE TABLE IF NOT EXISTS accounting_entries (
   at             INTEGER NOT NULL,
   UNIQUE (rental_id, kind, component_key)
 );
+-- C4-F1: every customer quote this composite issued (manifest hash + price + expiry), so a
+-- reservation naming a quoteId can be checked (changed / expired / unknown) without trusting it.
+CREATE TABLE IF NOT EXISTS issued_quotes (
+  quote_id       TEXT PRIMARY KEY,
+  resource_id    TEXT NOT NULL,
+  manifest_id    TEXT NOT NULL,
+  manifest_hash  TEXT NOT NULL,
+  price          TEXT NOT NULL,
+  expires_at     INTEGER NOT NULL,
+  quote_json     TEXT NOT NULL,
+  issued_at      INTEGER NOT NULL
+);
+-- C4-F1: the reservation commitment (manifest hash + component quote hashes + agreed price +
+-- customer authorization). Written once with the reservation; never updated or deleted.
+CREATE TABLE IF NOT EXISTS reservation_commitments (
+  rental_id         TEXT PRIMARY KEY REFERENCES composite_rentals(rental_id),
+  manifest_id       TEXT NOT NULL,
+  manifest_hash     TEXT NOT NULL,
+  quote_id          TEXT NOT NULL,
+  price             TEXT NOT NULL,
+  commitment_hash   TEXT NOT NULL,
+  commitment_json   TEXT NOT NULL,
+  committed_at      INTEGER NOT NULL
+);
 -- MOCK settlement only: the never-funded payer key, kept so a restart pays with the same payer.
 CREATE TABLE IF NOT EXISTS mock_payer (
   id       INTEGER PRIMARY KEY CHECK (id = 1),
@@ -131,6 +157,12 @@ export interface Link {
   boundRefHash: string | null;
   /** C4-P2-1: manifestId of a composite component, bound at reservation (null for a primitive). */
   boundManifestId: string | null;
+  /** C4-F1: hash of the component's MATERIAL identity bound at reservation (null on legacy rows). */
+  boundMaterialHash: string | null;
+  /** C4-F1: material manifest hash of a composite component (null for a primitive / legacy). */
+  boundNestedManifestHash: string | null;
+  /** C4-F1: the committed component quote (JSON of ComponentQuoteVersion; null on legacy rows). */
+  boundQuote: string | null;
 }
 
 const toLink = (r: Record<string, any>): Link => ({
@@ -152,6 +184,9 @@ const toLink = (r: Record<string, any>): Link => ({
   accessToken: r.access_token,
   boundRefHash: r.bound_ref_hash ?? null,
   boundManifestId: r.bound_manifest_id ?? null,
+  boundMaterialHash: r.bound_material_hash ?? null,
+  boundNestedManifestHash: r.bound_nested_manifest_hash ?? null,
+  boundQuote: r.bound_quote ?? null,
 });
 
 export interface RefundIntentRow {
@@ -211,6 +246,8 @@ export class CompositeStore {
     const linkCols = (this.db.prepare("PRAGMA table_info(component_links)").all() as { name: string }[]).map((c) => c.name);
     if (!linkCols.includes("bound_ref_hash")) this.db.exec("ALTER TABLE component_links ADD COLUMN bound_ref_hash TEXT");
     if (!linkCols.includes("bound_manifest_id")) this.db.exec("ALTER TABLE component_links ADD COLUMN bound_manifest_id TEXT");
+    for (const c of ["bound_material_hash", "bound_nested_manifest_hash", "bound_quote"])
+      if (!linkCols.includes(c)) this.db.exec(`ALTER TABLE component_links ADD COLUMN ${c} TEXT`);
     if (onDisk) for (const f of [`${path}-wal`, `${path}-shm`]) if (existsSync(f)) chmodSync(f, 0o600);
     this.sealLegacyPlaintext();
   }
@@ -283,8 +320,9 @@ export class CompositeStore {
   insertOpening(
     meta: RentalMeta,
     rec: CompositeRental,
-    links: (Omit<Link, "componentRentalId" | "paymentHeader" | "paymentTxId" | "accessToken" | "boundRefHash" | "boundManifestId"> &
-      Partial<Pick<Link, "boundRefHash" | "boundManifestId">>)[],
+    links: (Omit<Link, "componentRentalId" | "paymentHeader" | "paymentTxId" | "accessToken" | BoundCols> &
+      Partial<Pick<Link, BoundCols>>)[],
+    commitment?: { manifestId: string; manifestHash: string; quoteId: string; price: string; commitmentHash: string; json: unknown },
   ) {
     this.tx(() => {
       const now = this.now();
@@ -307,7 +345,8 @@ export class CompositeStore {
         );
       const ins = this.db.prepare(
         `INSERT INTO component_links (rental_id, key, role, provider_id, provider_url, access_url, resource_id, duration_sec, amount, pay_to,
-           idempotency_key, renter_key, bound_ref_hash, bound_manifest_id) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+           idempotency_key, renter_key, bound_ref_hash, bound_manifest_id, bound_material_hash, bound_nested_manifest_hash, bound_quote)
+           VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
       );
       for (const l of links)
         ins.run(
@@ -325,12 +364,34 @@ export class CompositeStore {
           this.seal(l.renterKey, "renter_key", l.rentalId, l.key),
           l.boundRefHash ?? null,
           l.boundManifestId ?? null,
+          l.boundMaterialHash ?? null,
+          l.boundNestedManifestHash ?? null,
+          l.boundQuote ?? null,
         );
       this.event(meta.rentalId, "composite.opening", {
         resourceId: meta.resourceId,
         manifestId: meta.manifestId,
         components: links.length,
       });
+      if (commitment) {
+        this.db
+          .prepare(
+            `INSERT INTO reservation_commitments (rental_id, manifest_id, manifest_hash, quote_id, price, commitment_hash, commitment_json, committed_at)
+             VALUES (?,?,?,?,?,?,?,?)`,
+          )
+          .run(
+            meta.rentalId,
+            commitment.manifestId,
+            commitment.manifestHash,
+            commitment.quoteId,
+            commitment.price,
+            commitment.commitmentHash,
+            JSON.stringify(commitment.json),
+            now,
+          );
+        // The journal keeps every hash the reservation is bound to (C4-F1).
+        this.event(meta.rentalId, "reservation.committed", commitment.json as object);
+      }
     });
   }
 
@@ -369,13 +430,18 @@ export class CompositeStore {
   updateLink(
     rentalId: string,
     key: string,
-    patch: Partial<Pick<Link, "componentRentalId" | "paymentHeader" | "paymentTxId" | "accessToken">>,
+    patch: Partial<Pick<Link, "componentRentalId" | "paymentHeader" | "paymentTxId" | "accessToken" | BoundCols>>,
   ) {
     const cols: Record<string, string> = {
       componentRentalId: "component_rental_id",
       paymentHeader: "payment_header",
       paymentTxId: "payment_tx_id",
       accessToken: "access_token",
+      boundRefHash: "bound_ref_hash",
+      boundManifestId: "bound_manifest_id",
+      boundMaterialHash: "bound_material_hash",
+      boundNestedManifestHash: "bound_nested_manifest_hash",
+      boundQuote: "bound_quote",
     };
     const entries = Object.entries(patch)
       .filter(([, v]) => v !== undefined)
@@ -433,6 +499,37 @@ export class CompositeStore {
       entry_json: string;
     }[];
     return new Map(rows.map((r) => [r.resource_id, JSON.parse(r.entry_json)]));
+  }
+
+  /** C4-F1: record a customer quote as issued (idempotent per quoteId). */
+  recordQuote(q: { quoteId: string; resourceId: string; manifestId: string; manifestHash: string; price: string; expiresAt: number }) {
+    this.db
+      .prepare(
+        `INSERT OR IGNORE INTO issued_quotes (quote_id, resource_id, manifest_id, manifest_hash, price, expires_at, quote_json, issued_at)
+         VALUES (?,?,?,?,?,?,?,?)`,
+      )
+      .run(q.quoteId, q.resourceId, q.manifestId, q.manifestHash, q.price, q.expiresAt, JSON.stringify(q), this.now());
+  }
+
+  issuedQuote(quoteId: string): { quoteId: string; resourceId: string; manifestHash: string; price: string; expiresAt: number } | null {
+    const r = this.db.prepare("SELECT * FROM issued_quotes WHERE quote_id = ?").get(quoteId) as Record<string, any> | undefined;
+    return r
+      ? { quoteId: r.quote_id, resourceId: r.resource_id, manifestHash: r.manifest_hash, price: r.price, expiresAt: r.expires_at }
+      : null;
+  }
+
+  /** C4-F1: the reservation commitment (null for reservations made before C4-F1). */
+  commitment(rentalId: string): { manifestHash: string; quoteId: string; price: string; commitmentHash: string; json: any } | null {
+    const r = this.db.prepare("SELECT * FROM reservation_commitments WHERE rental_id = ?").get(rentalId) as Record<string, any> | undefined;
+    return r
+      ? {
+          manifestHash: r.manifest_hash,
+          quoteId: r.quote_id,
+          price: r.price,
+          commitmentHash: r.commitment_hash,
+          json: JSON.parse(r.commitment_json),
+        }
+      : null;
   }
 
   loadMockPayerKey(generate: () => string): string {
