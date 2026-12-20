@@ -1,4 +1,4 @@
-export { createApp } from "./app.ts";
+export { createApp, type RentalProtocol } from "./app.ts";
 export { defaultCatalog } from "./catalog.ts";
 export { AlgorandChainClient, type ChainClient, type ChainTx, type TxLookup } from "./chain.ts";
 export { immediate, openDb } from "./db.ts";
@@ -15,7 +15,7 @@ export {
   parseProviderConfig,
   providerConfigSchema,
 } from "./provider-config.ts";
-export { createProviderInstance, type InstanceDeps } from "./provider-instance.ts";
+export { createProviderInstance, type InstanceDeps, type InstanceSettings } from "./provider-instance.ts";
 export { Reconciler } from "./reconciler.ts";
-export { RentalService, type ServiceConfig } from "./service.ts";
-export { type Clock, jsonLogger, type Logger, silentLogger, systemClock } from "./util.ts";
+export { isValidRenterKey, RentalService, type ServiceConfig, type ServiceHooks } from "./service.ts";
+export { type Clock, fail, type HttpResult, jsonLogger, type Logger, newSecret, ok, sha256, silentLogger, systemClock } from "./util.ts";

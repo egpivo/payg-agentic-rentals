@@ -1,6 +1,8 @@
 // Rental service: reservation, x402 activation/renewal (manual facilitator settlement),
 // release, evidence view and token introspection. All state changes go through
 // `immediate()` transactions; settle is called only by the request that won the txid claim.
+
+import { timingSafeEqual } from "node:crypto";
 import {
   computeExpiry,
   DomainError,
@@ -87,6 +89,18 @@ export const toPayment = (r: Row): PaymentEvent => ({
   updatedAt: r.updated_at,
 });
 
+/**
+ * Optional orchestration hooks (Task 007.3). A Composite Provider wraps a RentalService for its
+ * customer-facing rentals and uses these to record the customer payment durably before settlement.
+ */
+export interface ServiceHooks {
+  /**
+   * Runs inside the activation claim transaction, before the rental leaves HELD and before
+   * settlement. Returning an HttpResult refuses the payment (nothing is claimed or settled).
+   */
+  onActivationClaim?: (rentalId: string, txId: string) => HttpResult | null;
+}
+
 /** What the payment pipeline needs to know about the thing being paid for. */
 interface PayTarget {
   kind: PaymentKind;
@@ -104,6 +118,14 @@ export function isValidRenterKey(k: string): boolean {
   return bytes.length === 32 && bytes.toString("base64url") === k;
 }
 
+/** Constant-time comparison of two hex digests. */
+function hashEqual(a: unknown, b: string): boolean {
+  if (typeof a !== "string") return false;
+  const x = Buffer.from(a);
+  const y = Buffer.from(b);
+  return x.length === y.length && timingSafeEqual(x, y);
+}
+
 export class RentalService {
   /** txids whose settle call is in flight in THIS process (the reconciler skips them). */
   readonly inflight = new Set<string>();
@@ -117,6 +139,7 @@ export class RentalService {
     private readonly now: Clock,
     private readonly log: Logger,
     private readonly chain: ChainClient,
+    private readonly hooks: ServiceHooks = {},
   ) {
     this.catalog = new Map(resources.map((r) => [r.resourceId, r]));
   }
@@ -196,7 +219,7 @@ export class RentalService {
   private authRental(rentalId: string, renterKey: string | undefined): Row | HttpResult {
     if (!renterKey) return fail(401, "UNAUTHORIZED", "X-Renter-Key required");
     const row = this.rentalRow(rentalId);
-    if (!row || row.renter_key_hash !== sha256(renterKey)) return fail(404, "NOT_FOUND");
+    if (!row || !hashEqual(row.renter_key_hash, sha256(renterKey))) return fail(404, "NOT_FOUND");
     return row;
   }
 
@@ -253,6 +276,24 @@ export class RentalService {
     if (!r) return fail(404, "NOT_FOUND");
     const occ = this.occupancy(resourceId);
     return ok(200, { ...r, available: r.available && occ.available, occupiedUntil: occ.occupiedUntil });
+  }
+
+  /**
+   * C4-F1: replace the published terms of an existing catalogue entry (a composite refreshes its
+   * customer quote). Only NEW reservations use them: a reservation keeps the amount it recorded.
+   */
+  replaceResource(r: Resource): void {
+    if (!this.catalog.has(r.resourceId)) throw new Error(`unknown resource ${r.resourceId}`);
+    this.catalog.set(r.resourceId, r);
+  }
+
+  /** C4-F1: the rental an idempotent reserve replay (same agentRef + idempotencyKey) would return, if any. */
+  priorReservation(agentRef: string, idempotencyKey: unknown): string | null {
+    if (typeof idempotencyKey !== "string") return null;
+    const row = this.db
+      .prepare("SELECT rental_id FROM rentals WHERE agent_ref = ? AND idempotency_key = ?")
+      .get(agentRef, idempotencyKey) as Row | undefined;
+    return row ? (row.rental_id as string) : null;
   }
 
   // ---------------------------------------------------------------- reserve
@@ -694,10 +735,12 @@ export class RentalService {
       { kind: "activation", rentalId, renewalId: null, payer: r0.payer, amount: r0.amount, description: `rental ${rentalId}` },
       header,
       url,
-      () => {
+      (p) => {
         const r = this.refreshRental(this.rentalRow(rentalId) as Row);
         if (r.state !== "HELD") return this.activationState(r, headerTx);
         if (this.now() >= r.hold_until - this.cfg.settleSafetySec) return fail(410, "HOLD_EXPIRED", "hold too close to expiry to settle");
+        const blocked = this.hooks.onActivationClaim?.(rentalId, p.txId) ?? null;
+        if (blocked) return blocked;
         const changed = this.db
           .prepare("UPDATE rentals SET state = 'SETTLING', updated_at = ? WHERE rental_id = ? AND state = 'HELD'")
           .run(this.now(), rentalId).changes;
@@ -885,10 +928,62 @@ export class RentalService {
     );
   }
 
+  // ---------------------------------------------------------------- access-token rotation (A3-P1-1)
+  /**
+   * Replace the rental's single access token with a new one (recovery after a lost activation
+   * response). Only a hash is stored, so the original token cannot be returned: each successful
+   * call returns a NEW token and invalidates every earlier one. Because access_tokens.rental_id is
+   * UNIQUE and the hash is swapped in place inside one IMMEDIATE transaction, exactly one valid
+   * token exists at any time, also under concurrent calls (they serialize; the last one wins).
+   * If the response is lost, call again. Never moves money; never logs or traces the token.
+   */
+  rotateAccessToken(rentalId: string, renterKey: string | undefined): HttpResult {
+    const auth = this.authRental(rentalId, renterKey);
+    if ("status" in auth && "body" in auth) return auth as HttpResult;
+    return immediate(this.db, () => {
+      const r = this.refreshRental(this.rentalRow(rentalId) as Row);
+      if (r.state !== "ACTIVE") {
+        if (r.state === "SETTLING" || r.state === "UNKNOWN")
+          return fail(409, "PAYMENT_IN_PROGRESS", "activation payment is unresolved; no token can be issued yet");
+        if (r.state === "ENDED" || r.state === "EXPIRED") return fail(409, "RENTAL_ENDED", "rental has ended; access cannot be restored");
+        return fail(409, "NOT_ACTIVE", "rental is not active");
+      }
+      const payment = this.db
+        .prepare("SELECT 1 FROM payment_events WHERE rental_id = ? AND kind = 'activation' AND status = 'confirmed'")
+        .get(rentalId);
+      if (!payment) return fail(409, "PAYMENT_NOT_CONFIRMED", "activation payment is not confirmed");
+      if (this.now() >= r.exclusive_until) return fail(409, "NOT_ACTIVE", "rental period is over (renewal pending)");
+      const token = newSecret("at");
+      const now = this.now();
+      const changed = this.db
+        .prepare("UPDATE access_tokens SET token_hash = ?, issued_at = ? WHERE rental_id = ? AND revoked_at IS NULL")
+        .run(sha256(token), now, rentalId).changes;
+      if (changed !== 1) {
+        const any = this.db.prepare("SELECT 1 FROM access_tokens WHERE rental_id = ?").get(rentalId);
+        if (any) return fail(409, "TOKEN_REVOKED", "access was revoked");
+        this.db
+          .prepare("INSERT INTO access_tokens (token_hash, rental_id, resource_id, issued_at) VALUES (?,?,?,?)")
+          .run(sha256(token), rentalId, r.resource_id, now);
+      }
+      this.trace("token.rotated", { rentalId });
+      return ok(200, { rentalId, state: "ACTIVE", exclusiveUntil: r.exclusive_until, accessToken: token, issuedAt: now });
+    });
+  }
+
   // ---------------------------------------------------------------- release
   release(rentalId: string, renterKey: string | undefined): HttpResult {
     const auth = this.authRental(rentalId, renterKey);
     if ("status" in auth && "body" in auth) return auth as HttpResult;
+    return this.releaseRental(rentalId);
+  }
+
+  /** Internal (composite orchestration): release without renterKey, e.g. when backing failed. */
+  releaseInternal(rentalId: string): HttpResult {
+    if (!this.rentalRow(rentalId)) return fail(404, "NOT_FOUND");
+    return this.releaseRental(rentalId);
+  }
+
+  private releaseRental(rentalId: string): HttpResult {
     return immediate(this.db, () => {
       const stored = this.db.prepare("SELECT result_json FROM releases WHERE rental_id = ?").get(rentalId) as Row | undefined;
       if (stored) return ok(200, { ...JSON.parse(stored.result_json), duplicateOf: rentalId });
@@ -910,6 +1005,8 @@ export class RentalService {
       } else if (r.state === "ENDED") {
         endReason = r.end_reason;
         endedAt = r.ended_at;
+      } else if (r.state === "SETTLING" || r.state === "UNKNOWN") {
+        return fail(409, "PAYMENT_IN_PROGRESS", "the activation payment is unresolved; retry release after it is resolved");
       } else {
         return fail(409, "NOT_ACTIVE");
       }
@@ -925,6 +1022,66 @@ export class RentalService {
         .prepare("INSERT INTO releases (rental_id, result_json, created_at) VALUES (?,?,?)")
         .run(rentalId, JSON.stringify(result), now);
       return ok(200, result);
+    });
+  }
+
+  // ---------------------------------------------------------------- cancel (hold only)
+  /**
+   * Cancel an unpaid reservation (Task 007.3): HELD → EXPIRED (endReason "cancelled"). A HELD
+   * rental has no claimed payment (the claim moves it to SETTLING atomically), so nothing can
+   * settle afterwards. Idempotent: an already cancelled/expired hold returns its end state.
+   */
+  cancel(rentalId: string, renterKey: string | undefined): HttpResult {
+    const auth = this.authRental(rentalId, renterKey);
+    if ("status" in auth && "body" in auth) return auth as HttpResult;
+    return this.cancelHeld(rentalId);
+  }
+
+  /** Internal (composite orchestration): cancel a HELD rental without renterKey. */
+  cancelHeld(rentalId: string): HttpResult {
+    return immediate(this.db, () => {
+      const row = this.rentalRow(rentalId);
+      if (!row) return fail(404, "NOT_FOUND");
+      const r = this.refreshRental(row);
+      if (r.state === "HELD") {
+        const now = this.now();
+        this.db
+          .prepare(
+            "UPDATE rentals SET state = 'EXPIRED', end_reason = 'cancelled', ended_at = ?, updated_at = ? WHERE rental_id = ? AND state = 'HELD'",
+          )
+          .run(now, now, rentalId);
+        this.trace("rental.cancelled", { rentalId });
+        const c = this.rentalRow(rentalId) as Row;
+        return ok(200, { rentalId, state: c.state, endReason: c.end_reason, endedAt: c.ended_at });
+      }
+      if (r.state === "EXPIRED")
+        return ok(200, { rentalId, state: r.state, endReason: r.end_reason, endedAt: r.ended_at, duplicateOf: rentalId });
+      return fail(409, "NOT_CANCELLABLE", "only an unpaid HELD reservation can be cancelled", { state: r.state });
+    });
+  }
+
+  // ---------------------------------------------------------------- internal orchestration reads
+  /** Internal: rental summary after lazy transitions plus its activation payment status; no auth. */
+  peek(
+    rentalId: string,
+  ): (ReturnType<RentalService["rentalSummary"]> & { activationPayment: { txId: string; status: string } | null }) | null {
+    const row = this.rentalRow(rentalId);
+    if (!row) return null;
+    const r = immediate(this.db, () => this.refreshRental(row));
+    const p = this.db
+      .prepare("SELECT tx_id, status FROM payment_events WHERE rental_id = ? AND kind = 'activation' ORDER BY created_at DESC, rowid DESC")
+      .get(rentalId) as Row | undefined;
+    return { ...this.rentalSummary(r), activationPayment: p ? { txId: p.tx_id, status: p.status } : null };
+  }
+
+  /** Internal: shorten a HELD rental's hold to `until` (never extends). Returns the resulting holdUntil. */
+  clampHold(rentalId: string, until: number): number | null {
+    return immediate(this.db, () => {
+      this.db
+        .prepare("UPDATE rentals SET hold_until = ?, updated_at = ? WHERE rental_id = ? AND state = 'HELD' AND hold_until > ?")
+        .run(until, this.now(), rentalId, until);
+      const r = this.rentalRow(rentalId);
+      return r ? (r.hold_until as number) : null;
     });
   }
 

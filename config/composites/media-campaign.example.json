@@ -1,0 +1,25 @@
+{
+  "providerId": "media-campaign",
+  "displayName": "Example Media Campaign Package (simulated depth-two composite, TestNet example)",
+  "publicUrl": "http://127.0.0.1:8462",
+  "payTo": "JVCUISKBINAU2UCBJFDU4RKYIFGUKRCJIFBUCTKQIFEUOTSFLBA2EX5L4Y",
+  "port": 8462,
+  "dbPath": "../../data/media-campaign.sqlite",
+  "introspectSecretEnv": "MEDIA_CAMPAIGN_INTROSPECT_SECRET",
+  "composition": { "activationBudgetSec": 10, "skewSec": 5, "obsWindowSec": 30 },
+  "settlement": { "mode": "mock" },
+  "resources": [
+    {
+      "resourceId": "campaign-01",
+      "type": "media-campaign",
+      "title": "Event production package + advertising distribution (simulated composite of a composite)",
+      "price": "200000",
+      "durationSec": 180,
+      "holdSec": 25,
+      "components": [
+        { "role": "event", "providerUrl": "http://127.0.0.1:8442", "accessUrl": "http://127.0.0.1:8442", "resourceId": "event-package-01", "durationSec": 240 },
+        { "role": "ads", "providerUrl": "http://127.0.0.1:8452", "accessUrl": "http://127.0.0.1:8453", "resourceId": "ad-slot-01", "durationSec": 300 }
+      ]
+    }
+  ]
+}

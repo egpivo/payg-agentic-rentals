@@ -85,7 +85,10 @@ export class RentalAgent {
   /** Redactor hook for SecretsStore.onLoad: every key read from disk is registered. */
   static registerAll(redactor: Redactor) {
     return (d: StoreData) => {
-      for (const r of d.reservations) redactor.add(r.renterKey);
+      for (const r of d.reservations) {
+        redactor.add(r.renterKey);
+        if (r.activation?.accessToken) redactor.add(r.activation.accessToken);
+      }
     };
   }
 

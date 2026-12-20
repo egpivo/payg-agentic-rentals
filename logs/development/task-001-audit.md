@@ -519,6 +519,34 @@ Scope limited to four blockers on PR #4 (owner master plan, Track A).
 - Verification status: **VERIFIED_OFFLINE** (not VERIFIED_TESTNET). Live use still needs Gate E1.
 - Closeout CI: run 50437236619 on `76353fa`, success.
 
+## Task 005.6 — MCP rental lifecycle tools (Gate A3) (2026-12-19)
+- Added `apps/rental-mcp/src/lifecycle.ts` (`RentalLifecycle`): `activate_rental`, `operate_device`, `release_rental` MCP tools (registered only when a lifecycle with a payment coordinator is injected). Reuses the reservation credentials and secrets store, `PaymentCoordinator`, `GuardedSigner`, `X402ProviderSubmitter`; adds an HTTP `ProviderTransport` (`POST /rentals/{id}/activate` with PAYMENT-SIGNATURE, status lookup via `GET /rentals/{id}`).
+- Deterministic paymentId per rental (`act-<sha256(rentalId)>`); a retry re-uses the journaled intent, so the coordinator never re-signs (unknown outcome → `PAYMENT_PENDING` with the original txId). The access token is persisted in the 0600 secrets store before the payment is reported settled, registered with the redactor, and never returned (tool output: `accessToken: "stored_locally"`).
+- Fix: the TestNet genesis hash in the payment adapter (`NETWORKS`, `TESTNET_GENESIS_HASH_B64`) and docs was wrong (`…CDe1J4hfqaZv6I=`); corrected to `SGO1GKSzyE7IEPItTxCByw9x8FmnrCDexi9/cOUJOiI=` (the value used by `@x402/avm` and the provider). Found because the provider rejected the first end-to-end payment with INVALID_NETWORK; live TestNet payments would have failed the same way.
+- Acceptance test `apps/rental-mcp/test/lifecycle.test.ts` (3 tests): discovery, reserve, pay+activate, operate, occupied resource refused for agent B with no signer/journal activity, release, B rents, duplicate activate/release without new payments, unknown outcome preserving txId/bytes across retries, released/expired rentals cannot operate, no secret in any tool response.
+- Full suite 350/350 locally; typecheck, lint, build, `npm audit` (0), `git diff --check` clean. Mocks only: no wallet secret, no network beyond loopback, no transaction.
+- **Gate A3:** owner review required. Not merged.
+
+## A3-P1-1 remediation — PR #9 token recovery by rotation (Gate A3-R) (2026-12-20)
+- Owner decision: Option A (provider-side recovery). The provider stores only `sha256(token)`, so the original token cannot be recovered. Implemented **rotation**: `POST /rentals/{id}/access-token/rotate` (renterKey auth; ACTIVE + confirmed activation payment + within period). One IMMEDIATE transaction swaps the stored hash in place, so exactly one valid token exists and concurrent rotations leave one. The token is never logged or traced.
+- `authRental` now compares renterKey hashes in constant time (`timingSafeEqual`).
+- MCP `activate_rental`: a confirmed payment without a stored token is never reported as usable (the `accessToken:"unavailable"` result is removed). The lifecycle rotates once (no payment, no signature) and stores the token; on failure it returns `TOKEN_RECOVERY_FAILED` (retryable).
+- Review P2 fixed: provider `release` returns 409 `PAYMENT_IN_PROGRESS` (was `NOT_ACTIVE`) for SETTLING/UNKNOWN; MCP `release_rental` refuses with `PAYMENT_PENDING` while its activation payment is signed/submitted/unknown.
+- Tests: `apps/rental-server/test/token-rotation.test.ts` (7) and 3 new cases in `apps/rental-mcp/test/lifecycle.test.ts` (lost activation response → recovery with signs=1/settles=1; lost rotation response → retry; release with a pending payment).
+- Mocks only: no wallet secret, no network beyond loopback, no transaction. Not merged.
+
+## Task 005.7 — live network adapters, offline verified (Gate A4) — 2026-12-19
+- Branch `feat/live-adapters` from `4d46b6a`. New `apps/rental-mcp/src/payments/live/` (algod ChainParamsSource, HTTP ProviderTransport, HTTP indexer search client, facilitator adapter, USDC readiness + opt-in builder/validator, `createLiveAdapters`) and gated operator CLI `cli/usdc-optin.ts`.
+- Offline only: tests use local node:http servers on 127.0.0.1 and injected fetch; no algod/indexer/facilitator contacted, no wallet file read, no opt-in, no payment, ephemeral keys only.
+- Fixed TestNet genesis hash constant to `SGO1GKSzyE7IEPItTxCByw9x8FmnrCDexi9/cOUJOiI=` (identical to PR #9's replacement; test asserts equality with @x402/avm).
+- Local: typecheck, lint, build, full suite 375/375, `npm audit` 0, `git diff --check` clean. Status VERIFIED_OFFLINE; live use requires Gate E1.
+
+## PR #10 remediation — A4-P2-1 / A4-P2-2: opt-in through GuardedSigner (2026-12-20)
+- Owner decision: all signing through the existing `GuardedSigner`; no separate signer.
+- `asset_optin` intent purpose (amount 0, receiver = sender, no fee payer, fixed opt-in markers); explicit `SpendingPolicy.assetOptIn` branch (absent → OPTIN_NOT_ALLOWED); byte validator `validateOptInPlan` run at build and in `GuardedSigner`; payment and opt-in builders refuse each other's intents.
+- `live/optin-run.ts` rewritten: coordinator + journal + `GuardedSigner` + `KeystoreSigningBackend` (via `lockingKeystoreBackend`) + `AlgodOptInSubmitter`; deterministic paymentId per attempt; re-run recovers, never re-signs. The direct `signMessage` path is removed (`grep -rn signMessage apps/rental-mcp/src` → only `unlock.ts` definition and `keystore-backend.ts`); a test asserts it.
+- CLI requires `--journal-home`. Tests: new `optin-guarded.test.ts` (15), mock-algod end-to-end updated. Offline only: no network, no secrets read, no opt-in run, ephemeral test keys.
+
 ## Task 007.2 — Independent provider instances via configuration (Gate C2) (2026-12-19)
 - Added `apps/rental-server/src/provider-config.ts` (zod schema, already used by rental-mcp; same pinned version added to rental-server): providerId, payTo, port, dbPath, `introspectSecretEnv` (name of the env var holding the secret; secrets never in the file), optional device port/URL, timing, catalogue (resources, prices, holdSec, operations, device model).
 - `findInstanceConflicts` / `assertNoInstanceConflicts` and CLI `npm run check:providers -- <files>`: refuse shared providerId, DB path, payTo, any port (server or device), secret env name or secret value. Secret values are never printed.
@@ -558,3 +586,103 @@ Scope limited to four blockers on PR #4 (owner master plan, Track A).
 - (d) Quote must cover `durationSec + skewSec`; `BACKING_OBSERVED` refuses with `DURATION_NOT_BACKED` and sets `exclusiveUntil = now + durationSec`.
 - (e) Property test: no unresolved obligation disappears/regresses across random transitions from every state.
 - Commit `6a3ead3`; tests 384/384 (was 375); CI 50437215479 (PR) and 50437211601 (push) success.
+
+## Task 007.3 — Generic Composite Provider (Gate C3) (2026-12-19)
+- Branch `feat/composite-provider` from `main` @ `bd6ded6` (includes merged PR #6 `478f035`, PR #7 `bd6ded6`, PR #8 `4d46b6a`). Roadmap rows 005.5, 007.1 and 007.2 are now MERGED. 007.3 is PR_OPEN (draft).
+- New app `apps/composite-provider`:
+  - `config`, `catalog` (discovery + manifest + `validateManifest` with nested manifests);
+  - `client` (ordinary protocol);
+  - `protocol` (`CompositeProtocol implements RentalProtocol`, wrapping a stock `RentalService`);
+  - `orchestrator` (composition domain driven over HTTP);
+  - `settlement` (MOCK component payer; manual/mock refunds behind interfaces);
+  - `store` (own SQLite: durable customer ↔ component mapping, write-ahead intents, append-only events);
+  - `instance`, `main` (refuses non-loopback facilitator/algod/indexer).
+- Generic rental-server changes:
+  - `RentalProtocol` interface;
+  - `POST /rentals/:id/cancel` (unpaid HELD → EXPIRED `cancelled`, idempotent);
+  - `ServiceHooks.onActivationClaim`, `peek`, `clampHold`, `cancelHeld`, `releaseInternal`;
+  - provider config `resaleAllowed` (default false).
+- Config only: `config/composites/event-production.example.json`, `config/composites/media-campaign.example.json` (depth two), `config/providers/ads.example.json`. The example providers set `resaleAllowed: true`. No example names in `src`.
+- Tests:
+  - `gate-c3.test.ts` (11): three primitive providers + device sims over real loopback HTTP, mock facilitator/chain/algod, one FakeClock, no sleeps.
+  - `depth-two.test.ts` (2).
+  - `rental-server/test/cancel.test.ts` (2).
+- Not done: Task 008 financial authority; composite renewals; component-token re-issue; acquisition timeout.
+- No live network, no secrets, no wallet creation or funding, no transactions. The mock payer key is generated in-process, never funded, and used only against mock facilitators.
+
+## PR #11 remediation — C3-P2-1..4 (2026-12-20)
+- Branch `feat/composite-provider` (PR #11, draft), on top of `e5cd487`. Normal push, no history rewrite, not merged.
+- C3-P2-4 (component outcome semantics): `classifyOutcome` in `client.ts` (`success` / `definitive_rejection` / `unknown`). A typed 4xx is definitive only if no payment was signed; after signing, every non-success (202, 400, 401, 403, 404, 409, 5xx, lost response) is `unknown`: component stays UNRESOLVED, obligations kept, never re-signed, reconciled by re-observing the component rental and resending the SAME persisted payment. No new component payment is signed while another is unresolved. Unknown reserve outcomes keep the release obligation (idempotent reserve replay). Never ACTIVE without a confirmed payment and token for every component.
+- C3-P2-2 (ACQUIRING deadline): `composition.acquisitionDeadlineSec` (default 120); absolute deadline persisted in `composite_rentals.acquire_deadline` on first entry to ACQUIRING and reused after restart. New domain state `RECOVERY_REQUIRED` and events `ACQUISITION_DEADLINE{unresolved}`, `RECOVERY_RESOLVED` (`packages/rental-domain/src/composition.ts`). Expiry records refund + release obligations, revokes access, never activates; `RECOVERY_REQUIRED → REFUND_DUE` only when every release obligation has evidence.
+- C3-P2-1 (write-ahead refund): `refund_intents` table; `RefundSettlement.prepare/send` (optional); intent persisted before send; crash → same intent resent, never a new one (unless superseded with owner-approved evidence). Legacy `submit`-only settlements get a `submit_started` marker and are never resubmitted automatically after an interrupted call.
+- C3-P2-3 (secrets at rest): AES-256-GCM (row/column-bound AAD) for component renterKeys, component tokens, the withheld customer token and the mock payer key; key from a 0600 key file (`secretsKeyFile`, default `<dbPath>.orchestration.key`), not an env var. DB created 0600; DB/-wal/-shm/key file with group/other bits → refuse to start. Legacy plaintext rows sealed in place on open.
+- Tests: new `apps/composite-provider/test/remediation-c3.test.ts` (19); updated two `gate-c3.test.ts` cases whose old expectation (post-sign rejection = definitive failure) was the bug; domain tests for the new transitions.
+- API changes relevant to PR #12: `CompositeState` gains `RECOVERY_REQUIRED`; `CompositeEvent` gains two events; `RefundSettlement` gains optional `prepare`/`send`; `CompositeStore` constructor takes optional `StoreOptions`; `OrchestratorDeps.acquisitionDeadlineSec` optional; test `MockRefunds` is now write-ahead (`prepared`, `sends`, `submitted` getter). HTTP routes and `RentalProtocol` unchanged.
+- No live network, no secrets read, no keys, no real signatures, nothing merged.
+
+## PR #11 remediation — I-1 / C3-F1 / C3-F2 (owner decisions 1 and 2) (2026-12-20)
+- Merge order approved: #10 → #9 → #11 → #12. PR #11 now contains PR #9 (`origin/feat/mcp-lifecycle`) via a normal merge (no rebase, no force-push); it must merge after #9. Conflicts: `apps/rental-server/src/app.ts` (kept #11's async routes + #9's rotate route), roadmap and this log (both sides kept).
+- I-1: `rotateAccessToken(rentalId, renterKey)` is now a REQUIRED member of `RentalProtocol` (no optional method / 501 fallback). `CompositeProtocol.rotateAccessToken` rotates the customer-facing composite token (401/404 auth, 409 unless the composite is ACTIVE with confirmed customer payment, atomic hash swap, serialized per rental, never pays/signs/logs). `ProtocolClient.rotateAccessToken` for components (primitive or nested composite).
+- C3-F1: component observed ACTIVE with our persisted payment but no token → rotate, token sealed at rest, composite proceeds to ACTIVE without waiting for the deadline; rotation failure retried next reconcile; no new payment/signature.
+- C3-F2: customer refund and component releases are independent durable obligations. Deadline → `REFUND_DUE` (no more RECOVERY_REQUIRED gate; legacy records moved by RECOVERY_RESOLVED without release gate). New `accounting_entries` table (`customer_refund_owed`, `customer_refund_settled`, `agency_loss`). Domain helpers `customerRefundStatus`, `componentReleaseStatus`; view fields `composite.refund.status`, `composite.releases[]` (additive).
+- Tests: new `apps/composite-provider/test/remediation-i1-c3f.test.ts` (L1 primitive rotate via the composite client; L2 component recovery, customer rotation, 409 matrix, concurrency, nested composite preview; C3-F2 independence, evidence, crash/same txId, agency loss, restart, legacy record). Two superseded `remediation-c3.test.ts` cases removed (moved); domain deadline tests updated. L3 recursion tests: to be added on PR #12.
+- Mocks and loopback only: no testnet.env, keys or keystores read; no Algod/Indexer/Facilitator; no real signature or transaction. Not merged.
+
+## Task 007.4 — Rentals of Rentals, depth two (Gate C4) (2026-12-19)
+- Branch `feat/rentals-of-rentals`, stacked on `feat/composite-provider` (PR #11, head `e5cd487`, CI 50439990394 / 50439952882). Draft PR; do not merge without owner authorization.
+- New `apps/composite-provider/test/gate-c4.test.ts` (7 tests). Media Campaign → {Event Production → {Venue, AV, Livestream}, Ads}; both composites run the same Composite Provider code; the hierarchy comes only from config. Covers:
+  - ordinary-protocol discovery and reservation;
+  - recursive acquisition (exactly one rental per provider);
+  - nested hold and access windows with skew;
+  - two-level forwarding;
+  - release to every primitive;
+  - cycle (`CYCLE`) and depth (`DEPTH_EXCEEDED`) rejection, with no holds;
+  - leaf loss while ACTIVE (REFUND_DUE at both levels, fail closed);
+  - crash and restart at the outer and inner level (no duplicate payment);
+  - refused leaf hold (no payment, all holds cancelled);
+  - no-lost-obligation invariant.
+- No changes to 007.3 production code were needed: depth two exposed no generic bug.
+- Docs: `composite-provider.md` §Depth two (Gate C4 evidence table), `docs/operations/ror-demo.md` (mock-only runbook), roadmap rows 007.3 and 007.4.
+- No live network, secrets, wallets, funding or transactions.
+
+## PR #12 remediation — C4-P2-1, C4-P2-2 (2026-12-20)
+- Branch `feat/rentals-of-rentals` (PR #12, draft). `origin/feat/composite-provider` (`9b0d3c7`, the PR #11 remediation) was merged forward with a normal merge: no rebase, no history rewrite, nothing merged into `main`. The audit-log and roadmap conflicts were resolved by keeping both entries.
+- Behaviour taken over from #11: `RECOVERY_REQUIRED`, `ACQUISITION_DEADLINE`/`RECOVERY_RESOLVED`, unknown-after-signing (202), 0600 `<path>.key`, and write-ahead `MockRefunds`. In `gate-c4.test.ts` case 8b, the "≠ 200" expectation was tightened to "202 and ACQUIRING, component payment `unknown`, no refund decided". No assertion was weakened.
+- C4-P2-1 (manifest binding):
+  - `component_links.bound_ref_hash` and `bound_manifest_id` are persisted at reservation (`quoteHash(ComponentRef)` and the nested manifestId).
+  - `revalidateComponent` (`catalog.ts`) re-discovers a component and compares it with the bound values. It runs before any component is reserved (on a change, nothing is reserved and the customer gets `409 MANIFEST_CHANGED`/`QUOTE_CHANGED`), before anything is signed for a composite component (a change is definitive and nothing is signed), and before access (`ACQUIRING→ACTIVE`, every forward, every `ACTIVE` reconcile). A change after payment leads to `DEGRADED→REFUND_DUE` with release obligations. An unverifiable binding fails closed with no state change.
+  - The depth, component, leaf and `resaleAllowed` checks are kept: the bound manifest is re-validated.
+  - The cycle and self-reference checks now compare `providerIdentityKey` (loopback aliases and the trailing hostname dot are normalised).
+- C4-P2-2 (propagation, polling only):
+  - `observeEx` requires a bound composite component's view to carry the bound `composite.manifestId` and a consistent `composite.state`. Otherwise the component is `UNOBSERVABLE`: access is denied and nothing degrades.
+  - An inner `DEGRADED`/`REFUND_*`/`RECOVERY_REQUIRED`/... counts as lost backing, so the outer goes to `REFUND_DUE`.
+  - Reconcile now re-observes `ACTIVE` composites, so a loss is reflected within one interval per level even without traffic.
+  - The outer view shows `components[].innerComposite`.
+  - Refund completion stays per level and needs its own evidence.
+  - Latency and limitations are documented in `composite-provider.md` §State propagation and `ror-demo.md`.
+- Tests:
+  - New `apps/composite-provider/test/remediation-c4.test.ts` (9): binding persisted; change before reservation → rejected, no hold, no payment; restart with the same manifest → OK; change while HELD → the inner is never paid, refund owed, obligations kept; change while ACTIVE → 403, refund, release obligations; inner unreachable → 503, no false refund; leaf unknown → denied; inconsistent view → fail closed; inner REFUND_DUE → outer reflects it via reconcile, with no false refund completion.
+  - New domain tests (3) for the identity normalisation.
+  - A mutation check (binding check and inner-loss mapping disabled) makes the new tests fail.
+- No live network, no secrets or keys read, no real signatures, no PR merged.
+## PR #12 remediation — C4-F1 manifest/quote separation + L3 recursive token recovery (owner Decisions 1 and 3) (2026-12-20)
+- Branch `feat/rentals-of-rentals` (PR #12, draft). `origin/feat/composite-provider` (`1b692fc`: PR #11 with I-1/C3-F1/C3-F2, containing PR #9) merged with a normal merge (no rebase, no force). Conflicts were in `orchestrator.ts` (header + constants), the roadmap and this log; both behaviours were kept. C4-P2-1/2 (bound_ref_hash, bound_manifest_id, revalidateComponent, inner-loss mapping) run on PR #11's state machine (deadline → `REFUND_DUE`; `RECOVERY_REQUIRED` legacy only).
+- C4-F1, three separately versioned parts:
+  - The **composition manifest** has `manifestId` (full content, unchanged) plus `manifestHash` over material fields only. Per component these are provider, resource, role, duration, hold, payTo, `resaleAllowed`, depth/path/leaves and the nested material hash (recursive).
+  - The **component quote** covers amount, currency, durationSec, quoteId and expiry; expiry = min(published, fetch time + `composition.quoteTtlSec`, default 60). A composite publishes `manifestHash`, `quoteId` and `quoteExpiresAt`.
+  - The **reservation commitment** binds manifestHash, the component quote hashes, the price and the customer authorization (`commitmentHash`). It is stored in the new `reservation_commitments` table and the `reservation.committed` event. The new `issued_quotes` table keeps every customer quote, and new link columns `bound_material_hash`, `bound_nested_manifest_hash` and `bound_quote` were added.
+  - Rules before payment: every new reservation refreshes the quotes. A material change gives `409 MANIFEST_CHANGED` and is not adopted at runtime. A harmless update with the same total price is accepted. A total price change gives `409 QUOTE_CHANGED` with the new quote, and the customer re-authorizes. An expired or unknown quote gives `QUOTE_EXPIRED` / `QUOTE_CHANGED`. The optional cost-plus pricing is `markup`.
+  - Rules after payment: re-validation covers material identity only. The committed component price is a ceiling: a higher 402 is never signed (`PRICE_ABOVE_COMMITMENT`, then refund and release). A lower 402 is paid, and the customer price is unchanged. The customer price must equal the commitment (preflight and claim).
+  - `RentalService` gains `replaceResource` and `priorReservation` (additive).
+- Existing tests: three cases in `remediation-c4.test.ts` changed the inner composite PRICE to simulate a manifest change. Under Decision 3 a price change is a quote change, so they now use a MATERIAL change (`resaleAllowed: false`). The "change before reservation" case now asserts that no customer rental exists at all; this check is stronger than before. No safety assertion was removed.
+- New tests:
+  - `remediation-c4f1.test.ts` (13): harmless update; fixed-price absorb; price change → refused, then re-authorized; expired/unknown quote; expired nested quote; three material changes; nested structure change vs nested price change; manifest change after payment; price above / below the commitment after payment; journal hashes.
+  - `recovery-l3.test.ts` (1, L3): lost leaf reply under B and lost B reply under A, both recovered by rotation; customer rotation; wrong/missing renter at every level; one sign/settle per payment; no token logged.
+  - Mutation checks (authorization price check disabled; price included in the material hash) make the C4-F1 tests fail.
+- Mocks and loopback only: no testnet.env, keys or keystores read; no Algod/Indexer/Facilitator; no real signature or transaction. Nothing merged; Gate E1 not authorized.
+
+## Task 009S — PR #12 replacement from clean main (2026-12-20)
+
+- Order executed with owner authorization: #10 merge commit `54d526b` (main CI 50572239390 ✔), #9 merge commit `2d01b71` (50572566525 ✔), #11 squash `aecde92` (50572999671 ✔; tree identical to the #11 head `d329f2d`; the non-building `a1ffef8` is not in `main`).
+- PR #12 (`feat/rentals-of-rentals`, `19ea61f`) still carries #11's unsquashed ancestry (`e5cd487`, `9b0d3c7`, `a1ffef8`, `1b692fc`). Its own changes are exactly `git diff 1b692fc 19ea61f` (20 files). That diff was applied onto `main` `aecde92` as branch `feat/rentals-of-rentals-v2`, with no force-push or rewrite of the shared branch. Only conflict: this audit log, rebuilt as main's log plus #12's entries (no duplicates).
+- Check: every file under `apps/`, `packages/`, `config/` and the package manifests matches `19ea61f`, except `apps/rental-mcp/**`, which carries the #10 changes now on `main`. So the #11 changes are not duplicated.

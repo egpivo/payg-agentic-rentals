@@ -19,7 +19,8 @@
     "start:device": "node --no-warnings=ExperimentalWarning --import tsx apps/device-sim/src/main.ts",
     "start:mcp": "node --no-warnings=ExperimentalWarning --import tsx apps/rental-mcp/src/main.ts",
     "check:providers": "node --no-warnings=ExperimentalWarning --import tsx apps/rental-server/src/check-instances.ts",
-    "providers:up": "node --no-warnings=ExperimentalWarning --import tsx apps/rental-server/src/launch-providers.ts"
+    "providers:up": "node --no-warnings=ExperimentalWarning --import tsx apps/rental-server/src/launch-providers.ts",
+    "start:composite": "node --no-warnings=ExperimentalWarning --import tsx apps/composite-provider/src/main.ts"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.11",

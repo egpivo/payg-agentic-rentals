@@ -14,7 +14,9 @@ import {
   canonicalManifest,
   componentKey,
   componentRefFor,
+  componentReleaseStatus,
   compositeTimes,
+  customerRefundStatus,
   DomainError,
   isBacked,
   isCompositeAccessValid,
@@ -29,6 +31,7 @@ import {
   openObligations,
   priceFor,
   projectState,
+  providerIdentityKey,
   providerIdOf,
   type Resource,
   refundLiability,
@@ -714,9 +717,67 @@ describe("Obligations (K1, K2)", () => {
   test("refundLiability: full price when owed, 0 otherwise", () => {
     const states: CompositeState[] = [...COMPOSITE_STATES];
     for (const s of states) {
-      const want = s === "REFUND_DUE" || s === "REFUND_PENDING" ? "3500" : "0";
+      const want = s === "REFUND_DUE" || s === "REFUND_PENDING" || s === "RECOVERY_REQUIRED" ? "3500" : "0";
       assert.equal(refundLiability({ state: s, price: "3500" }), want, s);
     }
+  });
+});
+
+describe("Acquisition deadline (C3-P2-2) + independent obligations (C3-F2)", () => {
+  test("deadline with unknown component outcome → REFUND_DUE at once; releases stay open per component; never ACTIVE", () => {
+    const r = transition(acquiring(), { type: "ACQUISITION_DEADLINE", unresolved: true }, NOW);
+    assert.equal(r.state, "REFUND_DUE");
+    assert.ok(openObligations(r.obligations).some((o) => o.kind === "refund_customer"));
+    assert.equal(openObligations(r.obligations).filter((o) => o.kind === "release_component").length, r.components.length);
+    assert.equal(refundLiability(r), r.price);
+    assert.equal(customerRefundStatus(r), "owed");
+    throwsCode(
+      () => transition(r, { type: "BACKING_OBSERVED", obsWindow: OBS, margins: MARGINS, durationSec: 300 }, NOW),
+      "INVALID_TRANSITION",
+    );
+    // The refund proceeds without any release evidence, and REFUNDED needs the matching refund txId.
+    const pending = transition(r, { type: "REFUND_SUBMITTED", txId: "RTX" }, NOW);
+    assert.equal(customerRefundStatus(pending), "submitted");
+    throwsCode(() => transition(pending, { type: "REFUND_CONFIRMED", txId: "OTHER" }, NOW), "REFUND_TXID_MISMATCH");
+    const refunded = transition(pending, { type: "REFUND_CONFIRMED", txId: "RTX" }, NOW);
+    assert.equal(refunded.state, "REFUNDED");
+    assert.equal(customerRefundStatus(refunded), "refunded");
+    assert.ok(
+      componentReleaseStatus(refunded).every((x) => x.state === "open" && x.evidence === null),
+      "releases untouched by the refund",
+    );
+    // A release closes later, independently, and only with evidence.
+    throwsCode(
+      () => advanceObligation(refunded.obligations, `release_component:${r.components[0].key}`, "done", null),
+      "OBLIGATION_EVIDENCE_REQUIRED",
+    );
+    const rel = advanceObligation(refunded.obligations, `release_component:${r.components[0].key}`, "done", "released:1");
+    assert.equal(componentReleaseStatus({ ...refunded, obligations: rel })[0].state, "done");
+  });
+  test("customerRefundStatus never reports refunded without the matching refund evidence", () => {
+    const r = transition(acquiring(), { type: "ACQUISITION_DEADLINE", unresolved: false }, NOW);
+    assert.equal(customerRefundStatus({ ...r, state: "REFUNDED" }), "none", "REFUNDED state without evidence is not reported refunded");
+  });
+  test("legacy RECOVERY_REQUIRED record → REFUND_DUE without waiting for releases; obligations kept", () => {
+    const legacy = {
+      ...transition(acquiring(), { type: "ACQUISITION_DEADLINE", unresolved: true }, NOW),
+      state: "RECOVERY_REQUIRED" as const,
+    };
+    assert.deepEqual(projectState("RECOVERY_REQUIRED"), { error: "REFUND_OWED" });
+    throwsCode(() => transition(legacy, { type: "REFUND_SUBMITTED", txId: "RTX" }, NOW), "INVALID_TRANSITION");
+    const due = transition(legacy, { type: "RECOVERY_RESOLVED" }, NOW);
+    assert.equal(due.state, "REFUND_DUE");
+    assert.equal(due.obligations.length, legacy.obligations.length, "no obligation disappears");
+    assert.equal(openObligations(due.obligations).filter((o) => o.kind === "release_component").length, legacy.components.length);
+  });
+  test("deadline with every outcome known → REFUND_DUE directly", () => {
+    const r = transition(acquiring(), { type: "ACQUISITION_DEADLINE", unresolved: false }, NOW);
+    assert.equal(r.state, "REFUND_DUE");
+    assert.ok(openObligations(r.obligations).some((o) => o.kind === "refund_customer"));
+  });
+  test("ACQUISITION_DEADLINE outside ACQUIRING is invalid", () => {
+    throwsCode(() => transition(heldRental(), { type: "ACQUISITION_DEADLINE", unresolved: true }, NOW), "INVALID_TRANSITION");
+    throwsCode(() => transition(active(), { type: "ACQUISITION_DEADLINE", unresolved: false }, NOW), "INVALID_TRANSITION");
   });
 });
 
@@ -907,5 +968,31 @@ describe("Gate C1 review (items a–e)", () => {
     const back = transition(pending, { type: "REFUND_ABSENT", ownerApproved: true, cannotSettleEvidence: "lastValid passed" }, NOW);
     assert.deepEqual(back.supersededRefundTxIds, [{ txId: "RTX", evidence: "lastValid passed" }]);
     assert.equal(openObligations(back.obligations).filter((o) => o.kind === "refund_customer").length, 1);
+  });
+});
+
+describe("Cycle check compares normalized provider identities (C4-P2-1 follow-up)", () => {
+  test("loopback aliases compare equal; distinct hosts, ports and payTo do not", () => {
+    const a = providerIdOf("http://127.0.0.1:9000", ADDR("A"));
+    assert.equal(providerIdentityKey(a), providerIdentityKey(providerIdOf("http://localhost:9000/", ADDR("A"))));
+    assert.equal(providerIdentityKey(a), providerIdentityKey(providerIdOf("http://[::1]:9000", ADDR("A"))));
+    assert.equal(providerIdentityKey(SELF), providerIdentityKey(providerIdOf("https://COMPOSITE.example.", ADDR("A"))));
+    assert.notEqual(providerIdentityKey(a), providerIdentityKey(providerIdOf("http://127.0.0.1:9001", ADDR("A"))));
+    assert.notEqual(providerIdentityKey(a), providerIdentityKey(providerIdOf("http://127.0.0.1:9000", ADDR("B"))));
+    assert.notEqual(providerIdentityKey(SELF), providerIdentityKey(P("other")));
+  });
+  test("a path naming self through a host alias is a CYCLE", () => {
+    const self = providerIdOf("http://127.0.0.1:9000", ADDR("A"));
+    const alias = providerIdOf("http://localhost:9000", ADDR("A"));
+    const m = manifest({
+      providerId: self,
+      components: [{ ...leaf("p1", "a"), declared: { depth: 1, compositionPath: [P("p1"), alias] } }],
+      price: "1000",
+    });
+    assert.ok(codes(m).includes("CYCLE"));
+  });
+  test("a component naming self through a trailing-dot alias is SELF_REFERENCE", () => {
+    const alias = providerIdOf("https://composite.example.", ADDR("A"));
+    assert.ok(codes(manifest({ components: [{ ...leaf("x", "a"), providerId: alias }], price: "1000" })).includes("SELF_REFERENCE"));
   });
 });

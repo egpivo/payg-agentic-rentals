@@ -1,0 +1,21 @@
+{
+  "providerId": "ads-provider",
+  "displayName": "Example Advertising Distribution (simulated, TestNet example)",
+  "payTo": "IFCEISKTKRJESQSVKREU6TSFLBAUIRCJKNKFESKCKVKEST2OIVMF6V5YUE",
+  "port": 8452,
+  "dbPath": "../../data/ads-provider.sqlite",
+  "introspectSecretEnv": "ADS_PROVIDER_INTROSPECT_SECRET",
+  "device": { "port": 8453 },
+  "catalog": [
+    {
+      "resourceId": "ad-slot-01",
+      "type": "ad-distribution",
+      "title": "Advertising distribution slot (simulated)",
+      "pricing": [{ "durationSec": 300, "amount": "20000" }],
+      "holdSec": 90,
+      "resaleAllowed": true,
+      "operations": ["publish", "status_check"],
+      "device": { "model": "SIM-ADS-1", "firmware": "0.1.0-sim" }
+    }
+  ]
+}

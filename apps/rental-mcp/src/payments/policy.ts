@@ -8,7 +8,7 @@ import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { z } from "zod";
 import { ProtectedJsonFile, StoreError } from "../protected-file.ts";
 import { canonicalJson, sha256Hex } from "./canonical.ts";
-import { BaseUnits, type PaymentIntent } from "./intent.ts";
+import { BaseUnits, OPTIN_PROVIDER_URL, OPTIN_PURPOSE, type PaymentIntent } from "./intent.ts";
 
 const NonNegUnits = z.string().regex(/^(0|[1-9][0-9]{0,30})$/);
 
@@ -22,6 +22,19 @@ export const SpendingPolicy = z.strictObject({
   allowedRecipients: z.array(z.string().min(1)),
   allowedAssets: z.array(z.strictObject({ network: z.string().min(1), asaId: z.string().min(1) })),
   allowedNetworks: z.array(z.string().min(1)),
+  /**
+   * PR #10: explicit permission for ONE asset opt-in kind. Absent → every `asset_optin` intent is
+   * denied (OPTIN_NOT_ALLOWED). Absent from the canonical JSON (and the hash) when not set, so
+   * existing policies and their hashes are unchanged.
+   */
+  assetOptIn: z
+    .strictObject({
+      network: z.string().min(1),
+      asaId: z.string().regex(/^[1-9][0-9]{0,19}$/),
+      /** Highest fee (µALGO) the opted-in account may pay for the opt-in transaction. */
+      maxFee: z.string().regex(/^(0|[1-9][0-9]{0,19})$/),
+    })
+    .optional(),
 });
 export type SpendingPolicy = z.infer<typeof SpendingPolicy>;
 
@@ -70,15 +83,36 @@ export type PolicyViolation =
   | "PROVIDER_NOT_ALLOWED"
   | "RECIPIENT_NOT_ALLOWED"
   | "ASSET_NOT_ALLOWED"
-  | "NETWORK_NOT_ALLOWED";
+  | "NETWORK_NOT_ALLOWED"
+  | "OPTIN_NOT_ALLOWED"
+  | "OPTIN_INVALID";
 
 /** Rules that depend only on the policy and the intent (re-checked by the signer). */
 export function staticViolations(p: SpendingPolicy, i: PaymentIntent): PolicyViolation[] {
+  if (i.purpose === OPTIN_PURPOSE) return optInViolations(p, i);
   const v: PolicyViolation[] = [];
   const amount = BigInt(BaseUnits.parse(i.amount));
   if (amount > BigInt(p.maxPerTx)) v.push("OVER_PER_TX_LIMIT");
   if (!p.allowedProviders.includes(i.providerUrl)) v.push("PROVIDER_NOT_ALLOWED");
   if (!p.allowedRecipients.includes(i.recipient)) v.push("RECIPIENT_NOT_ALLOWED");
+  if (!p.allowedNetworks.includes(i.network)) v.push("NETWORK_NOT_ALLOWED");
+  if (!p.allowedAssets.some((a) => a.network === i.network && a.asaId === i.asset.asaId)) v.push("ASSET_NOT_ALLOWED");
+  return v;
+}
+
+/**
+ * PR #10: the explicit asset_optin branch. It can only ever allow a 0-amount self transfer of the
+ * one asset named in `policy.assetOptIn`, on an allowed network; the payment allow-lists and
+ * spend limits are not consulted (and cannot be used to widen it).
+ */
+function optInViolations(p: SpendingPolicy, i: PaymentIntent): PolicyViolation[] {
+  const v: PolicyViolation[] = [];
+  const o = p.assetOptIn;
+  if (!o) return ["OPTIN_NOT_ALLOWED"];
+  if (i.amount !== "0" || i.recipient !== i.payer || i.feePayer !== undefined || i.providerUrl !== OPTIN_PROVIDER_URL) {
+    v.push("OPTIN_INVALID");
+  }
+  if (o.network !== i.network || o.asaId !== i.asset.asaId) v.push("OPTIN_NOT_ALLOWED");
   if (!p.allowedNetworks.includes(i.network)) v.push("NETWORK_NOT_ALLOWED");
   if (!p.allowedAssets.some((a) => a.network === i.network && a.asaId === i.asset.asaId)) v.push("ASSET_NOT_ALLOWED");
   return v;
@@ -92,6 +126,7 @@ export function evaluatePolicy(
 ): { allowed: true } | { allowed: false; violations: PolicyViolation[] } {
   if (p === null) return { allowed: false, violations: ["POLICY_MISSING"] };
   const v = staticViolations(p, i);
+  if (i.purpose === OPTIN_PURPOSE) return v.length === 0 ? { allowed: true } : { allowed: false, violations: v }; // moves no value
   const amount = BigInt(i.amount);
   if (spent.session + amount > BigInt(p.maxPerSession)) v.push("OVER_SESSION_LIMIT");
   if (spent.day + amount > BigInt(p.maxPerDay)) v.push("OVER_DAILY_LIMIT");

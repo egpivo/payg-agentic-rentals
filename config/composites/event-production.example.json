@@ -1,0 +1,27 @@
+{
+  "providerId": "event-production",
+  "displayName": "Example Event Production Package (simulated composite, TestNet example)",
+  "publicUrl": "http://127.0.0.1:8442",
+  "payTo": "IVLEKTSUKBJE6RCFLBAU2UCMIVCVMRKOKRIFET2EIVMECTKQJRCWSTYIRY",
+  "port": 8442,
+  "dbPath": "../../data/event-production.sqlite",
+  "introspectSecretEnv": "EVENT_PRODUCTION_INTROSPECT_SECRET",
+  "composition": { "activationBudgetSec": 20, "skewSec": 5, "obsWindowSec": 30, "acquisitionDeadlineSec": 120 },
+  "settlement": { "mode": "mock" },
+  "resources": [
+    {
+      "resourceId": "event-package-01",
+      "type": "event-package",
+      "title": "Room + AV kit + livestream slot (simulated composite)",
+      "price": "150000",
+      "durationSec": 240,
+      "holdSec": 50,
+      "resaleAllowed": true,
+      "components": [
+        { "role": "venue", "providerUrl": "http://127.0.0.1:8412", "accessUrl": "http://127.0.0.1:8413", "resourceId": "room-01", "durationSec": 300 },
+        { "role": "av", "providerUrl": "http://127.0.0.1:8422", "accessUrl": "http://127.0.0.1:8423", "resourceId": "room-01", "durationSec": 300 },
+        { "role": "livestream", "providerUrl": "http://127.0.0.1:8432", "accessUrl": "http://127.0.0.1:8433", "resourceId": "stream-slot-01", "durationSec": 300 }
+      ]
+    }
+  ]
+}

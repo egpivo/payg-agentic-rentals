@@ -28,12 +28,12 @@ import {
 } from "@algorandfoundation/algokit-utils/transact";
 import { isValidAlgorandAddress } from "../config.ts";
 import { canonicalJson, sha256Hex } from "./canonical.ts";
-import { intentHash, type PaymentIntent } from "./intent.ts";
+import { intentHash, OPTIN_PURPOSE, type PaymentIntent } from "./intent.ts";
 
 /** Networks this code will build for. Only TestNet; MainNet is intentionally absent. */
 export const NETWORKS: Readonly<Record<string, { genesisHashB64: string; genesisId: string; usdcAsaId: bigint }>> = {
   "algorand:SGO1GKSzyE7IEPItTxCByw9x8FmnrCDe": {
-    genesisHashB64: "SGO1GKSzyE7IEPItTxCByw9x8FmnrCDe1J4hfqaZv6I=",
+    genesisHashB64: "SGO1GKSzyE7IEPItTxCByw9x8FmnrCDexi9/cOUJOiI=",
     genesisId: "testnet-v1.0",
     usdcAsaId: 10458941n,
   },
@@ -168,6 +168,11 @@ export function checkIntentAddresses(i: PaymentIntent): void {
   }
 }
 
+/** A payment builder/validator never accepts an opt-in intent (and vice versa). */
+function requirePayment(i: PaymentIntent) {
+  if (i.purpose !== "rental_activation") throw new TxnError("TXN_WRONG_TYPE", "intent is not a payment");
+}
+
 /** Highest lastValid round allowed for this intent given the anchor. */
 export function maxLastValid(i: PaymentIntent, anchor: ChainAnchor): bigint {
   const seconds = i.expiresAt - anchor.timeSec;
@@ -188,6 +193,7 @@ function checkAnchor(view: { anchor: ChainAnchor }, nowSec: number) {
  * inputs always give the same bytes and txId. Validates its own output before returning it.
  */
 export function buildPaymentGroup(i: PaymentIntent, view: ChainView, nowSec: number, limits: TxnLimits = DEFAULT_LIMITS): PaymentPlan {
+  requirePayment(i);
   checkIntentAddresses(i);
   const net = network(i);
   if (view.genesisHashB64 !== net.genesisHashB64 || view.genesisId !== net.genesisId) {
@@ -289,6 +295,7 @@ export function validatePaymentGroup(
   nowSec: number,
   limits: TxnLimits = DEFAULT_LIMITS,
 ): { txId: string; firstValid: bigint; lastValid: bigint; groupIdB64: string | null } {
+  requirePayment(i);
   checkIntentAddresses(i);
   if (!(nowSec < i.expiresAt)) throw new TxnError("TXN_INTENT_EXPIRED", "intent has expired");
   let anchor: ChainAnchor;
@@ -420,3 +427,128 @@ export function verifyAlgorandSignature(t: Transaction, sig: Uint8Array): boolea
 /** The x402 paymentGroup for submission: unsigned fee payer txn(s) + the signed payment. */
 export const submissionGroup = (plan: PaymentPlan, signedTxnB64: string) =>
   plan.groupB64.map((g, k) => (k === plan.paymentIndex ? signedTxnB64 : g));
+
+// ---------------------------------------------------------------- asset opt-in (PR #10)
+//
+// An `asset_optin` intent is signed through exactly the same coordinator → GuardedSigner path as
+// a payment. Its plan is ONE unsigned axfer and validateOptInPlan() requires, from the BYTES:
+//   type axfer; TestNet genesis hash + id (MainNet / any other network refused); sender ==
+//   receiver == intent.payer == intent.recipient; assetId == intent asaId == the network's USDC
+//   (10458941 on TestNet); amount exactly 0; no closeRemainderTo / assetSender / rekeyTo; no group;
+//   fee ≤ the policy's assetOptIn.maxFee (and ≤ MAX_FEE_PER_TXN); lease bound to the intent hash;
+//   fixed note; firstValid/lastValid inside the intent expiry bound (same rule as payments); txId
+//   equal to the plan txId (which the coordinator journals with the authorization).
+
+export const OPTIN_TXN_NOTE = "payg-asset-optin-v1";
+const MAINNET_GENESIS_HASH = "wGHE2Pwdvd7S12BL5FaOP20EGYesN73ktiC1qzkkit8=";
+
+function requireOptIn(i: PaymentIntent) {
+  if (i.purpose !== OPTIN_PURPOSE) throw new TxnError("TXN_WRONG_TYPE", "intent is not an asset opt-in");
+  if (i.amount !== "0") throw new TxnError("TXN_WRONG_AMOUNT", "opt-in amount must be 0");
+  if (i.recipient !== i.payer) throw new TxnError("TXN_WRONG_RECEIVER", "opt-in receiver must be the account");
+  if (i.feePayer !== undefined) throw new TxnError("TXN_FEE_PAYER_INVALID", "opt-in has no fee payer");
+}
+
+function optInFeeCap(maxFee: bigint) {
+  if (typeof maxFee !== "bigint" || maxFee < 0n) throw new TxnError("TXN_FEE_TOO_HIGH", "no opt-in fee ceiling");
+  return maxFee < MAX_FEE_PER_TXN ? maxFee : MAX_FEE_PER_TXN;
+}
+
+/** Build the unsigned opt-in transaction for an `asset_optin` intent. Validates its own output. */
+export function buildOptInPlan(i: PaymentIntent, view: ChainView, nowSec: number, maxFee: bigint): PaymentPlan {
+  requireOptIn(i);
+  checkIntentAddresses(i);
+  if (view.genesisHashB64 === MAINNET_GENESIS_HASH) throw new TxnError("TXN_WRONG_NETWORK", "MainNet is refused");
+  const net = network(i);
+  if (view.genesisHashB64 !== net.genesisHashB64 || view.genesisId !== net.genesisId) {
+    throw new TxnError("TXN_WRONG_NETWORK", "chain view is for another network");
+  }
+  if (BigInt(i.asset.asaId) !== net.usdcAsaId) throw new TxnError("TXN_WRONG_ASSET", "only the network's USDC ASA can be opted in");
+  checkAnchor(view, nowSec);
+  if (!(nowSec < i.expiresAt)) throw new TxnError("TXN_INTENT_EXPIRED", "intent has expired");
+  const firstValid = view.anchor.round;
+  let lastValid = maxLastValid(i, view.anchor);
+  if (lastValid > firstValid + MAX_TXN_LIFETIME_ROUNDS) lastValid = firstValid + MAX_TXN_LIFETIME_ROUNDS;
+  if (lastValid < firstValid) throw new TxnError("TXN_WINDOW_TOO_SHORT", "intent expires before a transaction could be valid");
+  const draft = new Transaction({
+    type: TransactionType.AssetTransfer,
+    sender: addr(i.payer),
+    fee: 0n,
+    firstValid,
+    lastValid,
+    genesisHash: new Uint8Array(Buffer.from(net.genesisHashB64, "base64")),
+    genesisId: net.genesisId,
+    note: new TextEncoder().encode(OPTIN_TXN_NOTE),
+    lease: leaseFor(i),
+    assetTransfer: { assetId: net.usdcAsaId, amount: 0n, receiver: addr(i.payer) },
+  });
+  const f = view.feePerByte * BigInt(encodeTransactionRaw(draft).length);
+  const fee = f > view.minFee ? f : view.minFee;
+  if (fee > optInFeeCap(maxFee)) throw new TxnError("TXN_FEE_TOO_HIGH", "opt-in fee exceeds the policy ceiling");
+  const t = new Transaction({ ...draft, fee });
+  const plan: PaymentPlan = {
+    groupB64: [b64(encodeTransactionRaw(t))],
+    paymentIndex: 0,
+    txId: t.txId(),
+    groupIdB64: null,
+    firstValid: firstValid.toString(),
+    lastValid: lastValid.toString(),
+    anchor: { round: view.anchor.round.toString(), timeSec: view.anchor.timeSec },
+  };
+  validateOptInPlan(plan, i, nowSec, maxFee);
+  return plan;
+}
+
+/** Byte-level validation of an opt-in plan (see the rules above). Throws TxnError. */
+export function validateOptInPlan(
+  plan: PaymentPlan,
+  i: PaymentIntent,
+  nowSec: number,
+  maxFee: bigint,
+): { txId: string; firstValid: bigint; lastValid: bigint } {
+  requireOptIn(i);
+  checkIntentAddresses(i);
+  if (!(nowSec < i.expiresAt)) throw new TxnError("TXN_INTENT_EXPIRED", "intent has expired");
+  let anchor: ChainAnchor;
+  try {
+    anchor = { round: BigInt(plan.anchor.round), timeSec: plan.anchor.timeSec };
+  } catch {
+    throw new TxnError("TXN_ANCHOR_INVALID", "plan anchor is malformed");
+  }
+  checkAnchor({ anchor }, nowSec);
+  if (!Array.isArray(plan.groupB64) || plan.groupB64.length !== 1 || plan.paymentIndex !== 0 || plan.groupIdB64 !== null) {
+    throw new TxnError("TXN_GROUP_INVALID", "an opt-in is exactly one ungrouped transaction");
+  }
+  const t = decodeExact(plan.groupB64[0], "opt-in transaction");
+  if (t.type !== TransactionType.AssetTransfer || !t.assetTransfer) throw new TxnError("TXN_WRONG_TYPE", "opt-in is not an asset transfer");
+  if (t.genesisHash && b64(t.genesisHash) === MAINNET_GENESIS_HASH) throw new TxnError("TXN_WRONG_NETWORK", "MainNet is refused");
+  checkCommon(t, i, "opt-in transaction"); // genesis hash + id of the intent's (TestNet) network; no rekeyTo
+  const at = t.assetTransfer;
+  if (t.sender.toString() !== i.payer) throw new TxnError("TXN_WRONG_SENDER", "opt-in sender is not the account");
+  if (at.receiver.toString() !== i.payer || i.recipient !== i.payer)
+    throw new TxnError("TXN_WRONG_RECEIVER", "opt-in receiver is not the account");
+  if (at.assetId !== BigInt(i.asset.asaId) || at.assetId !== network(i).usdcAsaId || at.assetId !== 10458941n) {
+    throw new TxnError("TXN_WRONG_ASSET", "opt-in asset is not TestNet USDC (10458941)");
+  }
+  if (at.amount !== 0n) throw new TxnError("TXN_WRONG_AMOUNT", "opt-in amount must be exactly 0");
+  if (at.assetSender) throw new TxnError("TXN_FORBIDDEN_FIELD", "clawback (assetSender) is not allowed");
+  if (at.closeRemainderTo) throw new TxnError("TXN_FORBIDDEN_FIELD", "asset close-out is not allowed");
+  if (t.group) throw new TxnError("TXN_GROUP_INVALID", "an opt-in must not carry a group id");
+  if ((t.fee ?? 0n) > optInFeeCap(maxFee)) throw new TxnError("TXN_FEE_TOO_HIGH", "opt-in fee exceeds the policy ceiling");
+  if (!eqBytes(t.lease, leaseFor(i))) throw new TxnError("TXN_BINDING_MISMATCH", "lease is not bound to this intent");
+  if (new TextDecoder().decode(t.note ?? new Uint8Array()) !== OPTIN_TXN_NOTE) {
+    throw new TxnError("TXN_BINDING_MISMATCH", "opt-in note is not the fixed note");
+  }
+  const fv = t.firstValid;
+  const lv = t.lastValid;
+  if (fv < 1n || lv < fv || lv - fv > MAX_TXN_LIFETIME_ROUNDS) throw new TxnError("TXN_VALIDITY_INVALID", "invalid validity range");
+  if (fv > anchor.round + 1n) throw new TxnError("TXN_VALIDITY_INVALID", "firstValid is ahead of the chain anchor");
+  if (lv > maxLastValid(i, anchor))
+    throw new TxnError("TXN_LAST_VALID_AFTER_EXPIRY", "lastValid could be reached after the intent expires");
+  if (plan.firstValid !== fv.toString() || plan.lastValid !== lv.toString()) {
+    throw new TxnError("TXN_VALIDITY_INVALID", "plan metadata does not match the bytes");
+  }
+  const txId = t.txId();
+  if (plan.txId !== txId) throw new TxnError("TXN_TXID_MISMATCH", "plan txId does not match the opt-in bytes");
+  return { txId, firstValid: fv, lastValid: lv };
+}
