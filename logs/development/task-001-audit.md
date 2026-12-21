@@ -842,3 +842,14 @@ Scope limited to four blockers on PR #4 (owner master plan, Track A).
 - Exemption check: `READ_ONLY_EXEMPT` is defined exactly once (`testnet-signer.test.ts`).
 - Payment core and GuardedSigner diff: 0.
 - Next: Phase 1B, the local dashboard. The design and plan are in Draft PR #29; implementation needs a separate review. Gate E1 is not authorized.
+
+## Task 011 Phase 1B — local dashboard (2026-12-21)
+
+- Owner approved the Phase 1B plan (Draft PR #29) and decisions:
+  - B-D1: separate `npm run dashboard` process;
+  - B-D2: 5 s polling with manual refresh;
+  - B-D3: Playwright.
+- Implementation and security rules: `docs/architecture/rental-visibility.md` §7. The server reuses `RentalReader`; the page derives no status.
+- New dev dependency: `playwright` 1.66.1, pinned. Its Chromium is downloaded at setup: locally with `npx playwright install chromium`, and in CI with a new step `npx playwright install --with-deps chromium`. At runtime the test browser may contact only 127.0.0.1.
+- Finding while testing: Node's `fetch` silently ignores a custom `Host` header, so the Host/Origin checks use raw `node:http` requests.
+- Payment core and GuardedSigner: diff 0. Nothing new can pay, sign, activate, release or change the policy.

@@ -23,6 +23,9 @@ jobs:
       - run: npm run typecheck
       - run: npm run lint
       - run: npm run build
+      # Task 011 Phase 1B (B6): headless Chromium for the dashboard rendering test (loopback only at runtime).
+      - run: npx playwright install --with-deps chromium
+        timeout-minutes: 5
       - run: npm test
         timeout-minutes: 12
       - run: npm audit --audit-level=high
