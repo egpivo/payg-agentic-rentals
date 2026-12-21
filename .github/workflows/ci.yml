@@ -8,6 +8,8 @@ permissions:
 jobs:
   check:
     runs-on: ubuntu-latest
+    # A green run takes ~3.5 min (npm test ~3 min). Any hang fails in minutes, not after 6 h.
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
         with:
@@ -22,6 +24,7 @@ jobs:
       - run: npm run lint
       - run: npm run build
       - run: npm test
+        timeout-minutes: 12
       - run: npm audit --audit-level=high
       - name: Whitespace check (git diff --check)
         run: |

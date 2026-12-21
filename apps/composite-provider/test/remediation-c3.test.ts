@@ -17,11 +17,16 @@ type Role = (typeof ROLES)[number];
 let w: World;
 let prims: Record<Role, Primitive>;
 
+// In-process limits, well below the runner's file-level --test-timeout: a hang then fails here
+// with World diagnostics on stderr instead of the whole file being killed silently (CI hang).
+const HOOK = { timeout: 30_000 };
+const SUITE = { timeout: 60_000 };
+
 beforeEach(async () => {
   w = await new World().init();
   prims = { venue: await w.primitive("venue"), av: await w.primitive("av"), livestream: await w.primitive("livestream") };
-});
-afterEach(() => w.close());
+}, HOOK);
+afterEach(() => w.close(), HOOK);
 
 const comps = () => Object.fromEntries(ROLES.map((r) => [r, { url: prims[r].url, deviceUrl: prims[r].deviceUrl }]));
 type C = Awaited<ReturnType<World["composite"]>>;
@@ -66,7 +71,7 @@ const once = () => {
 };
 const typed = (status: number) => new Response(JSON.stringify({ error: `MOCK_${status}`, message: "injected" }), { status });
 
-describe("client outcome classification (C3-P2-4)", () => {
+describe("client outcome classification (C3-P2-4)", SUITE, () => {
   test("typed 4xx before signing is definitive; everything else, and anything after signing, is unknown", () => {
     const r = (status: number, body: unknown = { error: "X" }) => ({ status, body, headers: null });
     for (const s of [400, 401, 403, 404, 409, 422])
@@ -80,7 +85,7 @@ describe("client outcome classification (C3-P2-4)", () => {
   });
 });
 
-describe("C3-P2-4 — component reply after a signed payment is never definitive", () => {
+describe("C3-P2-4 — component reply after a signed payment is never definitive", SUITE, () => {
   for (const status of [400, 401, 403, 404, 409, 500]) {
     test(`HTTP ${status} after signing → UNRESOLVED, no re-sign, access denied → later reconciled to confirmed with the SAME txId`, async () => {
       let inject = true;
@@ -167,7 +172,7 @@ describe("C3-P2-4 — component reply after a signed payment is never definitive
   // C3-F2 (independent obligations): see remediation-i1-c3f.test.ts.
 });
 
-describe("C3-P2-2 — persisted acquisition deadline (injected clock)", () => {
+describe("C3-P2-2 — persisted acquisition deadline (injected clock)", SUITE, () => {
   test("deadline is persisted at ACQUIRING, survives restart, and expiry never activates (even if the provider recovers)", async () => {
     let block = true;
     const c = await w.composite("event-production", comps(), {
@@ -210,7 +215,7 @@ describe("C3-P2-2 — persisted acquisition deadline (injected clock)", () => {
   });
 });
 
-describe("C3-P2-1 — write-ahead refund intent", () => {
+describe("C3-P2-1 — write-ahead refund intent", SUITE, () => {
   const toRefundDue = async (c: C) => {
     const r = await c.rent();
     w.clock.advance(c.cfg.composition.acquisitionDeadlineSec);
@@ -303,7 +308,7 @@ describe("C3-P2-1 — write-ahead refund intent", () => {
   });
 });
 
-describe("C3-P2-4 — reserve outcome unknown keeps the release obligation", () => {
+describe("C3-P2-4 — reserve outcome unknown keeps the release obligation", SUITE, () => {
   test("reserve reply lost after the component held → composite refused, obligation replays the idempotent reserve and releases the hold", async () => {
     const first = once();
     const c = await w.composite("event-production", comps(), {
@@ -326,7 +331,7 @@ describe("C3-P2-4 — reserve outcome unknown keeps the release obligation", () 
   });
 });
 
-describe("C3-P2-3 — secrets at rest and file permissions", () => {
+describe("C3-P2-3 — secrets at rest and file permissions", SUITE, () => {
   test("renterKeys and tokens are sealed in the DB; DB, WAL and key file are 0600", async () => {
     const c = await w.composite("event-production", comps());
     const r = await c.rent();

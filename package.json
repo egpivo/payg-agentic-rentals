@@ -14,7 +14,7 @@
     "lint": "biome check .",
     "format": "biome format --write .",
     "build": "tsc -p tsconfig.build.json",
-    "test": "node --no-warnings=ExperimentalWarning --import tsx --test --test-concurrency=1 \"packages/*/test/**/*.test.ts\" \"apps/*/test/**/*.test.ts\"",
+    "test": "node --no-warnings=ExperimentalWarning --import tsx --test --test-concurrency=1 --test-timeout=120000 \"packages/*/test/**/*.test.ts\" \"apps/*/test/**/*.test.ts\"",
     "start:server": "node --no-warnings=ExperimentalWarning --import tsx apps/rental-server/src/main.ts",
     "start:device": "node --no-warnings=ExperimentalWarning --import tsx apps/device-sim/src/main.ts",
     "start:mcp": "node --no-warnings=ExperimentalWarning --import tsx apps/rental-mcp/src/main.ts",
