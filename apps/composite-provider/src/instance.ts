@@ -4,6 +4,7 @@
 import { createApp, createProviderInstance, type InstanceDeps, type ServiceHooks } from "@payg/rental-server";
 import { type CatalogEntry, discover, type Margins, selfProviderId } from "./catalog.ts";
 import { type FetchLike, ProtocolClient } from "./client.ts";
+import { BUDGET_HEADER, DEPTH_HEADER, readComposition, readLimits } from "./composition.ts";
 import type { CompositeInstance } from "./config.ts";
 import { type FaultHook, Orchestrator } from "./orchestrator.ts";
 import { CompositeProtocol } from "./protocol.ts";
@@ -98,6 +99,18 @@ export async function createCompositeProvider(cfg: CompositeInstance, deps: Comp
   const protocol = new CompositeProtocol(base.service, orchestrator, store, catalog, quotes);
 
   const app = createApp({ service: protocol, introspectSecret: cfg.introspectSecret, log: deps.log });
+  // Task 011 Phase 1A: read-only recursive view (renterKey-authorized; see composition.ts).
+  app.get("/rentals/:rentalId/composition", async (c) => {
+    const limits = readLimits(c.req.header(DEPTH_HEADER), c.req.header(BUDGET_HEADER));
+    if (!limits) return c.json({ error: "BAD_REQUEST", message: "malformed composition headers" }, 400);
+    const r = await readComposition(
+      { protocol, store, catalog, client, clock: deps.clock, log: deps.log, providerId: selfProviderId(cfg) },
+      c.req.param("rentalId"),
+      c.req.header("X-Renter-Key"),
+      limits,
+    );
+    return c.json(r.body as object, r.status as 200);
+  });
   app.get("/resources/:resourceId/manifest", (c) => {
     const r = protocol.manifest(c.req.param("resourceId"));
     return c.json(r.body as object, r.status as 200);

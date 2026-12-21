@@ -815,3 +815,11 @@ Scope limited to four blockers on PR #4 (owner master plan, Track A).
 - Diff `6d35f3e..4d09f4a`: 4 files: `package.json`, `.github/workflows/ci.yml`, `apps/composite-provider/test/world.ts`, `apps/composite-provider/test/remediation-c3.test.ts`. No `src/` changes. Payment-core diff since `1d05be5`: empty.
 - Limitation: the original CI hang was never reproduced. The fixed bind-error hang is a plausible cause, not a proven one.
 - Not authorized: TestNet or MainNet, keys or keystores, live transactions, Gate E1, deployment.
+
+## Task 011 Phase 1A — rental visibility and read-only MCP tools (2026-12-21)
+
+- Owner decisions: Phase 1 plan approved. D1 is `GET /rentals/:id/composition`, D2 is the local read API with the real runtime, D3 is Claude Code first. PR #26 (plan only, a single docs file, CI green) was merged as `4eead76`. The first main CI attempt failed with EADDRINUSE in a composite-provider test (the port race, unrelated to the docs) and passed on rerun. The port fix is in separate Draft PR #27.
+- Implementation: see `docs/architecture/rental-visibility.md` (read model, endpoint, disclosure matrix, tools, read-only invariants).
+- Existing GET side effect, documented and unchanged: `RentalService.view` applies the time-driven `lazyTransition` (HELD→EXPIRED after holdUntil, ACTIVE→ENDED after exclusiveUntil). It is clock-driven, not caused by the query.
+- One security test was adjusted, explicitly: the Gate A2 tool-name rule (`/sign|key|unlock|pay/`) exempts exactly `get_payment_evidence`, the owner-specified name, by exact name. The test also now asserts that the tool is registered read-only and that `read-tools.ts` reaches no coordinator, signer, activation, release, rotation or recovery call.
+- Payment core (`apps/rental-mcp/src/payments/`) and GuardedSigner: diff 0.

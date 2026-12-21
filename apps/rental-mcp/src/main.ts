@@ -8,7 +8,9 @@
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { ConfigError, loadConfig } from "./config.ts";
 import { Redactor, stderrLogger } from "./log.ts";
+import { FilePolicySource, PaymentJournal, registerJournalSecrets } from "./payments/index.ts";
 import { ProviderClient } from "./provider-client.ts";
+import { RentalReader } from "./read-tools.ts";
 import { RentalAgent } from "./reservations.ts";
 import { createMockPaymentRuntime } from "./runtime/mock-runtime.ts";
 import { installLoopbackOnlyGuard } from "./runtime/network-guard.ts";
@@ -54,7 +56,18 @@ async function main() {
     const recovered = (await runtime?.coordinator.recoverAll()) ?? [];
     for (const r of recovered) log.info("payment.recovered", { paymentId: r.paymentId, state: r.state, txId: r.txId });
   }
+  // Task 011 Phase 1A: read-only visibility (own home, own provider; GET only; never pays or signs).
+  const reader = new RentalReader({
+    provider: new ProviderClient(cfg.providerUrl, cfg.timeoutMs),
+    store,
+    journal: runtime?.journal ?? new PaymentJournal(cfg.home, cfg.providerUrl, { onLoad: registerJournalSecrets(redactor) }),
+    policy: new FilePolicySource(cfg.home),
+    mode: cfg.paymentMode,
+    capability: cfg.capability,
+    log,
+  });
   const server = createMcpServer(agent, {
+    reader,
     capability: cfg.capability,
     mode: cfg.paymentMode,
     log,

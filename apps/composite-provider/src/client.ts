@@ -38,9 +38,9 @@ export class ProtocolClient {
     private readonly timeoutMs = 10_000,
   ) {}
 
-  private async call(url: string, init: RequestInit = {}): Promise<Reply> {
+  private async call(url: string, init: RequestInit = {}, timeoutMs = this.timeoutMs): Promise<Reply> {
     try {
-      const res = await this.fetchImpl(url, { ...init, signal: AbortSignal.timeout(this.timeoutMs) });
+      const res = await this.fetchImpl(url, { ...init, signal: AbortSignal.timeout(timeoutMs) });
       let body: unknown = null;
       try {
         body = await res.json();
@@ -75,8 +75,21 @@ export class ProtocolClient {
       headers: this.headers(renterKey, paymentSignature ? { "PAYMENT-SIGNATURE": paymentSignature } : {}),
     });
   }
-  view(base: string, rentalId: string, renterKey: string) {
-    return this.call(`${base}/rentals/${encodeURIComponent(rentalId)}`, { headers: this.headers(renterKey) });
+  view(base: string, rentalId: string, renterKey: string, timeoutMs?: number) {
+    return this.call(`${base}/rentals/${encodeURIComponent(rentalId)}`, { headers: this.headers(renterKey) }, timeoutMs);
+  }
+  /** Task 011 Phase 1A: read-only composition view of a composite component (own renterKey). */
+  composition(base: string, rentalId: string, renterKey: string, limits: { depth: number; budgetMs: number }, timeoutMs?: number) {
+    return this.call(
+      `${base}/rentals/${encodeURIComponent(rentalId)}/composition`,
+      {
+        headers: this.headers(renterKey, {
+          "X-PAYG-Composition-Depth": String(limits.depth),
+          "X-PAYG-Composition-Budget-Ms": String(Math.max(0, Math.floor(limits.budgetMs))),
+        }),
+      },
+      timeoutMs,
+    );
   }
   /** Token recovery (same protocol for a primitive or a composite component). Never pays or signs. */
   rotateAccessToken(base: string, rentalId: string, renterKey: string) {

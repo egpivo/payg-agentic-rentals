@@ -639,9 +639,19 @@ describe("Task 005.5 Gate A2 closeout", () => {
     const server = readFileSync(join(ROOT, "apps/rental-mcp/src/server.ts"), "utf8");
     const tools = [...server.matchAll(/registerTool\(\s*"([^"]+)"/g)].map((m) => m[1]);
     assert.ok(tools.length > 0);
+    // Task 011 Phase 1A: exactly one exemption, by exact name — get_payment_evidence (owner-specified
+    // name) is a read-only view (readOnlyHint, no payment path; read-tools.ts). No other name may match.
+    const READ_ONLY_EXEMPT = new Set(["get_payment_evidence"]);
     assert.ok(
-      tools.every((t) => !/sign|key|unlock|pay/i.test(t)),
+      tools.every((t) => READ_ONLY_EXEMPT.has(t) || !/sign|key|unlock|pay/i.test(t)),
       tools.join(","),
+    );
+    const block = server.slice(server.indexOf('"get_payment_evidence"'), server.indexOf('"get_policy"'));
+    assert.match(block, /annotations: RO/, "get_payment_evidence is registered read-only");
+    const reader = readFileSync(join(ROOT, "apps/rental-mcp/src/read-tools.ts"), "utf8");
+    assert.ok(
+      !/coordinator\.|signer|\.activate\(|\.release\(|rotateAccessToken|recover/i.test(reader.replace(/^\s*\/\/.*$/gm, "")),
+      "read tools reach no payment path",
     );
   });
 

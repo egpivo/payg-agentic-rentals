@@ -3,6 +3,7 @@
 // - redirects are never followed (credentials must not be forwarded to another origin)
 // - responses are validated; anything unexpected is an error
 // - errors are sanitized: a stable code, a short message, retryable; no headers, no raw bodies
+import { CompositionResponse } from "@payg/rental-domain";
 import { z } from "zod";
 
 const Asset = z.object({ network: z.string(), asaId: z.string(), decimals: z.number().int() });
@@ -70,6 +71,23 @@ export const RentalView = z.object({
   attestation: z.object({ source: z.string(), onChain: z.boolean() }),
 });
 export type RentalView = z.infer<typeof RentalView>;
+
+/**
+ * Task 011 Phase 1A (read tools only): the same view plus the fields a composite adds, used to
+ * classify a rental (refund states are reported as `error` codes) and to decide whether a
+ * composition can be read. get_rental keeps using RentalView unchanged.
+ */
+export const RentalStatusView = RentalView.extend({
+  state: z.string().optional(),
+  error: z.string().max(64).optional(),
+  composite: z
+    .object({
+      state: z.string().max(32),
+      refund: z.object({ status: z.enum(["none", "owed", "submitted", "refunded"]) }).optional(),
+    })
+    .optional(),
+});
+export type RentalStatusView = z.infer<typeof RentalStatusView>;
 
 export type ProviderErrorKind = "http" | "network" | "timeout" | "redirect" | "invalid_response";
 
@@ -169,5 +187,21 @@ export class ProviderClient {
   async getRental(rentalId: string, renterKey: string): Promise<RentalView> {
     return (await this.call("GET", `/rentals/${encodeURIComponent(rentalId)}`, RentalView, { headers: { "X-Renter-Key": renterKey } }))
       .data;
+  }
+
+  /** Task 011 Phase 1A: read-only status view (see RentalStatusView). */
+  async getRentalStatus(rentalId: string, renterKey: string): Promise<RentalStatusView> {
+    return (
+      await this.call("GET", `/rentals/${encodeURIComponent(rentalId)}`, RentalStatusView, { headers: { "X-Renter-Key": renterKey } })
+    ).data;
+  }
+
+  /** Task 011 Phase 1A: GET /rentals/:id/composition (composite providers only), schema-validated. */
+  async getComposition(rentalId: string, renterKey: string): Promise<CompositionResponse> {
+    return (
+      await this.call("GET", `/rentals/${encodeURIComponent(rentalId)}/composition`, CompositionResponse, {
+        headers: { "X-Renter-Key": renterKey },
+      })
+    ).data;
   }
 }
