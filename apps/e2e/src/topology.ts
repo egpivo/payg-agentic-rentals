@@ -16,12 +16,12 @@
 import { type ChildProcess, spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { createInterface } from "node:readline";
 import { pathToFileURL } from "node:url";
 import { osEnvironment } from "./os-inspect.ts";
+import { createPortAllocator } from "./ports.ts";
 
 export const ROOT = resolve(import.meta.dirname, "../../..");
 export const NODE_ARGS = ["--no-warnings=ExperimentalWarning", "--import", "tsx"];
@@ -50,13 +50,8 @@ export interface TopologyFile {
   reconcileIntervalMs: number;
 }
 
-export async function freePort(): Promise<number> {
-  const s = createServer();
-  await new Promise<void>((r) => s.listen(0, "127.0.0.1", () => r()));
-  const { port } = s.address() as { port: number };
-  await new Promise<void>((r) => s.close(() => r()));
-  return port;
-}
+/** Process-wide allocator: no port is handed out twice in this process (so never twice in one topology). */
+export const freePort = createPortAllocator();
 
 export const isAlive = (pid: number | undefined) => {
   if (!pid) return false;

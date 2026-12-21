@@ -11,12 +11,36 @@
 // works. The home lives in the run directory and is removed on shutdown (kept with DEMO_KEEP_DIR=1).
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { startTopology } from "./topology.ts";
+import { startTopology, type Topology } from "./topology.ts";
 
 const out = (event: string, fields: Record<string, unknown> = {}) =>
   process.stdout.write(`${JSON.stringify({ t: new Date().toISOString(), event, ...fields })}\n`);
 
-const t = await startTopology({ log: (l) => out("demo.starting", { step: l }) });
+// Signal handlers are installed BEFORE demo.ready is printed: a supervisor may send SIGTERM the
+// moment it reads that line, and a signal with no handler yet kills the process outright (exit code
+// null, children orphaned, run directory kept). A signal during startup is remembered and handled
+// as soon as the topology is up (startTopology tears itself down if startup fails).
+let t: Topology | undefined;
+let pending: string | undefined;
+let stopping = false;
+const shutdown = async (signal: string) => {
+  if (!t) {
+    pending ??= signal;
+    return;
+  }
+  if (stopping) return;
+  stopping = true;
+  out("demo.stopping", { signal });
+  if (process.env.DEMO_KEEP_DIR === "1") await t.stop();
+  else await t.teardown();
+  out("demo.stopped", { pids: t.pids().map((p) => p.pid) });
+  process.exit(0);
+};
+process.once("SIGINT", () => void shutdown("SIGINT"));
+process.once("SIGTERM", () => void shutdown("SIGTERM"));
+
+t = await startTopology({ log: (l) => out("demo.starting", { step: l }) });
+if (pending) await shutdown(pending);
 const customerHome = t.customerHome("demo-up", t.customerTarget.url);
 // policy.json is a strict schema, so the demo label lives next to it.
 writeFileSync(
@@ -53,16 +77,3 @@ out("demo.ready", {
   },
   networkGuardLog: t.guardLog,
 });
-
-let stopping = false;
-const shutdown = async (signal: string) => {
-  if (stopping) return;
-  stopping = true;
-  out("demo.stopping", { signal });
-  if (process.env.DEMO_KEEP_DIR === "1") await t.stop();
-  else await t.teardown();
-  out("demo.stopped", { pids: t.pids().map((p) => p.pid) });
-  process.exit(0);
-};
-process.once("SIGINT", () => void shutdown("SIGINT"));
-process.once("SIGTERM", () => void shutdown("SIGTERM"));
