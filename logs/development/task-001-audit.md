@@ -774,3 +774,16 @@ Scope limited to four blockers on PR #4 (owner master plan, Track A).
 - `docs/demo/d2-run-{1,2,3}.json` regenerated on `61c640a` (3 clean runs); provenance updated.
 - Remaining limitations: SDK-internal hook (above). Labels `unlabeled`/`legacy_unlabeled` apply only to historical or non-mock records. The testnet/mainnet vocabulary is unit-tested but cannot be wired. JSON-RPC-level errors outside tools/call (e.g. malformed requests) are protocol errors and carry no mode.
 - Verdict: **PASS WITH LIMITATIONS** (the limitations above).
+
+## Task 011.0 — PR #22 conditional approval follow-up (2026-12-21)
+- The owner conditionally approved PR #22 at `d345264`. The required change is to remove the dependency on the private SDK `createToolError`.
+- Removed `wrapSdkToolErrors` (`apps/rental-mcp/src/server.ts`) together with its startup check. No SDK internals are used now. Application-generated results from `respond()` (success, ToolError, INTERNAL) still carry `mode:"MOCK"`. **This supersedes the claim in the previous entry**: errors the SDK generates (input validation, unknown or disabled tool, JSON-RPC errors) carry NO mode marker. This is a documented limitation (payment-authorization.md §6h.1). Tests now assert only the SDK's normal behaviour for those errors (`isError:true`, an SDK message) and that they contain no payment or settlement status. Payment behaviour and protocol semantics are unchanged.
+- CI hang investigation. PR CI run 50740669776, attempt 1:
+  - The job stalled in `npm test` right after `remediation-c3.test.ts` "group/world-accessible DB or key file" (06:10:16) and logged nothing more until it was cancelled at 06:27. The runner then killed one test-file `node` process and `esbuild`. Attempt 2 of the same commit passed, and this file took 0.26 s.
+  - **Earlier occurrence before Task 011:** run 50635489461 (`docs/d1-closeout`, sha `9726d6c`, 2026-12-20) hung in the same file, `remediation-c3.test.ts` (C3-P2-4 "HTTP 404 after signing"). That run sat for 6 h until it was cancelled, with the same orphan pattern.
+  - In the last 60 runs, these are the only two hangs.
+  - Locally, 25 isolated runs of the file and 9 full suites did not reproduce it.
+  - This PR does not change the code that file exercises: the diff on `composite-provider/src/store.ts`, `secrets.ts` and the test is 0.
+  - **Finding:** (a) a pre-existing intermittent hang in `remediation-c3.test.ts`, not related to Task 011. The hang points differ (mid-file once, end of file once), which suggests a teardown or open-handle issue in the shared `World` harness (servers, mock algod), i.e. (b). The exact handle is not identified.
+  - **Recommendation (not applied, out of scope):** set a per-test/file timeout in CI (`--test-timeout`) so a hang fails fast instead of running for hours, then instrument `World.close()` and `Endpoint.stop()` for open handles.
+- Verdict: **PASS WITH LIMITATIONS**. Limitations: SDK-generated errors carry no mode marker; the intermittent `remediation-c3` CI hang is pre-existing and not root-caused.
