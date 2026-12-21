@@ -801,3 +801,17 @@ Scope limited to four blockers on PR #4 (owner master plan, Track A).
   - TESTNET and MAINNET vocabulary is reserved until Gate E1.
   - The pre-existing intermittent hang in `remediation-c3.test.ts` is tracked in a separate CI-reliability PR.
 - Not started: Phase 1. Not authorized: TestNet or MainNet, keys or keystores, live transactions, Gate E1, deployment.
+
+## Task 011.0a — CI reliability, PR #24 merged (2026-12-21)
+
+- The owner approved PR #24 at head `7b2b643` (PR CI 50754121515 / 50754177551). Before the merge, the PR text was corrected at the owner's request: the timeouts are three separate mechanisms, not one.
+  1. `--test-timeout=120000` is a node:test test-execution limit (Node 22 docs). It is not documented as a process watchdog. On 22.23.2 with process isolation, a file kept alive outside any test was also cancelled at the limit (verified locally with a 3 s limit). We treat this as observed behaviour, not a guarantee.
+  2. The in-process hook and suite timeouts in `remediation-c3.test.ts` (30 s / 60 s) and the 10 s `Endpoint` start/stop bound exist to fail early *with diagnostics*.
+  3. GitHub Actions `timeout-minutes` (step 12, job 20) is the final guarantee against an indefinite CI hang.
+- Merged as `4d09f4a`; `main` CI 50789950313 passed.
+- Clean-clone validation on `4d09f4a`:
+  - `npm ci`, typecheck, lint, build: pass. Tests: 621/621. `git diff --check`: clean. No leftover temporary directories.
+  - `npm audit`: 0 vulnerabilities. The first call returned "audit endpoint returned an error"; the retry reported 0.
+- Diff `6d35f3e..4d09f4a`: 4 files: `package.json`, `.github/workflows/ci.yml`, `apps/composite-provider/test/world.ts`, `apps/composite-provider/test/remediation-c3.test.ts`. No `src/` changes. Payment-core diff since `1d05be5`: empty.
+- Limitation: the original CI hang was never reproduced. The fixed bind-error hang is a plausible cause, not a proven one.
+- Not authorized: TestNet or MainNet, keys or keystores, live transactions, Gate E1, deployment.
