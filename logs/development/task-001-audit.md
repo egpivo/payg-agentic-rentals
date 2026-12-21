@@ -743,3 +743,13 @@ Scope limited to four blockers on PR #4 (owner master plan, Track A).
 - Drill A-direct: the customer MCP talks to A with no relay. The response is lost after the whole tree is ACTIVE (settle parked, MCP SIGKILLed, settle released). Rotation then replaces A's token hash, so the old token is invalid. There is 1 signature and 1 payment, and the device operates.
 - Accepted limitations are documented in `ror-demo.md`: the mock refund stays REFUND_DUE, there are no per-event snapshots (Task 011), and agency loss is an estimate.
 - `docs/demo/d2-run-{1,2,3}.json` were regenerated in 3 clean runs. Payment-core diff is 0.
+
+## Task 010 Gate D2 closeout — PR #19 merged (2026-12-21)
+
+- The owner approved D2 at head `d549804` (CI 50711315950 / 50711310279). It was merged as `465fb08` with a merge commit (no history rewrite), and `main` CI 50713521567 passed.
+- Re-validation on a fresh clone of `main` `465fb08`:
+  - `npm ci`, typecheck, lint, build: pass. Tests: 599/599. `npm audit`: 0 vulnerabilities. `git diff --check`: clean.
+  - `npm run demo:e2e`: every gate passes, with no leftover processes or temporary directories.
+- Payment core: `git diff 1d05be5 465fb08 -- apps/rental-mcp/src/payments/` is empty.
+- The D2 transcripts `docs/demo/d2-run-{1,2,3}.json` were regenerated on `465fb08` (3 clean runs, secret scan passes). They are bound to that commit by SHA-256 in `docs/demo/d2-runs-provenance.md`.
+- Still not authorized: TestNet or MainNet access, wallets, keystores or keys, the opt-in, real transactions, Gate E1, deployment.

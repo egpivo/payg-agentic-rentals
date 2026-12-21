@@ -1,7 +1,7 @@
 {
   "run": "d2-run-2",
   "mode": "mock (no TestNet/MainNet, no real signer, loopback only)",
-  "durationMs": 11320,
+  "durationMs": 11888,
   "gates": {
     "D2-A topology": "PASS",
     "D2-B happy path": "PASS",
@@ -16,51 +16,51 @@
     "roles": [
       {
         "role": "mock-facilitator",
-        "pid": 2948
+        "pid": 83968
       },
       {
         "role": "providers:up",
-        "pid": 2968
+        "pid": 83988
       },
       {
         "role": "venue-provider/server",
-        "pid": 2969
+        "pid": 84054
       },
       {
         "role": "venue-provider/device",
-        "pid": 2970
+        "pid": 84056
       },
       {
         "role": "av-provider/server",
-        "pid": 2971
+        "pid": 84058
       },
       {
         "role": "av-provider/device",
-        "pid": 2972
+        "pid": 84059
       },
       {
         "role": "livestream-provider/server",
-        "pid": 2973
+        "pid": 84060
       },
       {
         "role": "livestream-provider/device",
-        "pid": 2974
+        "pid": 84061
       },
       {
         "role": "ads-provider/server",
-        "pid": 2975
+        "pid": 84062
       },
       {
         "role": "ads-provider/device",
-        "pid": 2976
+        "pid": 84063
       },
       {
         "role": "composite:event-production",
-        "pid": 3068
+        "pid": 84118
       },
       {
         "role": "composite:media-campaign",
-        "pid": 3091
+        "pid": 84174
       }
     ],
     "dataDirs": [
@@ -92,97 +92,97 @@
     "listeners": [
       {
         "role": "mock-facilitator",
-        "pid": 2948,
+        "pid": 83968,
         "method": "lsof",
         "listening": [
-          "127.0.0.1:64457"
+          "127.0.0.1:57141"
         ]
       },
       {
         "role": "venue-provider/server",
-        "pid": 2969,
+        "pid": 84054,
         "method": "lsof",
         "listening": [
-          "127.0.0.1:64458"
+          "127.0.0.1:57142"
         ]
       },
       {
         "role": "venue-provider/device",
-        "pid": 2970,
+        "pid": 84056,
         "method": "lsof",
         "listening": [
-          "127.0.0.1:64459"
+          "127.0.0.1:57143"
         ]
       },
       {
         "role": "av-provider/server",
-        "pid": 2971,
+        "pid": 84058,
         "method": "lsof",
         "listening": [
-          "127.0.0.1:64460"
+          "127.0.0.1:57144"
         ]
       },
       {
         "role": "av-provider/device",
-        "pid": 2972,
+        "pid": 84059,
         "method": "lsof",
         "listening": [
-          "127.0.0.1:64461"
+          "127.0.0.1:57145"
         ]
       },
       {
         "role": "livestream-provider/server",
-        "pid": 2973,
+        "pid": 84060,
         "method": "lsof",
         "listening": [
-          "127.0.0.1:64462"
+          "127.0.0.1:57146"
         ]
       },
       {
         "role": "livestream-provider/device",
-        "pid": 2974,
+        "pid": 84061,
         "method": "lsof",
         "listening": [
-          "127.0.0.1:64463"
+          "127.0.0.1:57147"
         ]
       },
       {
         "role": "ads-provider/server",
-        "pid": 2975,
+        "pid": 84062,
         "method": "lsof",
         "listening": [
-          "127.0.0.1:64464"
+          "127.0.0.1:57148"
         ]
       },
       {
         "role": "ads-provider/device",
-        "pid": 2976,
+        "pid": 84063,
         "method": "lsof",
         "listening": [
-          "127.0.0.1:64465"
+          "127.0.0.1:57149"
         ]
       },
       {
         "role": "composite:event-production",
-        "pid": 3068,
+        "pid": 84118,
         "method": "lsof",
         "listening": [
-          "127.0.0.1:64474"
+          "127.0.0.1:57159"
         ]
       },
       {
         "role": "composite:media-campaign",
-        "pid": 3091,
+        "pid": 84174,
         "method": "lsof",
         "listening": [
-          "127.0.0.1:64478"
+          "127.0.0.1:57166"
         ]
       }
     ],
     "envIsolation": [
       {
         "role": "mock-facilitator",
-        "pid": 2948,
+        "pid": 83968,
         "method": "ps",
         "ownSecretPresent": null,
         "foreignSecretNames": [],
@@ -190,7 +190,7 @@
       },
       {
         "role": "providers:up",
-        "pid": 2968,
+        "pid": 83988,
         "method": "ps",
         "ownSecretPresent": null,
         "foreignSecretNames": [
@@ -203,7 +203,7 @@
       },
       {
         "role": "venue-provider/server",
-        "pid": 2969,
+        "pid": 84054,
         "method": "ps",
         "ownSecretPresent": true,
         "foreignSecretNames": [],
@@ -211,7 +211,7 @@
       },
       {
         "role": "venue-provider/device",
-        "pid": 2970,
+        "pid": 84056,
         "method": "ps",
         "ownSecretPresent": true,
         "foreignSecretNames": [],
@@ -219,7 +219,7 @@
       },
       {
         "role": "av-provider/server",
-        "pid": 2971,
+        "pid": 84058,
         "method": "ps",
         "ownSecretPresent": true,
         "foreignSecretNames": [],
@@ -227,7 +227,7 @@
       },
       {
         "role": "av-provider/device",
-        "pid": 2972,
+        "pid": 84059,
         "method": "ps",
         "ownSecretPresent": true,
         "foreignSecretNames": [],
@@ -235,7 +235,7 @@
       },
       {
         "role": "livestream-provider/server",
-        "pid": 2973,
+        "pid": 84060,
         "method": "ps",
         "ownSecretPresent": true,
         "foreignSecretNames": [],
@@ -243,7 +243,7 @@
       },
       {
         "role": "livestream-provider/device",
-        "pid": 2974,
+        "pid": 84061,
         "method": "ps",
         "ownSecretPresent": true,
         "foreignSecretNames": [],
@@ -251,7 +251,7 @@
       },
       {
         "role": "ads-provider/server",
-        "pid": 2975,
+        "pid": 84062,
         "method": "ps",
         "ownSecretPresent": true,
         "foreignSecretNames": [],
@@ -259,7 +259,7 @@
       },
       {
         "role": "ads-provider/device",
-        "pid": 2976,
+        "pid": 84063,
         "method": "ps",
         "ownSecretPresent": true,
         "foreignSecretNames": [],
@@ -267,7 +267,7 @@
       },
       {
         "role": "composite:event-production",
-        "pid": 3068,
+        "pid": 84118,
         "method": "ps",
         "ownSecretPresent": true,
         "foreignSecretNames": [],
@@ -275,26 +275,26 @@
       },
       {
         "role": "composite:media-campaign",
-        "pid": 3091,
+        "pid": 84174,
         "method": "ps",
         "ownSecretPresent": true,
         "foreignSecretNames": [],
         "foreignSecretValues": 0
       }
     ],
-    "facilitator": "http://127.0.0.1:64457",
+    "facilitator": "http://127.0.0.1:57141",
     "customerTarget": {
       "providerId": "media-campaign",
-      "url": "http://127.0.0.1:64478"
+      "url": "http://127.0.0.1:57166"
     }
   },
   "steps": [
     {
       "scenario": "storyline",
       "step": "customer.started",
-      "pid": 3805,
-      "providerUrl": "http://127.0.0.1:64478",
-      "deviceUrl": "http://127.0.0.1:64478"
+      "pid": 84924,
+      "providerUrl": "http://127.0.0.1:57166",
+      "deviceUrl": "http://127.0.0.1:57166"
     },
     {
       "scenario": "storyline",
@@ -392,7 +392,7 @@
         "ok": true,
         "data": {
           "requestId": "d2-storyline-0001",
-          "rentalId": "rnt_ad680c11-daf0-43e8-bd97-0f2878a82f60",
+          "rentalId": "rnt_94f47504-458d-49cd-9fce-f8b09b29fc73",
           "state": "HELD",
           "amount": "200000",
           "payTo": "JVCUISKBINAU2UCBJFDU4RKYIFGUKRCJIFBUCTKQIFEUOTSFLBA2EX5L4Y",
@@ -401,7 +401,7 @@
             "asaId": "10458941",
             "decimals": 6
           },
-          "holdUntil": 1797817390,
+          "holdUntil": 1797820077,
           "replayed": false
         }
       }
@@ -410,15 +410,15 @@
       "scenario": "storyline",
       "step": "tool:activate_rental",
       "args": {
-        "rentalId": "rnt_ad680c11-daf0-43e8-bd97-0f2878a82f60"
+        "rentalId": "rnt_94f47504-458d-49cd-9fce-f8b09b29fc73"
       },
       "result": {
         "ok": true,
         "data": {
-          "rentalId": "rnt_ad680c11-daf0-43e8-bd97-0f2878a82f60",
+          "rentalId": "rnt_94f47504-458d-49cd-9fce-f8b09b29fc73",
           "state": "ACTIVE",
-          "paymentId": "act-80bad5287b7ab9a9f6661e92b54ed413542ea258",
-          "txId": "OKM26XRTPVELJSAFY2SA6PEIUHC3OZYWR66T7DRBBWZ2PYKNMAEA",
+          "paymentId": "act-42310e352cb7662d3af8b7d6335d028b7374ac18",
+          "txId": "ZJBC4AFAW3CBS6UUJOF7SKK442FGXIWSQBLDUUEPKBPFYUVKCY3Q",
           "accessToken": "stored_locally",
           "replayed": false
         }
@@ -432,7 +432,7 @@
           "level": "A",
           "providerId": "media-campaign",
           "role": null,
-          "rentalId": "rnt_ad680c11-daf0-43e8-bd97-0f2878a82f60",
+          "rentalId": "rnt_94f47504-458d-49cd-9fce-f8b09b29fc73",
           "providerState": "ACTIVE",
           "compositeState": "ACTIVE",
           "obligations": []
@@ -441,7 +441,7 @@
           "level": "primitive",
           "providerId": "ads-provider",
           "role": "ads",
-          "rentalId": "rnt_d1f29e8b-3db1-4e19-ad04-4006a7f6edfe",
+          "rentalId": "rnt_10f4fb82-a55c-4b9d-9e79-ea35cf7e2765",
           "providerState": "ACTIVE",
           "compositeState": null,
           "obligations": []
@@ -450,7 +450,7 @@
           "level": "B",
           "providerId": "event-production",
           "role": "event",
-          "rentalId": "rnt_057d934f-2461-4399-af68-437c190fd848",
+          "rentalId": "rnt_0294880d-5ba3-4a24-b019-6200eb6d76e9",
           "providerState": "ACTIVE",
           "compositeState": "ACTIVE",
           "obligations": []
@@ -459,7 +459,7 @@
           "level": "primitive",
           "providerId": "av-provider",
           "role": "av",
-          "rentalId": "rnt_35ae2865-a3d4-4839-a795-056c7737eb91",
+          "rentalId": "rnt_3fd2b63f-6604-46b5-bbf5-eecc2aab2abe",
           "providerState": "ACTIVE",
           "compositeState": null,
           "obligations": []
@@ -468,7 +468,7 @@
           "level": "primitive",
           "providerId": "livestream-provider",
           "role": "livestream",
-          "rentalId": "rnt_e6d65d07-dc4a-4cf9-ba86-9b7055c03a4f",
+          "rentalId": "rnt_9fc9d573-896a-4fe9-9406-266f3b50951d",
           "providerState": "ACTIVE",
           "compositeState": null,
           "obligations": []
@@ -477,7 +477,7 @@
           "level": "primitive",
           "providerId": "venue-provider",
           "role": "venue",
-          "rentalId": "rnt_a8df4842-b512-4274-98d0-540cfc9da79c",
+          "rentalId": "rnt_fbf7bb25-3fe3-48d5-9f00-c3c359f9f61b",
           "providerState": "ACTIVE",
           "compositeState": null,
           "obligations": []
@@ -488,13 +488,13 @@
       "scenario": "storyline",
       "step": "tool:operate_device",
       "args": {
-        "rentalId": "rnt_ad680c11-daf0-43e8-bd97-0f2878a82f60",
+        "rentalId": "rnt_94f47504-458d-49cd-9fce-f8b09b29fc73",
         "operation": "event/venue/unlock"
       },
       "result": {
         "ok": true,
         "data": {
-          "rentalId": "rnt_ad680c11-daf0-43e8-bd97-0f2878a82f60",
+          "rentalId": "rnt_94f47504-458d-49cd-9fce-f8b09b29fc73",
           "resourceId": "campaign-01",
           "operation": "event/venue/unlock",
           "result": {
@@ -504,13 +504,13 @@
             "result": {
               "operation": "unlock",
               "result": {
-                "vpp": 3.2,
-                "freqHz": 998.74,
+                "vpp": 3.16,
+                "freqHz": 999.19,
                 "channel": 1
               },
               "sequence": 1,
-              "rentalId": "rnt_a8df4842-b512-4274-98d0-540cfc9da79c",
-              "at": 1797817365
+              "rentalId": "rnt_fbf7bb25-3fe3-48d5-9f00-c3c359f9f61b",
+              "at": 1797820053
             }
           }
         }
@@ -520,13 +520,13 @@
       "scenario": "storyline",
       "step": "tool:operate_device",
       "args": {
-        "rentalId": "rnt_ad680c11-daf0-43e8-bd97-0f2878a82f60",
+        "rentalId": "rnt_94f47504-458d-49cd-9fce-f8b09b29fc73",
         "operation": "event/av/power_on"
       },
       "result": {
         "ok": true,
         "data": {
-          "rentalId": "rnt_ad680c11-daf0-43e8-bd97-0f2878a82f60",
+          "rentalId": "rnt_94f47504-458d-49cd-9fce-f8b09b29fc73",
           "resourceId": "campaign-01",
           "operation": "event/av/power_on",
           "result": {
@@ -536,13 +536,13 @@
             "result": {
               "operation": "power_on",
               "result": {
-                "vpp": 3.27,
-                "freqHz": 1001.04,
+                "vpp": 3.24,
+                "freqHz": 999.66,
                 "channel": 1
               },
               "sequence": 1,
-              "rentalId": "rnt_35ae2865-a3d4-4839-a795-056c7737eb91",
-              "at": 1797817365
+              "rentalId": "rnt_3fd2b63f-6604-46b5-bbf5-eecc2aab2abe",
+              "at": 1797820053
             }
           }
         }
@@ -552,13 +552,13 @@
       "scenario": "storyline",
       "step": "tool:operate_device",
       "args": {
-        "rentalId": "rnt_ad680c11-daf0-43e8-bd97-0f2878a82f60",
+        "rentalId": "rnt_94f47504-458d-49cd-9fce-f8b09b29fc73",
         "operation": "event/livestream/start_stream"
       },
       "result": {
         "ok": true,
         "data": {
-          "rentalId": "rnt_ad680c11-daf0-43e8-bd97-0f2878a82f60",
+          "rentalId": "rnt_94f47504-458d-49cd-9fce-f8b09b29fc73",
           "resourceId": "campaign-01",
           "operation": "event/livestream/start_stream",
           "result": {
@@ -568,13 +568,13 @@
             "result": {
               "operation": "start_stream",
               "result": {
-                "vpp": 3.02,
-                "freqHz": 999.85,
+                "vpp": 3.05,
+                "freqHz": 999.21,
                 "channel": 1
               },
               "sequence": 1,
-              "rentalId": "rnt_e6d65d07-dc4a-4cf9-ba86-9b7055c03a4f",
-              "at": 1797817365
+              "rentalId": "rnt_9fc9d573-896a-4fe9-9406-266f3b50951d",
+              "at": 1797820053
             }
           }
         }
@@ -584,25 +584,25 @@
       "scenario": "storyline",
       "step": "tool:operate_device",
       "args": {
-        "rentalId": "rnt_ad680c11-daf0-43e8-bd97-0f2878a82f60",
+        "rentalId": "rnt_94f47504-458d-49cd-9fce-f8b09b29fc73",
         "operation": "ads/publish"
       },
       "result": {
         "ok": true,
         "data": {
-          "rentalId": "rnt_ad680c11-daf0-43e8-bd97-0f2878a82f60",
+          "rentalId": "rnt_94f47504-458d-49cd-9fce-f8b09b29fc73",
           "resourceId": "campaign-01",
           "operation": "ads/publish",
           "result": {
             "operation": "publish",
             "result": {
-              "vpp": 3.47,
-              "freqHz": 1000.52,
+              "vpp": 3.03,
+              "freqHz": 1000.09,
               "channel": 1
             },
             "sequence": 1,
-            "rentalId": "rnt_d1f29e8b-3db1-4e19-ad04-4006a7f6edfe",
-            "at": 1797817365
+            "rentalId": "rnt_10f4fb82-a55c-4b9d-9e79-ea35cf7e2765",
+            "at": 1797820053
           }
         }
       }
@@ -614,7 +614,7 @@
         {
           "operation": "event/venue/unlock",
           "leaf": "venue-provider",
-          "leafRentalId": "rnt_a8df4842-b512-4274-98d0-540cfc9da79c",
+          "leafRentalId": "rnt_fbf7bb25-3fe3-48d5-9f00-c3c359f9f61b",
           "device": {
             "device": "venue-provider/device",
             "op": "unlock",
@@ -624,7 +624,7 @@
         {
           "operation": "event/av/power_on",
           "leaf": "av-provider",
-          "leafRentalId": "rnt_35ae2865-a3d4-4839-a795-056c7737eb91",
+          "leafRentalId": "rnt_3fd2b63f-6604-46b5-bbf5-eecc2aab2abe",
           "device": {
             "device": "av-provider/device",
             "op": "power_on",
@@ -634,7 +634,7 @@
         {
           "operation": "event/livestream/start_stream",
           "leaf": "livestream-provider",
-          "leafRentalId": "rnt_e6d65d07-dc4a-4cf9-ba86-9b7055c03a4f",
+          "leafRentalId": "rnt_9fc9d573-896a-4fe9-9406-266f3b50951d",
           "device": {
             "device": "livestream-provider/device",
             "op": "start_stream",
@@ -644,7 +644,7 @@
         {
           "operation": "ads/publish",
           "leaf": "ads-provider",
-          "leafRentalId": "rnt_d1f29e8b-3db1-4e19-ad04-4006a7f6edfe",
+          "leafRentalId": "rnt_10f4fb82-a55c-4b9d-9e79-ea35cf7e2765",
           "device": {
             "device": "ads-provider/device",
             "op": "publish",
@@ -657,7 +657,7 @@
       "scenario": "storyline",
       "step": "tool:operate_device",
       "args": {
-        "rentalId": "rnt_ad680c11-daf0-43e8-bd97-0f2878a82f60",
+        "rentalId": "rnt_94f47504-458d-49cd-9fce-f8b09b29fc73",
         "operation": "event/venue/power_on"
       },
       "result": {
@@ -666,7 +666,7 @@
         "message": "the device refused the operation",
         "retryable": false,
         "details": {
-          "rentalId": "rnt_ad680c11-daf0-43e8-bd97-0f2878a82f60"
+          "rentalId": "rnt_94f47504-458d-49cd-9fce-f8b09b29fc73"
         }
       }
     },
@@ -674,7 +674,7 @@
       "scenario": "storyline",
       "step": "tool:operate_device",
       "args": {
-        "rentalId": "rnt_ad680c11-daf0-43e8-bd97-0f2878a82f60",
+        "rentalId": "rnt_94f47504-458d-49cd-9fce-f8b09b29fc73",
         "operation": "event/unknown/unlock"
       },
       "result": {
@@ -683,7 +683,7 @@
         "message": "the device refused the operation",
         "retryable": false,
         "details": {
-          "rentalId": "rnt_ad680c11-daf0-43e8-bd97-0f2878a82f60"
+          "rentalId": "rnt_94f47504-458d-49cd-9fce-f8b09b29fc73"
         }
       }
     },
@@ -691,7 +691,7 @@
       "scenario": "storyline",
       "step": "tool:operate_device",
       "args": {
-        "rentalId": "rnt_ad680c11-daf0-43e8-bd97-0f2878a82f60",
+        "rentalId": "rnt_94f47504-458d-49cd-9fce-f8b09b29fc73",
         "operation": "unknown/publish"
       },
       "result": {
@@ -700,7 +700,7 @@
         "message": "the device refused the operation",
         "retryable": false,
         "details": {
-          "rentalId": "rnt_ad680c11-daf0-43e8-bd97-0f2878a82f60"
+          "rentalId": "rnt_94f47504-458d-49cd-9fce-f8b09b29fc73"
         }
       }
     },
@@ -708,7 +708,7 @@
       "scenario": "storyline",
       "step": "tool:operate_device",
       "args": {
-        "rentalId": "rnt_ad680c11-daf0-43e8-bd97-0f2878a82f60",
+        "rentalId": "rnt_94f47504-458d-49cd-9fce-f8b09b29fc73",
         "operation": "ads/unlock"
       },
       "result": {
@@ -717,7 +717,7 @@
         "message": "the device refused the operation",
         "retryable": false,
         "details": {
-          "rentalId": "rnt_ad680c11-daf0-43e8-bd97-0f2878a82f60"
+          "rentalId": "rnt_94f47504-458d-49cd-9fce-f8b09b29fc73"
         }
       }
     },
@@ -725,7 +725,7 @@
       "scenario": "storyline",
       "step": "tool:operate_device",
       "args": {
-        "rentalId": "rnt_ad680c11-daf0-43e8-bd97-0f2878a82f60",
+        "rentalId": "rnt_94f47504-458d-49cd-9fce-f8b09b29fc73",
         "operation": "event/venue"
       },
       "result": {
@@ -734,7 +734,7 @@
         "message": "the device refused the operation",
         "retryable": false,
         "details": {
-          "rentalId": "rnt_ad680c11-daf0-43e8-bd97-0f2878a82f60"
+          "rentalId": "rnt_94f47504-458d-49cd-9fce-f8b09b29fc73"
         }
       }
     },
@@ -742,7 +742,7 @@
       "scenario": "storyline",
       "step": "tool:operate_device",
       "args": {
-        "rentalId": "rnt_ad680c11-daf0-43e8-bd97-0f2878a82f60",
+        "rentalId": "rnt_94f47504-458d-49cd-9fce-f8b09b29fc73",
         "operation": "venue/unlock"
       },
       "result": {
@@ -751,7 +751,7 @@
         "message": "the device refused the operation",
         "retryable": false,
         "details": {
-          "rentalId": "rnt_ad680c11-daf0-43e8-bd97-0f2878a82f60"
+          "rentalId": "rnt_94f47504-458d-49cd-9fce-f8b09b29fc73"
         }
       }
     },
@@ -759,7 +759,7 @@
       "scenario": "storyline",
       "step": "tool:operate_device",
       "args": {
-        "rentalId": "rnt_ad680c11-daf0-43e8-bd97-0f2878a82f60",
+        "rentalId": "rnt_94f47504-458d-49cd-9fce-f8b09b29fc73",
         "operation": "unlock"
       },
       "result": {
@@ -768,7 +768,7 @@
         "message": "the device refused the operation",
         "retryable": false,
         "details": {
-          "rentalId": "rnt_ad680c11-daf0-43e8-bd97-0f2878a82f60"
+          "rentalId": "rnt_94f47504-458d-49cd-9fce-f8b09b29fc73"
         }
       }
     },
@@ -776,13 +776,13 @@
       "scenario": "storyline",
       "step": "tool:operate_device",
       "args": {
-        "rentalId": "rnt_ad680c11-daf0-43e8-bd97-0f2878a82f60",
+        "rentalId": "rnt_94f47504-458d-49cd-9fce-f8b09b29fc73",
         "operation": "event/venue/unlock"
       },
       "result": {
         "ok": true,
         "data": {
-          "rentalId": "rnt_ad680c11-daf0-43e8-bd97-0f2878a82f60",
+          "rentalId": "rnt_94f47504-458d-49cd-9fce-f8b09b29fc73",
           "resourceId": "campaign-01",
           "operation": "event/venue/unlock",
           "result": {
@@ -792,13 +792,13 @@
             "result": {
               "operation": "unlock",
               "result": {
-                "vpp": 3.03,
-                "freqHz": 1000.69,
+                "vpp": 3.11,
+                "freqHz": 1001.08,
                 "channel": 1
               },
               "sequence": 2,
-              "rentalId": "rnt_a8df4842-b512-4274-98d0-540cfc9da79c",
-              "at": 1797817365
+              "rentalId": "rnt_fbf7bb25-3fe3-48d5-9f00-c3c359f9f61b",
+              "at": 1797820053
             }
           }
         }
@@ -846,8 +846,8 @@
         {
           "payer": "customer-mcp",
           "payee": "media-campaign",
-          "txId": "OKM26XRTPVELJSAFY2SA6PEIUHC3OZYWR66T7DRBBWZ2PYKNMAEA",
-          "signedTxnSha256": "23650622d7f19e22ce4424c51cba9ca59ac8d76a656db2705adcc7aeea798a51",
+          "txId": "ZJBC4AFAW3CBS6UUJOF7SKK442FGXIWSQBLDUUEPKBPFYUVKCY3Q",
+          "signedTxnSha256": "2a105678efb3464e7b420650697ecdd2acd89448d363dbb9fd0e3a3d57b803d1",
           "amount": "200000",
           "authorizations": 1,
           "signatures": 1,
@@ -860,8 +860,8 @@
         {
           "payer": "media-campaign",
           "payee": "ads-provider",
-          "txId": "BUH2JW4MOWP6EX25AM3T6HCS6JYPYIHQ6DXCXJ3IXYTZIIDA6FKQ",
-          "signedTxnSha256": "e41834c4566a0e338d934cc9d0d039e3f57ac3bdcb3653ec00110d8fc795d4f3",
+          "txId": "WCJH5ZUSNKMQW5F4BTD6OSDHDOCDXXK6I6A4C4OA5II5T3PHT5RQ",
+          "signedTxnSha256": "8729bf7497c204f01b050fd3a6cbdbf920e4ec305429298732c9c5046b41237d",
           "amount": "20000",
           "authorizations": 1,
           "signatures": 1,
@@ -874,8 +874,8 @@
         {
           "payer": "media-campaign",
           "payee": "event-production",
-          "txId": "3DLQJJFRHTPC7YM45WYQSQIDNZ6IS7BVBLVZQT3KLZTMHMCX2G3Q",
-          "signedTxnSha256": "662c3317c44c327a302c8dab6a138d6de2ac814492c13c37ed64e6c272f4b2a1",
+          "txId": "3QD6JFHZDYYAFDT57CR4UBEKWMBGWOZDDU7DO2WIGEOCISBVQW3Q",
+          "signedTxnSha256": "1abdc48aa1f78d5ee3cf3636b017224e5346e0acd3a8d6adf2378c102191bc45",
           "amount": "150000",
           "authorizations": 1,
           "signatures": 1,
@@ -888,8 +888,8 @@
         {
           "payer": "event-production",
           "payee": "av-provider",
-          "txId": "CLD2JEFFKQBTXJ2RMQPZNVHCX5QYHAJVLVTU5Q4LBJND4OT2IYHQ",
-          "signedTxnSha256": "5c89cec8514be43b76994262a9412334b5057f700930a2cf23d308c308989a8d",
+          "txId": "7JM2WRPM43I7BQTFYYE5QMTKHHQCJDFMTVOZUCHLJQP2DXWBA63A",
+          "signedTxnSha256": "23c4296dccef809aa56989feb7acf70298a460e60e2002fcbf06d66402c143dc",
           "amount": "30000",
           "authorizations": 1,
           "signatures": 1,
@@ -902,8 +902,8 @@
         {
           "payer": "event-production",
           "payee": "livestream-provider",
-          "txId": "CYBD5NYZ7JYEVHK64ITC5KD726OF3MWVOQ433BLRNN6GM3GS2ZHA",
-          "signedTxnSha256": "0b1158e3564f3b9f0f1171682fe5382b360b1541e4c1561a8cb9b112971ce815",
+          "txId": "Q2LZKKUTMZEC4NL5TTG5R63VBRA5527LXRVETNCSXDXWDFC7D3GA",
+          "signedTxnSha256": "02bafaf644cd708d8dfa1fb4a7c0e0fc5f61217565e52ce40673d3baa247395f",
           "amount": "60000",
           "authorizations": 1,
           "signatures": 1,
@@ -916,8 +916,8 @@
         {
           "payer": "event-production",
           "payee": "venue-provider",
-          "txId": "4BXRJQZID3CUSTNAYYZ67X4LSEIMNYMKWJQQR7KUSEKP6CKY2VEQ",
-          "signedTxnSha256": "b526d2b2d77520f5c86385c1fe9264ab4d771c6c7fffb678c3cee97281a02b05",
+          "txId": "QLIHWSI3M55WB24ZAURQ6S6US4A4F2YN4TQSBL6OGXWAIYDWV4ZA",
+          "signedTxnSha256": "515385471577a07b856e95952188bd4489c8b4f3aa35c832ab54d3e695dfd171",
           "amount": "40000",
           "authorizations": 1,
           "signatures": 1,
@@ -933,15 +933,15 @@
       "scenario": "storyline",
       "step": "tool:release_rental",
       "args": {
-        "rentalId": "rnt_ad680c11-daf0-43e8-bd97-0f2878a82f60"
+        "rentalId": "rnt_94f47504-458d-49cd-9fce-f8b09b29fc73"
       },
       "result": {
         "ok": true,
         "data": {
-          "rentalId": "rnt_ad680c11-daf0-43e8-bd97-0f2878a82f60",
+          "rentalId": "rnt_94f47504-458d-49cd-9fce-f8b09b29fc73",
           "state": "ENDED",
           "endReason": "released",
-          "endedAt": 1797817366,
+          "endedAt": 1797820053,
           "replayed": false
         }
       }
@@ -954,23 +954,23 @@
           "level": "A",
           "providerId": "media-campaign",
           "role": null,
-          "rentalId": "rnt_ad680c11-daf0-43e8-bd97-0f2878a82f60",
+          "rentalId": "rnt_94f47504-458d-49cd-9fce-f8b09b29fc73",
           "providerState": "ENDED",
           "compositeState": "ENDED",
           "obligations": [
             {
-              "id": "release_component:e02c5f57fbbc909b3deb5daf800b197c9a58436642f1c1b0cf0dad38124aeae3",
+              "id": "release_component:d22c56414549b73e3779b62cbc9c96e34bfc9901ec7dcdd45b448113d15ef17b",
               "kind": "release_component",
-              "target": "e02c5f57fbbc909b3deb5daf800b197c9a58436642f1c1b0cf0dad38124aeae3",
+              "target": "d22c56414549b73e3779b62cbc9c96e34bfc9901ec7dcdd45b448113d15ef17b",
               "state": "done",
-              "evidence": "released:1797817366"
+              "evidence": "released:1797820053"
             },
             {
-              "id": "release_component:16f5a970ec1031a7de917122f918fb785bf25ae1ddcf380ed6a9c71d88eedd45",
+              "id": "release_component:f0c8b3b64b0a83e4d33d595d0393980edd17c51f58c4f0f69b6f528afac64c3a",
               "kind": "release_component",
-              "target": "16f5a970ec1031a7de917122f918fb785bf25ae1ddcf380ed6a9c71d88eedd45",
+              "target": "f0c8b3b64b0a83e4d33d595d0393980edd17c51f58c4f0f69b6f528afac64c3a",
               "state": "done",
-              "evidence": "released:1797817366"
+              "evidence": "released:1797820053"
             }
           ]
         },
@@ -978,7 +978,7 @@
           "level": "primitive",
           "providerId": "ads-provider",
           "role": "ads",
-          "rentalId": "rnt_d1f29e8b-3db1-4e19-ad04-4006a7f6edfe",
+          "rentalId": "rnt_10f4fb82-a55c-4b9d-9e79-ea35cf7e2765",
           "providerState": "ENDED",
           "compositeState": null,
           "obligations": []
@@ -987,30 +987,30 @@
           "level": "B",
           "providerId": "event-production",
           "role": "event",
-          "rentalId": "rnt_057d934f-2461-4399-af68-437c190fd848",
+          "rentalId": "rnt_0294880d-5ba3-4a24-b019-6200eb6d76e9",
           "providerState": "ENDED",
           "compositeState": "ENDED",
           "obligations": [
             {
-              "id": "release_component:801f77d90c45f2eef9cc1d71bcc9007c32147038cf1a3b036d471169cbbe2f97",
+              "id": "release_component:86d7f88cb9b2e4b94d7cd5468688b594740261082798696ff2f181ea32e6b782",
               "kind": "release_component",
-              "target": "801f77d90c45f2eef9cc1d71bcc9007c32147038cf1a3b036d471169cbbe2f97",
+              "target": "86d7f88cb9b2e4b94d7cd5468688b594740261082798696ff2f181ea32e6b782",
               "state": "done",
-              "evidence": "released:1797817366"
+              "evidence": "released:1797820053"
             },
             {
-              "id": "release_component:3a6ac9343a3fbb2f6b03cabbbd50b793d0433db5618edcb2824ae7b4bb904862",
+              "id": "release_component:6d885f21495d77d84181ee3ba1421c8fdf35211b9e1359cc41377df49fc15b1e",
               "kind": "release_component",
-              "target": "3a6ac9343a3fbb2f6b03cabbbd50b793d0433db5618edcb2824ae7b4bb904862",
+              "target": "6d885f21495d77d84181ee3ba1421c8fdf35211b9e1359cc41377df49fc15b1e",
               "state": "done",
-              "evidence": "released:1797817366"
+              "evidence": "released:1797820053"
             },
             {
-              "id": "release_component:e29eaca8651c1a757bbd0f797e572fa7e004a4b431134ab46d4efecc9d69a82e",
+              "id": "release_component:0d55722c018b9f95090c378aeea25bf12164af14e99fc95718dbedebf69c8095",
               "kind": "release_component",
-              "target": "e29eaca8651c1a757bbd0f797e572fa7e004a4b431134ab46d4efecc9d69a82e",
+              "target": "0d55722c018b9f95090c378aeea25bf12164af14e99fc95718dbedebf69c8095",
               "state": "done",
-              "evidence": "released:1797817366"
+              "evidence": "released:1797820053"
             }
           ]
         },
@@ -1018,7 +1018,7 @@
           "level": "primitive",
           "providerId": "av-provider",
           "role": "av",
-          "rentalId": "rnt_35ae2865-a3d4-4839-a795-056c7737eb91",
+          "rentalId": "rnt_3fd2b63f-6604-46b5-bbf5-eecc2aab2abe",
           "providerState": "ENDED",
           "compositeState": null,
           "obligations": []
@@ -1027,7 +1027,7 @@
           "level": "primitive",
           "providerId": "livestream-provider",
           "role": "livestream",
-          "rentalId": "rnt_e6d65d07-dc4a-4cf9-ba86-9b7055c03a4f",
+          "rentalId": "rnt_9fc9d573-896a-4fe9-9406-266f3b50951d",
           "providerState": "ENDED",
           "compositeState": null,
           "obligations": []
@@ -1036,7 +1036,7 @@
           "level": "primitive",
           "providerId": "venue-provider",
           "role": "venue",
-          "rentalId": "rnt_a8df4842-b512-4274-98d0-540cfc9da79c",
+          "rentalId": "rnt_fbf7bb25-3fe3-48d5-9f00-c3c359f9f61b",
           "providerState": "ENDED",
           "compositeState": null,
           "obligations": []
@@ -1050,9 +1050,9 @@
         {
           "layer": "media-campaign",
           "role": "event",
-          "obligation": "release_component:e02c5f57fbbc909b3deb5daf800b197c9a58436642f1c1b0cf0dad38124aeae3",
+          "obligation": "release_component:d22c56414549b73e3779b62cbc9c96e34bfc9901ec7dcdd45b448113d15ef17b",
           "state": "done",
-          "evidence": "released:1797817366",
+          "evidence": "released:1797820053",
           "persistedAtEvent": {
             "id": 20,
             "event": "composite.ended"
@@ -1063,21 +1063,21 @@
           },
           "component": {
             "providerId": "event-production",
-            "rentalId": "rnt_057d934f-2461-4399-af68-437c190fd848"
+            "rentalId": "rnt_0294880d-5ba3-4a24-b019-6200eb6d76e9"
           },
           "providerAck": {
             "state": "ENDED",
             "endReason": "released",
-            "endedAt": 1797817366,
+            "endedAt": 1797820053,
             "releaseRecorded": true
           }
         },
         {
           "layer": "media-campaign",
           "role": "ads",
-          "obligation": "release_component:16f5a970ec1031a7de917122f918fb785bf25ae1ddcf380ed6a9c71d88eedd45",
+          "obligation": "release_component:f0c8b3b64b0a83e4d33d595d0393980edd17c51f58c4f0f69b6f528afac64c3a",
           "state": "done",
-          "evidence": "released:1797817366",
+          "evidence": "released:1797820053",
           "persistedAtEvent": {
             "id": 20,
             "event": "composite.ended"
@@ -1088,21 +1088,21 @@
           },
           "component": {
             "providerId": "ads-provider",
-            "rentalId": "rnt_d1f29e8b-3db1-4e19-ad04-4006a7f6edfe"
+            "rentalId": "rnt_10f4fb82-a55c-4b9d-9e79-ea35cf7e2765"
           },
           "providerAck": {
             "state": "ENDED",
             "endReason": "released",
-            "endedAt": 1797817366,
+            "endedAt": 1797820053,
             "releaseRecorded": true
           }
         },
         {
           "layer": "event-production",
           "role": "venue",
-          "obligation": "release_component:801f77d90c45f2eef9cc1d71bcc9007c32147038cf1a3b036d471169cbbe2f97",
+          "obligation": "release_component:86d7f88cb9b2e4b94d7cd5468688b594740261082798696ff2f181ea32e6b782",
           "state": "done",
-          "evidence": "released:1797817366",
+          "evidence": "released:1797820053",
           "persistedAtEvent": {
             "id": 22,
             "event": "composite.ended"
@@ -1113,21 +1113,21 @@
           },
           "component": {
             "providerId": "venue-provider",
-            "rentalId": "rnt_a8df4842-b512-4274-98d0-540cfc9da79c"
+            "rentalId": "rnt_fbf7bb25-3fe3-48d5-9f00-c3c359f9f61b"
           },
           "providerAck": {
             "state": "ENDED",
             "endReason": "released",
-            "endedAt": 1797817366,
+            "endedAt": 1797820053,
             "releaseRecorded": true
           }
         },
         {
           "layer": "event-production",
           "role": "av",
-          "obligation": "release_component:3a6ac9343a3fbb2f6b03cabbbd50b793d0433db5618edcb2824ae7b4bb904862",
+          "obligation": "release_component:6d885f21495d77d84181ee3ba1421c8fdf35211b9e1359cc41377df49fc15b1e",
           "state": "done",
-          "evidence": "released:1797817366",
+          "evidence": "released:1797820053",
           "persistedAtEvent": {
             "id": 22,
             "event": "composite.ended"
@@ -1138,21 +1138,21 @@
           },
           "component": {
             "providerId": "av-provider",
-            "rentalId": "rnt_35ae2865-a3d4-4839-a795-056c7737eb91"
+            "rentalId": "rnt_3fd2b63f-6604-46b5-bbf5-eecc2aab2abe"
           },
           "providerAck": {
             "state": "ENDED",
             "endReason": "released",
-            "endedAt": 1797817366,
+            "endedAt": 1797820053,
             "releaseRecorded": true
           }
         },
         {
           "layer": "event-production",
           "role": "livestream",
-          "obligation": "release_component:e29eaca8651c1a757bbd0f797e572fa7e004a4b431134ab46d4efecc9d69a82e",
+          "obligation": "release_component:0d55722c018b9f95090c378aeea25bf12164af14e99fc95718dbedebf69c8095",
           "state": "done",
-          "evidence": "released:1797817366",
+          "evidence": "released:1797820053",
           "persistedAtEvent": {
             "id": 22,
             "event": "composite.ended"
@@ -1163,12 +1163,12 @@
           },
           "component": {
             "providerId": "livestream-provider",
-            "rentalId": "rnt_e6d65d07-dc4a-4cf9-ba86-9b7055c03a4f"
+            "rentalId": "rnt_9fc9d573-896a-4fe9-9406-266f3b50951d"
           },
           "providerAck": {
             "state": "ENDED",
             "endReason": "released",
-            "endedAt": 1797817366,
+            "endedAt": 1797820053,
             "releaseRecorded": true
           }
         }
@@ -1178,7 +1178,7 @@
       "scenario": "storyline",
       "step": "tool:operate_device",
       "args": {
-        "rentalId": "rnt_ad680c11-daf0-43e8-bd97-0f2878a82f60",
+        "rentalId": "rnt_94f47504-458d-49cd-9fce-f8b09b29fc73",
         "operation": "event/venue/unlock"
       },
       "result": {
@@ -1187,14 +1187,14 @@
         "message": "no active access for this rental (not activated, or released)",
         "retryable": false,
         "details": {
-          "rentalId": "rnt_ad680c11-daf0-43e8-bd97-0f2878a82f60"
+          "rentalId": "rnt_94f47504-458d-49cd-9fce-f8b09b29fc73"
         }
       }
     },
     {
       "scenario": "drill-A:lost-activation-response",
       "step": "customer.started",
-      "pid": 3946,
+      "pid": 85061,
       "via": "loopback relay in front of A (drops one paid activation response)"
     },
     {
@@ -1209,7 +1209,7 @@
         "ok": true,
         "data": {
           "requestId": "d2-drill-a-0001",
-          "rentalId": "rnt_2218d609-815f-48a1-8b9f-ced020d056d9",
+          "rentalId": "rnt_ba8dd12b-44d7-4d1b-ac30-6bf696bbc2e8",
           "state": "HELD",
           "amount": "200000",
           "payTo": "JVCUISKBINAU2UCBJFDU4RKYIFGUKRCJIFBUCTKQIFEUOTSFLBA2EX5L4Y",
@@ -1218,7 +1218,7 @@
             "asaId": "10458941",
             "decimals": 6
           },
-          "holdUntil": 1797817391,
+          "holdUntil": 1797820079,
           "replayed": false
         }
       }
@@ -1227,7 +1227,7 @@
       "scenario": "drill-A:lost-activation-response",
       "step": "tool:activate_rental",
       "args": {
-        "rentalId": "rnt_2218d609-815f-48a1-8b9f-ced020d056d9"
+        "rentalId": "rnt_ba8dd12b-44d7-4d1b-ac30-6bf696bbc2e8"
       },
       "result": {
         "ok": false,
@@ -1235,9 +1235,9 @@
         "message": "payment outcome is not known yet; call activate_rental again with the same rentalId (the same signed transaction is reused, nothing is re-signed)",
         "retryable": true,
         "details": {
-          "rentalId": "rnt_2218d609-815f-48a1-8b9f-ced020d056d9",
-          "paymentId": "act-eb19edf2634b1b0e4721d2c381ff0181bd109bff",
-          "txId": "VQHKRXZN2LIOJTSCM54CTENPYQ37ZDK6BYYGCEJ2D55ZTAJ5GALA",
+          "rentalId": "rnt_ba8dd12b-44d7-4d1b-ac30-6bf696bbc2e8",
+          "paymentId": "act-a6f501b79f288b1e6404917c908ca7277a05c624",
+          "txId": "IJDBHCKQZEHHDZQ2Y4XHZKYOXIJJAP2EVMGA2D4WSH3QVVGIJK2A",
           "paymentState": "unknown"
         }
       }
@@ -1250,7 +1250,7 @@
           "level": "A",
           "providerId": "media-campaign",
           "role": null,
-          "rentalId": "rnt_2218d609-815f-48a1-8b9f-ced020d056d9",
+          "rentalId": "rnt_ba8dd12b-44d7-4d1b-ac30-6bf696bbc2e8",
           "providerState": "ACTIVE",
           "compositeState": "ACTIVE",
           "obligations": []
@@ -1259,7 +1259,7 @@
           "level": "primitive",
           "providerId": "ads-provider",
           "role": "ads",
-          "rentalId": "rnt_11835d29-aed5-4a20-b81f-b2629f05c1a8",
+          "rentalId": "rnt_f86c95ff-1e65-4583-8d9a-620d26f6dace",
           "providerState": "ACTIVE",
           "compositeState": null,
           "obligations": []
@@ -1268,7 +1268,7 @@
           "level": "B",
           "providerId": "event-production",
           "role": "event",
-          "rentalId": "rnt_8a6e8b1e-42c3-4a39-9d3a-caa0a823b5ba",
+          "rentalId": "rnt_e395273e-8437-4512-a123-c8fdb647eb3c",
           "providerState": "ACTIVE",
           "compositeState": "ACTIVE",
           "obligations": []
@@ -1277,7 +1277,7 @@
           "level": "primitive",
           "providerId": "av-provider",
           "role": "av",
-          "rentalId": "rnt_0f7791f4-20ed-4b2c-b5df-784a07226ce0",
+          "rentalId": "rnt_ed9fefc1-be89-462d-8210-726b7da75dcd",
           "providerState": "ACTIVE",
           "compositeState": null,
           "obligations": []
@@ -1286,7 +1286,7 @@
           "level": "primitive",
           "providerId": "livestream-provider",
           "role": "livestream",
-          "rentalId": "rnt_aee83fe6-fd95-4286-8075-af0ab828bb09",
+          "rentalId": "rnt_25e88790-fa8e-4dc8-ab9d-62161b196a48",
           "providerState": "ACTIVE",
           "compositeState": null,
           "obligations": []
@@ -1295,7 +1295,7 @@
           "level": "primitive",
           "providerId": "venue-provider",
           "role": "venue",
-          "rentalId": "rnt_c230c1b3-1b6e-44d7-9476-8939eab586d6",
+          "rentalId": "rnt_fbb2b38a-1703-41d5-8770-43b864e84025",
           "providerState": "ACTIVE",
           "compositeState": null,
           "obligations": []
@@ -1307,15 +1307,15 @@
       "scenario": "drill-A:lost-activation-response",
       "step": "tool:activate_rental",
       "args": {
-        "rentalId": "rnt_2218d609-815f-48a1-8b9f-ced020d056d9"
+        "rentalId": "rnt_ba8dd12b-44d7-4d1b-ac30-6bf696bbc2e8"
       },
       "result": {
         "ok": true,
         "data": {
-          "rentalId": "rnt_2218d609-815f-48a1-8b9f-ced020d056d9",
+          "rentalId": "rnt_ba8dd12b-44d7-4d1b-ac30-6bf696bbc2e8",
           "state": "ACTIVE",
-          "paymentId": "act-eb19edf2634b1b0e4721d2c381ff0181bd109bff",
-          "txId": "VQHKRXZN2LIOJTSCM54CTENPYQ37ZDK6BYYGCEJ2D55ZTAJ5GALA",
+          "paymentId": "act-a6f501b79f288b1e6404917c908ca7277a05c624",
+          "txId": "IJDBHCKQZEHHDZQ2Y4XHZKYOXIJJAP2EVMGA2D4WSH3QVVGIJK2A",
           "accessToken": "stored_locally",
           "replayed": true,
           "tokenRecovered": true
@@ -1334,13 +1334,13 @@
       "scenario": "drill-A:lost-activation-response",
       "step": "tool:operate_device",
       "args": {
-        "rentalId": "rnt_2218d609-815f-48a1-8b9f-ced020d056d9",
+        "rentalId": "rnt_ba8dd12b-44d7-4d1b-ac30-6bf696bbc2e8",
         "operation": "event/venue/unlock"
       },
       "result": {
         "ok": true,
         "data": {
-          "rentalId": "rnt_2218d609-815f-48a1-8b9f-ced020d056d9",
+          "rentalId": "rnt_ba8dd12b-44d7-4d1b-ac30-6bf696bbc2e8",
           "resourceId": "campaign-01",
           "operation": "event/venue/unlock",
           "result": {
@@ -1350,13 +1350,13 @@
             "result": {
               "operation": "unlock",
               "result": {
-                "vpp": 3.17,
-                "freqHz": 1001.15,
+                "vpp": 3.25,
+                "freqHz": 999.45,
                 "channel": 1
               },
               "sequence": 1,
-              "rentalId": "rnt_c230c1b3-1b6e-44d7-9476-8939eab586d6",
-              "at": 1797817366
+              "rentalId": "rnt_fbb2b38a-1703-41d5-8770-43b864e84025",
+              "at": 1797820054
             }
           }
         }
@@ -1369,8 +1369,8 @@
         {
           "payer": "customer-mcp",
           "payee": "media-campaign",
-          "txId": "VQHKRXZN2LIOJTSCM54CTENPYQ37ZDK6BYYGCEJ2D55ZTAJ5GALA",
-          "signedTxnSha256": "7f0b764a45bbdfdc89e9ef82b47dd803ed2d8259c974a40bd776a402cc6d5cea",
+          "txId": "IJDBHCKQZEHHDZQ2Y4XHZKYOXIJJAP2EVMGA2D4WSH3QVVGIJK2A",
+          "signedTxnSha256": "cd0feef367b77656ef601bf764005eb644b05786e3471db12038150a64168efa",
           "amount": "200000",
           "authorizations": 1,
           "signatures": 1,
@@ -1383,8 +1383,8 @@
         {
           "payer": "media-campaign",
           "payee": "ads-provider",
-          "txId": "R67O6V6FXVBWFOEM6CVPWBEWL2BUHU3LUVK4B5T5BF763U6KEEXQ",
-          "signedTxnSha256": "23e868934abc94b6687480d492ad5881b4763be9407a1c3daebe4b647d9a653d",
+          "txId": "YEQM6G5XNQXJIZW4VOIP3HVL27IZ4KRUJVWTV7KLA34KG3JDA7UQ",
+          "signedTxnSha256": "d05c36fe14ac23b21e87a483500a976fb501393ffb3632077201ab6e2f58a9d3",
           "amount": "20000",
           "authorizations": 1,
           "signatures": 1,
@@ -1397,8 +1397,8 @@
         {
           "payer": "media-campaign",
           "payee": "event-production",
-          "txId": "3KMNMYB477YHSLQHWUUZF5XLKHCTT4GGVU6NI7NWWZ7YCOHPC5BA",
-          "signedTxnSha256": "99043d193bd20eafc5a973cb71cbd7ccbe0607125da0796990f7bd5278c2e303",
+          "txId": "FHXGBEXQCQ2PEUB2D23LTFWO2QSVOSEHXKO5DGXJYJSSHRWSPX6A",
+          "signedTxnSha256": "b359bffa9f926d3adeb9e12d97e6ce11105009a9d3ad41c702fc1f3fc5f91a70",
           "amount": "150000",
           "authorizations": 1,
           "signatures": 1,
@@ -1411,8 +1411,8 @@
         {
           "payer": "event-production",
           "payee": "av-provider",
-          "txId": "ML7M3QFGUNKEWAGVOZ5OOTPCZ7GED3DI5F5MPHKOH5JMA3QV3HZA",
-          "signedTxnSha256": "da6a2fd566b629036c93a321ae6d6910366bc8ee36839b8060d69c1486e8fee3",
+          "txId": "X7YUMVTAPH6UA6EL2AMLU2P6CMGAAFB3HNKIXFCGIUVCGEDM2VKA",
+          "signedTxnSha256": "5c727ebc41ecf3fd67c2d593abcaf6ce84d417e31432f61e676b24ee03fc4f87",
           "amount": "30000",
           "authorizations": 1,
           "signatures": 1,
@@ -1425,8 +1425,8 @@
         {
           "payer": "event-production",
           "payee": "livestream-provider",
-          "txId": "YF7KRD63YL7E2ZYKKU6PZZI4L73Q7AN4WZXJKENKDHBPDDEA6LDA",
-          "signedTxnSha256": "81006556bcec4f40989a05c7cd4f8b13eabd886fea6483a8ef05e8fde195d202",
+          "txId": "VEBE57THXVIQF4J2NV4LKLX4LGB52GU436PNVDADY5IOVCSXRMEA",
+          "signedTxnSha256": "1c940cf87f60b418c05708628c2893556999a9cb58a8528ac7361a4e976750da",
           "amount": "60000",
           "authorizations": 1,
           "signatures": 1,
@@ -1439,8 +1439,8 @@
         {
           "payer": "event-production",
           "payee": "venue-provider",
-          "txId": "NIIPVRZU6LNHEQAOCPKI3RNNGCEMMZYAYYJ65PJAIB4ZXLBD3PAQ",
-          "signedTxnSha256": "779802d3af44466bd336edcdda1352c1f9a895ae4371f5fc70a1c9015a468b1c",
+          "txId": "VRQQPX3JGAKWT42QGPGUPWJBGPOCOQN5I5B2Y22QRD2IZ6WUDFEQ",
+          "signedTxnSha256": "f5d0e2e1f7bb16c674a8e215f31c60497f3c9e459dd03588ef02b4b43f22b995",
           "amount": "40000",
           "authorizations": 1,
           "signatures": 1,
@@ -1451,21 +1451,21 @@
           "providerStatus": "confirmed"
         }
       ],
-      "paymentId": "act-eb19edf2634b1b0e4721d2c381ff0181bd109bff"
+      "paymentId": "act-a6f501b79f288b1e6404917c908ca7277a05c624"
     },
     {
       "scenario": "drill-A:lost-activation-response",
       "step": "tool:release_rental",
       "args": {
-        "rentalId": "rnt_2218d609-815f-48a1-8b9f-ced020d056d9"
+        "rentalId": "rnt_ba8dd12b-44d7-4d1b-ac30-6bf696bbc2e8"
       },
       "result": {
         "ok": true,
         "data": {
-          "rentalId": "rnt_2218d609-815f-48a1-8b9f-ced020d056d9",
+          "rentalId": "rnt_ba8dd12b-44d7-4d1b-ac30-6bf696bbc2e8",
           "state": "ENDED",
           "endReason": "released",
-          "endedAt": 1797817367,
+          "endedAt": 1797820055,
           "replayed": false
         }
       }
@@ -1477,9 +1477,9 @@
         {
           "layer": "media-campaign",
           "role": "event",
-          "obligation": "release_component:e02c5f57fbbc909b3deb5daf800b197c9a58436642f1c1b0cf0dad38124aeae3",
+          "obligation": "release_component:d22c56414549b73e3779b62cbc9c96e34bfc9901ec7dcdd45b448113d15ef17b",
           "state": "done",
-          "evidence": "released:1797817367",
+          "evidence": "released:1797820055",
           "persistedAtEvent": {
             "id": 38,
             "event": "composite.ended"
@@ -1490,21 +1490,21 @@
           },
           "component": {
             "providerId": "event-production",
-            "rentalId": "rnt_8a6e8b1e-42c3-4a39-9d3a-caa0a823b5ba"
+            "rentalId": "rnt_e395273e-8437-4512-a123-c8fdb647eb3c"
           },
           "providerAck": {
             "state": "ENDED",
             "endReason": "released",
-            "endedAt": 1797817367,
+            "endedAt": 1797820055,
             "releaseRecorded": true
           }
         },
         {
           "layer": "media-campaign",
           "role": "ads",
-          "obligation": "release_component:16f5a970ec1031a7de917122f918fb785bf25ae1ddcf380ed6a9c71d88eedd45",
+          "obligation": "release_component:f0c8b3b64b0a83e4d33d595d0393980edd17c51f58c4f0f69b6f528afac64c3a",
           "state": "done",
-          "evidence": "released:1797817367",
+          "evidence": "released:1797820055",
           "persistedAtEvent": {
             "id": 38,
             "event": "composite.ended"
@@ -1515,21 +1515,21 @@
           },
           "component": {
             "providerId": "ads-provider",
-            "rentalId": "rnt_11835d29-aed5-4a20-b81f-b2629f05c1a8"
+            "rentalId": "rnt_f86c95ff-1e65-4583-8d9a-620d26f6dace"
           },
           "providerAck": {
             "state": "ENDED",
             "endReason": "released",
-            "endedAt": 1797817367,
+            "endedAt": 1797820055,
             "releaseRecorded": true
           }
         },
         {
           "layer": "event-production",
           "role": "venue",
-          "obligation": "release_component:801f77d90c45f2eef9cc1d71bcc9007c32147038cf1a3b036d471169cbbe2f97",
+          "obligation": "release_component:86d7f88cb9b2e4b94d7cd5468688b594740261082798696ff2f181ea32e6b782",
           "state": "done",
-          "evidence": "released:1797817367",
+          "evidence": "released:1797820055",
           "persistedAtEvent": {
             "id": 44,
             "event": "composite.ended"
@@ -1540,21 +1540,21 @@
           },
           "component": {
             "providerId": "venue-provider",
-            "rentalId": "rnt_c230c1b3-1b6e-44d7-9476-8939eab586d6"
+            "rentalId": "rnt_fbb2b38a-1703-41d5-8770-43b864e84025"
           },
           "providerAck": {
             "state": "ENDED",
             "endReason": "released",
-            "endedAt": 1797817367,
+            "endedAt": 1797820055,
             "releaseRecorded": true
           }
         },
         {
           "layer": "event-production",
           "role": "av",
-          "obligation": "release_component:3a6ac9343a3fbb2f6b03cabbbd50b793d0433db5618edcb2824ae7b4bb904862",
+          "obligation": "release_component:6d885f21495d77d84181ee3ba1421c8fdf35211b9e1359cc41377df49fc15b1e",
           "state": "done",
-          "evidence": "released:1797817367",
+          "evidence": "released:1797820055",
           "persistedAtEvent": {
             "id": 44,
             "event": "composite.ended"
@@ -1565,21 +1565,21 @@
           },
           "component": {
             "providerId": "av-provider",
-            "rentalId": "rnt_0f7791f4-20ed-4b2c-b5df-784a07226ce0"
+            "rentalId": "rnt_ed9fefc1-be89-462d-8210-726b7da75dcd"
           },
           "providerAck": {
             "state": "ENDED",
             "endReason": "released",
-            "endedAt": 1797817367,
+            "endedAt": 1797820055,
             "releaseRecorded": true
           }
         },
         {
           "layer": "event-production",
           "role": "livestream",
-          "obligation": "release_component:e29eaca8651c1a757bbd0f797e572fa7e004a4b431134ab46d4efecc9d69a82e",
+          "obligation": "release_component:0d55722c018b9f95090c378aeea25bf12164af14e99fc95718dbedebf69c8095",
           "state": "done",
-          "evidence": "released:1797817367",
+          "evidence": "released:1797820055",
           "persistedAtEvent": {
             "id": 44,
             "event": "composite.ended"
@@ -1590,12 +1590,12 @@
           },
           "component": {
             "providerId": "livestream-provider",
-            "rentalId": "rnt_aee83fe6-fd95-4286-8075-af0ab828bb09"
+            "rentalId": "rnt_25e88790-fa8e-4dc8-ab9d-62161b196a48"
           },
           "providerAck": {
             "state": "ENDED",
             "endReason": "released",
-            "endedAt": 1797817367,
+            "endedAt": 1797820055,
             "releaseRecorded": true
           }
         }
@@ -1604,8 +1604,8 @@
     {
       "scenario": "drill-A-direct:lost-activation-response",
       "step": "customer.started",
-      "pid": 4085,
-      "providerUrl": "http://127.0.0.1:64478",
+      "pid": 85112,
+      "providerUrl": "http://127.0.0.1:57166",
       "via": "direct (no relay)"
     },
     {
@@ -1620,7 +1620,7 @@
         "ok": true,
         "data": {
           "requestId": "d2-drill-ad-0001",
-          "rentalId": "rnt_eb6c7b87-bce0-483a-967e-3c9a563ce459",
+          "rentalId": "rnt_8a690520-4018-46c6-852b-89a4f1f2dcab",
           "state": "HELD",
           "amount": "200000",
           "payTo": "JVCUISKBINAU2UCBJFDU4RKYIFGUKRCJIFBUCTKQIFEUOTSFLBA2EX5L4Y",
@@ -1629,7 +1629,7 @@
             "asaId": "10458941",
             "decimals": 6
           },
-          "holdUntil": 1797817392,
+          "holdUntil": 1797820080,
           "replayed": false
         }
       }
@@ -1642,7 +1642,7 @@
           "level": "A",
           "providerId": "media-campaign",
           "role": null,
-          "rentalId": "rnt_eb6c7b87-bce0-483a-967e-3c9a563ce459",
+          "rentalId": "rnt_8a690520-4018-46c6-852b-89a4f1f2dcab",
           "providerState": "ACTIVE",
           "compositeState": "ACTIVE",
           "obligations": []
@@ -1651,7 +1651,7 @@
           "level": "primitive",
           "providerId": "ads-provider",
           "role": "ads",
-          "rentalId": "rnt_cb9ed718-15e3-4876-a75a-7bfec1c06854",
+          "rentalId": "rnt_d101e535-41a8-4da5-bf4b-4b54314aec2b",
           "providerState": "ACTIVE",
           "compositeState": null,
           "obligations": []
@@ -1660,7 +1660,7 @@
           "level": "B",
           "providerId": "event-production",
           "role": "event",
-          "rentalId": "rnt_f6d06bd5-41c0-4116-ab8e-d5f8c4ed6247",
+          "rentalId": "rnt_3cd615dd-c88d-4ef0-a353-d4360968affd",
           "providerState": "ACTIVE",
           "compositeState": "ACTIVE",
           "obligations": []
@@ -1669,7 +1669,7 @@
           "level": "primitive",
           "providerId": "av-provider",
           "role": "av",
-          "rentalId": "rnt_fde5563e-1489-40d3-abd4-a6ca04d5bce0",
+          "rentalId": "rnt_fe057cb4-9213-4403-9b01-33930fa7d9c5",
           "providerState": "ACTIVE",
           "compositeState": null,
           "obligations": []
@@ -1678,7 +1678,7 @@
           "level": "primitive",
           "providerId": "livestream-provider",
           "role": "livestream",
-          "rentalId": "rnt_1691a8e7-50cb-49d3-be69-1b8ba740120d",
+          "rentalId": "rnt_c0b467fb-fe08-4624-8bca-fe6b18ba534d",
           "providerState": "ACTIVE",
           "compositeState": null,
           "obligations": []
@@ -1687,29 +1687,29 @@
           "level": "primitive",
           "providerId": "venue-provider",
           "role": "venue",
-          "rentalId": "rnt_42b0b857-a636-439f-8b81-fe8bb7c1d208",
+          "rentalId": "rnt_f36b84d3-31bf-4a50-9ef2-0f1b7bf7b31b",
           "providerState": "ACTIVE",
           "compositeState": null,
           "obligations": []
         }
       ],
-      "txId": "KWQRCMID2FO2AD32LLXRL7P47M2WDZ3WX3UDTKULEJW7UBV2TW7Q",
-      "issuedTokenFingerprint": "bfad43a80006d24a8823b67b261445a00c5876e3642ea1f75542be8650beb41e",
-      "killedPid": 4085
+      "txId": "EUGNOUS3SBQIV3GTOUIXLEHVEXSMTYR23RO5MDFN6OOW2NWX6TUA",
+      "issuedTokenFingerprint": "da39325b677f13c6835abaf907f4c26d0fcc885616c871e661827c71cb6b44ba",
+      "killedPid": 85112
     },
     {
       "scenario": "drill-A-direct:lost-activation-response",
       "step": "tool:activate_rental",
       "args": {
-        "rentalId": "rnt_eb6c7b87-bce0-483a-967e-3c9a563ce459"
+        "rentalId": "rnt_8a690520-4018-46c6-852b-89a4f1f2dcab"
       },
       "result": {
         "ok": true,
         "data": {
-          "rentalId": "rnt_eb6c7b87-bce0-483a-967e-3c9a563ce459",
+          "rentalId": "rnt_8a690520-4018-46c6-852b-89a4f1f2dcab",
           "state": "ACTIVE",
-          "paymentId": "act-3898711a3728d3b51af2e7501c95dc69e96c1709",
-          "txId": "KWQRCMID2FO2AD32LLXRL7P47M2WDZ3WX3UDTKULEJW7UBV2TW7Q",
+          "paymentId": "act-b93dbbf1f76614631cbacc306590303074bfb3fb",
+          "txId": "EUGNOUS3SBQIV3GTOUIXLEHVEXSMTYR23RO5MDFN6OOW2NWX6TUA",
           "accessToken": "stored_locally",
           "replayed": true,
           "tokenRecovered": true
@@ -1720,13 +1720,13 @@
       "scenario": "drill-A-direct:lost-activation-response",
       "step": "tool:operate_device",
       "args": {
-        "rentalId": "rnt_eb6c7b87-bce0-483a-967e-3c9a563ce459",
+        "rentalId": "rnt_8a690520-4018-46c6-852b-89a4f1f2dcab",
         "operation": "event/venue/unlock"
       },
       "result": {
         "ok": true,
         "data": {
-          "rentalId": "rnt_eb6c7b87-bce0-483a-967e-3c9a563ce459",
+          "rentalId": "rnt_8a690520-4018-46c6-852b-89a4f1f2dcab",
           "resourceId": "campaign-01",
           "operation": "event/venue/unlock",
           "result": {
@@ -1736,13 +1736,13 @@
             "result": {
               "operation": "unlock",
               "result": {
-                "vpp": 3.13,
-                "freqHz": 998.84,
+                "vpp": 3.38,
+                "freqHz": 1000.28,
                 "channel": 1
               },
               "sequence": 1,
-              "rentalId": "rnt_42b0b857-a636-439f-8b81-fe8bb7c1d208",
-              "at": 1797817368
+              "rentalId": "rnt_f36b84d3-31bf-4a50-9ef2-0f1b7bf7b31b",
+              "at": 1797820056
             }
           }
         }
@@ -1752,8 +1752,8 @@
       "scenario": "drill-A-direct:lost-activation-response",
       "step": "recovered",
       "tokenRecovered": true,
-      "oldTokenFingerprint": "bfad43a80006d24a8823b67b261445a00c5876e3642ea1f75542be8650beb41e",
-      "newTokenFingerprint": "d48f12f615607a5a5abfb71ae096e339ee78ac811025ce5988fb5e3423b437bc",
+      "oldTokenFingerprint": "da39325b677f13c6835abaf907f4c26d0fcc885616c871e661827c71cb6b44ba",
+      "newTokenFingerprint": "ae57e5ad06357c3394b48ad93bfd6296367b5646aef5cd99128e78173a599825",
       "oldTokenValid": false,
       "signatures": {
         "killedProcess": 1,
@@ -1763,8 +1763,8 @@
         {
           "payer": "customer-mcp",
           "payee": "media-campaign",
-          "txId": "KWQRCMID2FO2AD32LLXRL7P47M2WDZ3WX3UDTKULEJW7UBV2TW7Q",
-          "signedTxnSha256": "b6563aa6d24b751b911024a14d19f4630979b556c189d3ec82d1d3797e2eeed1",
+          "txId": "EUGNOUS3SBQIV3GTOUIXLEHVEXSMTYR23RO5MDFN6OOW2NWX6TUA",
+          "signedTxnSha256": "e08895ddbc59db4431c653d73896caa32699cd263525def3da5f6ed1c8a1af23",
           "amount": "200000",
           "authorizations": 1,
           "signatures": 1,
@@ -1777,8 +1777,8 @@
         {
           "payer": "media-campaign",
           "payee": "ads-provider",
-          "txId": "FOJ5LWUA4FFFRVK7NA7IFUA6FLKETWTJQLR5NNP6KXVDR2ZJCWFA",
-          "signedTxnSha256": "b9436be853a60d0a125fb705c635631eab14c7d72c06da9f8066ae3fc13427d7",
+          "txId": "RZHIANREFI433RT4TEDCAQAGG5I7UHEQT4SG7JADHFRTPFC4CGAQ",
+          "signedTxnSha256": "9b563a745b383b2fd65f82eb24aaef88e173a0449f9598632d7e437e827f6edd",
           "amount": "20000",
           "authorizations": 1,
           "signatures": 1,
@@ -1791,8 +1791,8 @@
         {
           "payer": "media-campaign",
           "payee": "event-production",
-          "txId": "BXTWPDYLJMMDQT3VFHGDZMHK5UAWBO3M34JPB7WSP37LQJSHVLIA",
-          "signedTxnSha256": "f6587ee53ecc471ebe318e7715fed1f599a788047a46be39f4104904530aae81",
+          "txId": "R63RINUGUOXYSTSCK7HZU45CDL63IG24BZDENJIS6RKMOUZDSRQQ",
+          "signedTxnSha256": "07495008ac02a614b282e825fb1ea4e996d9d9dd0cf501f905bd031bbef0980b",
           "amount": "150000",
           "authorizations": 1,
           "signatures": 1,
@@ -1805,8 +1805,8 @@
         {
           "payer": "event-production",
           "payee": "av-provider",
-          "txId": "66TRJWB5K6XMIQONPH46PU4GPHCOIYXN3HMJ7FT2DYRD4YLABFYQ",
-          "signedTxnSha256": "4da4409b8b530c0a385a94ff8bc0fe8fb176c726b0e55f221df8c24cdf1bb4c4",
+          "txId": "WSJ57LZCFE5T37MOLUSFB4THZIPZ6PRQVI2FKD37ZDXADDMHVPTA",
+          "signedTxnSha256": "7d93a658ac4f8f5506795fd044996a92772d74ba736a6782415757d3280ca6a5",
           "amount": "30000",
           "authorizations": 1,
           "signatures": 1,
@@ -1819,8 +1819,8 @@
         {
           "payer": "event-production",
           "payee": "livestream-provider",
-          "txId": "IJL5W6JCAYXGSKF4ZSIT26CW2D37JGKARR52BN5JUDYYR3NSDJEA",
-          "signedTxnSha256": "cb9541cfb3e12ef30418f1cad1d789707bc5fb987bb943de830d3bab3498e11d",
+          "txId": "MMXSGYI4TJEZKMFU4T4XPJ4IG3IKFHKFP4E2P7277VC7VJQTD2KQ",
+          "signedTxnSha256": "672014b9eb041099cf63aabd213c34f4345e3c5abbcc4a6800ba97b1ccea4424",
           "amount": "60000",
           "authorizations": 1,
           "signatures": 1,
@@ -1833,8 +1833,8 @@
         {
           "payer": "event-production",
           "payee": "venue-provider",
-          "txId": "MZK7VWDKOIJE26CK3J5OA6RHPB72LPYD3ZOVSSZIU5KEWVB2VPSA",
-          "signedTxnSha256": "cbd55847ca838fb8c2d89c2bf9379aeb1e26a2e049f7284b3f851a2c8903c725",
+          "txId": "IMNOC75EKX7O7CH6HAQ5Q5XE62MNJMQYTN7LAVUGGR5OXMNX7JBQ",
+          "signedTxnSha256": "711c95c6c2565b2c8e0859252a7dc122433ce8f576332155800626040feebf4f",
           "amount": "40000",
           "authorizations": 1,
           "signatures": 1,
@@ -1850,15 +1850,15 @@
       "scenario": "drill-A-direct:lost-activation-response",
       "step": "tool:release_rental",
       "args": {
-        "rentalId": "rnt_eb6c7b87-bce0-483a-967e-3c9a563ce459"
+        "rentalId": "rnt_8a690520-4018-46c6-852b-89a4f1f2dcab"
       },
       "result": {
         "ok": true,
         "data": {
-          "rentalId": "rnt_eb6c7b87-bce0-483a-967e-3c9a563ce459",
+          "rentalId": "rnt_8a690520-4018-46c6-852b-89a4f1f2dcab",
           "state": "ENDED",
           "endReason": "released",
-          "endedAt": 1797817368,
+          "endedAt": 1797820056,
           "replayed": false
         }
       }
@@ -1870,9 +1870,9 @@
         {
           "layer": "media-campaign",
           "role": "event",
-          "obligation": "release_component:e02c5f57fbbc909b3deb5daf800b197c9a58436642f1c1b0cf0dad38124aeae3",
+          "obligation": "release_component:d22c56414549b73e3779b62cbc9c96e34bfc9901ec7dcdd45b448113d15ef17b",
           "state": "done",
-          "evidence": "released:1797817368",
+          "evidence": "released:1797820056",
           "persistedAtEvent": {
             "id": 56,
             "event": "composite.ended"
@@ -1883,21 +1883,21 @@
           },
           "component": {
             "providerId": "event-production",
-            "rentalId": "rnt_f6d06bd5-41c0-4116-ab8e-d5f8c4ed6247"
+            "rentalId": "rnt_3cd615dd-c88d-4ef0-a353-d4360968affd"
           },
           "providerAck": {
             "state": "ENDED",
             "endReason": "released",
-            "endedAt": 1797817368,
+            "endedAt": 1797820056,
             "releaseRecorded": true
           }
         },
         {
           "layer": "media-campaign",
           "role": "ads",
-          "obligation": "release_component:16f5a970ec1031a7de917122f918fb785bf25ae1ddcf380ed6a9c71d88eedd45",
+          "obligation": "release_component:f0c8b3b64b0a83e4d33d595d0393980edd17c51f58c4f0f69b6f528afac64c3a",
           "state": "done",
-          "evidence": "released:1797817368",
+          "evidence": "released:1797820056",
           "persistedAtEvent": {
             "id": 56,
             "event": "composite.ended"
@@ -1908,21 +1908,21 @@
           },
           "component": {
             "providerId": "ads-provider",
-            "rentalId": "rnt_cb9ed718-15e3-4876-a75a-7bfec1c06854"
+            "rentalId": "rnt_d101e535-41a8-4da5-bf4b-4b54314aec2b"
           },
           "providerAck": {
             "state": "ENDED",
             "endReason": "released",
-            "endedAt": 1797817368,
+            "endedAt": 1797820056,
             "releaseRecorded": true
           }
         },
         {
           "layer": "event-production",
           "role": "venue",
-          "obligation": "release_component:801f77d90c45f2eef9cc1d71bcc9007c32147038cf1a3b036d471169cbbe2f97",
+          "obligation": "release_component:86d7f88cb9b2e4b94d7cd5468688b594740261082798696ff2f181ea32e6b782",
           "state": "done",
-          "evidence": "released:1797817368",
+          "evidence": "released:1797820056",
           "persistedAtEvent": {
             "id": 66,
             "event": "composite.ended"
@@ -1933,21 +1933,21 @@
           },
           "component": {
             "providerId": "venue-provider",
-            "rentalId": "rnt_42b0b857-a636-439f-8b81-fe8bb7c1d208"
+            "rentalId": "rnt_f36b84d3-31bf-4a50-9ef2-0f1b7bf7b31b"
           },
           "providerAck": {
             "state": "ENDED",
             "endReason": "released",
-            "endedAt": 1797817368,
+            "endedAt": 1797820056,
             "releaseRecorded": true
           }
         },
         {
           "layer": "event-production",
           "role": "av",
-          "obligation": "release_component:3a6ac9343a3fbb2f6b03cabbbd50b793d0433db5618edcb2824ae7b4bb904862",
+          "obligation": "release_component:6d885f21495d77d84181ee3ba1421c8fdf35211b9e1359cc41377df49fc15b1e",
           "state": "done",
-          "evidence": "released:1797817368",
+          "evidence": "released:1797820056",
           "persistedAtEvent": {
             "id": 66,
             "event": "composite.ended"
@@ -1958,21 +1958,21 @@
           },
           "component": {
             "providerId": "av-provider",
-            "rentalId": "rnt_fde5563e-1489-40d3-abd4-a6ca04d5bce0"
+            "rentalId": "rnt_fe057cb4-9213-4403-9b01-33930fa7d9c5"
           },
           "providerAck": {
             "state": "ENDED",
             "endReason": "released",
-            "endedAt": 1797817368,
+            "endedAt": 1797820056,
             "releaseRecorded": true
           }
         },
         {
           "layer": "event-production",
           "role": "livestream",
-          "obligation": "release_component:e29eaca8651c1a757bbd0f797e572fa7e004a4b431134ab46d4efecc9d69a82e",
+          "obligation": "release_component:0d55722c018b9f95090c378aeea25bf12164af14e99fc95718dbedebf69c8095",
           "state": "done",
-          "evidence": "released:1797817368",
+          "evidence": "released:1797820056",
           "persistedAtEvent": {
             "id": 66,
             "event": "composite.ended"
@@ -1983,12 +1983,12 @@
           },
           "component": {
             "providerId": "livestream-provider",
-            "rentalId": "rnt_1691a8e7-50cb-49d3-be69-1b8ba740120d"
+            "rentalId": "rnt_c0b467fb-fe08-4624-8bca-fe6b18ba534d"
           },
           "providerAck": {
             "state": "ENDED",
             "endReason": "released",
-            "endedAt": 1797817368,
+            "endedAt": 1797820056,
             "releaseRecorded": true
           }
         }
@@ -2006,7 +2006,7 @@
         "ok": true,
         "data": {
           "requestId": "d2-drill-b-0001",
-          "rentalId": "rnt_f5640222-407a-4cb9-bc02-211074c29132",
+          "rentalId": "rnt_1a9166dd-484d-4bf8-a2f0-ee2f804bdcc5",
           "state": "HELD",
           "amount": "200000",
           "payTo": "JVCUISKBINAU2UCBJFDU4RKYIFGUKRCJIFBUCTKQIFEUOTSFLBA2EX5L4Y",
@@ -2015,7 +2015,7 @@
             "asaId": "10458941",
             "decimals": 6
           },
-          "holdUntil": 1797817394,
+          "holdUntil": 1797820082,
           "replayed": false
         }
       }
@@ -2023,26 +2023,26 @@
     {
       "scenario": "drill-B:mcp-sigkill-after-signing",
       "step": "mcp.killed",
-      "pid": 4167,
+      "pid": 85282,
       "signal": "SIGKILL",
       "journalState": "submitted",
-      "paymentId": "act-8cd3f51bf18839c0f3aba8c6a217079a9a1fc535",
-      "txId": "7VHUNN6Z4I7IDYVFID6FLTSXQRWNCO5ZS7HG4LTKDAV2F7MT357A",
-      "signedTxnSha256": "bd21cb943fe17799f929dfdc887636d5ace72593c10c2005361e8cf003308a02"
+      "paymentId": "act-d91855a67a628bafca5bdc33303333bcb20d6695",
+      "txId": "JW65XLBCO3NJBNIWMMRREQ6LDMG3X5ALT6UIKSN5A473ATGRW37A",
+      "signedTxnSha256": "321cca3834a90e2cc55e02bc2440089e22684d5bb5cf5b611b0f547857116226"
     },
     {
       "scenario": "drill-B:mcp-sigkill-after-signing",
       "step": "tool:activate_rental",
       "args": {
-        "rentalId": "rnt_f5640222-407a-4cb9-bc02-211074c29132"
+        "rentalId": "rnt_1a9166dd-484d-4bf8-a2f0-ee2f804bdcc5"
       },
       "result": {
         "ok": true,
         "data": {
-          "rentalId": "rnt_f5640222-407a-4cb9-bc02-211074c29132",
+          "rentalId": "rnt_1a9166dd-484d-4bf8-a2f0-ee2f804bdcc5",
           "state": "ACTIVE",
-          "paymentId": "act-8cd3f51bf18839c0f3aba8c6a217079a9a1fc535",
-          "txId": "7VHUNN6Z4I7IDYVFID6FLTSXQRWNCO5ZS7HG4LTKDAV2F7MT357A",
+          "paymentId": "act-d91855a67a628bafca5bdc33303333bcb20d6695",
+          "txId": "JW65XLBCO3NJBNIWMMRREQ6LDMG3X5ALT6UIKSN5A473ATGRW37A",
           "accessToken": "stored_locally",
           "replayed": true,
           "tokenRecovered": true
@@ -2053,13 +2053,13 @@
       "scenario": "drill-B:mcp-sigkill-after-signing",
       "step": "tool:operate_device",
       "args": {
-        "rentalId": "rnt_f5640222-407a-4cb9-bc02-211074c29132",
+        "rentalId": "rnt_1a9166dd-484d-4bf8-a2f0-ee2f804bdcc5",
         "operation": "event/venue/unlock"
       },
       "result": {
         "ok": true,
         "data": {
-          "rentalId": "rnt_f5640222-407a-4cb9-bc02-211074c29132",
+          "rentalId": "rnt_1a9166dd-484d-4bf8-a2f0-ee2f804bdcc5",
           "resourceId": "campaign-01",
           "operation": "event/venue/unlock",
           "result": {
@@ -2069,13 +2069,13 @@
             "result": {
               "operation": "unlock",
               "result": {
-                "vpp": 3.17,
-                "freqHz": 998.8,
+                "vpp": 3.41,
+                "freqHz": 1000.02,
                 "channel": 1
               },
               "sequence": 1,
-              "rentalId": "rnt_00e23cd9-b544-4f6f-99ed-87669c60fd0f",
-              "at": 1797817370
+              "rentalId": "rnt_c0f63815-978f-4f59-b064-ee19da0ac082",
+              "at": 1797820058
             }
           }
         }
@@ -2084,14 +2084,14 @@
     {
       "scenario": "drill-B:mcp-sigkill-after-signing",
       "step": "recovered",
-      "restartedPid": 4306,
+      "restartedPid": 85421,
       "startupRecoveryLogged": true,
-      "paymentId": "act-8cd3f51bf18839c0f3aba8c6a217079a9a1fc535",
-      "txId": "7VHUNN6Z4I7IDYVFID6FLTSXQRWNCO5ZS7HG4LTKDAV2F7MT357A",
+      "paymentId": "act-d91855a67a628bafca5bdc33303333bcb20d6695",
+      "txId": "JW65XLBCO3NJBNIWMMRREQ6LDMG3X5ALT6UIKSN5A473ATGRW37A",
       "journalState": "confirmed",
-      "signedTxnSha256Before": "bd21cb943fe17799f929dfdc887636d5ace72593c10c2005361e8cf003308a02",
-      "signedTxnSha256After": "bd21cb943fe17799f929dfdc887636d5ace72593c10c2005361e8cf003308a02",
-      "facilitatorSignedTxnSha256": "bd21cb943fe17799f929dfdc887636d5ace72593c10c2005361e8cf003308a02",
+      "signedTxnSha256Before": "321cca3834a90e2cc55e02bc2440089e22684d5bb5cf5b611b0f547857116226",
+      "signedTxnSha256After": "321cca3834a90e2cc55e02bc2440089e22684d5bb5cf5b611b0f547857116226",
+      "facilitatorSignedTxnSha256": "321cca3834a90e2cc55e02bc2440089e22684d5bb5cf5b611b0f547857116226",
       "signatures": {
         "killedProcess": 1,
         "restartedProcess": 0
@@ -2105,8 +2105,8 @@
         {
           "payer": "customer-mcp",
           "payee": "media-campaign",
-          "txId": "7VHUNN6Z4I7IDYVFID6FLTSXQRWNCO5ZS7HG4LTKDAV2F7MT357A",
-          "signedTxnSha256": "bd21cb943fe17799f929dfdc887636d5ace72593c10c2005361e8cf003308a02",
+          "txId": "JW65XLBCO3NJBNIWMMRREQ6LDMG3X5ALT6UIKSN5A473ATGRW37A",
+          "signedTxnSha256": "321cca3834a90e2cc55e02bc2440089e22684d5bb5cf5b611b0f547857116226",
           "amount": "200000",
           "authorizations": 1,
           "signatures": 1,
@@ -2119,8 +2119,8 @@
         {
           "payer": "media-campaign",
           "payee": "ads-provider",
-          "txId": "J5UPSLM4NEF5GRIGL34GEZNP2YKIQLT2UDZEEF56MQXTZYSRHCLA",
-          "signedTxnSha256": "0c85dae516ffe8a9f3634332e2a86ad3207bc0667ac2296cd6e7a17de057d5fa",
+          "txId": "QXRHAAW66TGZ4NDF6QYGLEKZH23R3OGHUXE7SYWSD57QIIWB3I7A",
+          "signedTxnSha256": "a88ac7cac2ac3cc0ac0715f101025c2e55e5aeb629ccc9788440bbf02363030f",
           "amount": "20000",
           "authorizations": 1,
           "signatures": 1,
@@ -2133,8 +2133,8 @@
         {
           "payer": "media-campaign",
           "payee": "event-production",
-          "txId": "KX5D74XFH3GG4P42RMQOD4DTPMNXT6EQHPB5FQAVZRKWR47JV7KA",
-          "signedTxnSha256": "57d404c748f545278f51559fcd20102126c6e903c7ab02e6059143d4515507b1",
+          "txId": "BPZCWDOVSUV3MIUIJNLWF4PWZ6PR4RSOBZEJ5LGKWLRF556FED7A",
+          "signedTxnSha256": "be14594ab65a126857242c7611ac93cfd46039a8be7e9e78c1548bdb991cc3bb",
           "amount": "150000",
           "authorizations": 1,
           "signatures": 1,
@@ -2147,8 +2147,8 @@
         {
           "payer": "event-production",
           "payee": "av-provider",
-          "txId": "4YR7LRCBB727H2MKDYQBMMHHN2POGO3LFR2LGVL5ZKC65Y45ODXQ",
-          "signedTxnSha256": "237a51d54ab339fe43d14f4e9926191a8f0250de5d738684891851138c6d2580",
+          "txId": "QHKJOUKNFNOQC2X3B3A232JRVQ4ZZWWICRDAO4MSITU7OQ63M6GA",
+          "signedTxnSha256": "5376136ade4b9cc75e4f4b10f75f568565b346ca403dd4d501bb6d0a3e743d3a",
           "amount": "30000",
           "authorizations": 1,
           "signatures": 1,
@@ -2161,8 +2161,8 @@
         {
           "payer": "event-production",
           "payee": "livestream-provider",
-          "txId": "3D5BLYAATGADZK5VUHGIA3HZ4CIXJPTMAPIVN26QCO6DE6SB24ZQ",
-          "signedTxnSha256": "bbb789aff5f57355b6e9a3eb424da3098bdb569ab376178acaf0a0b02d25b601",
+          "txId": "PEIO4SN5EIHBNVHQGBFKNHD2A2GJENDNZXN34JNCCKRBFFNSTORQ",
+          "signedTxnSha256": "b08434b97ed09258a060cda4c010c47b39c2f12633d087895793802ef1e5f96a",
           "amount": "60000",
           "authorizations": 1,
           "signatures": 1,
@@ -2175,8 +2175,8 @@
         {
           "payer": "event-production",
           "payee": "venue-provider",
-          "txId": "BWKJZASXXJDPMCWADPQXHZLFUZRY5MDZVJEMQMH7JKKENPKW247A",
-          "signedTxnSha256": "e5cf2c0ad765f1b1270b4436dd145a48d96a466f175474fb6c4bad27db58448e",
+          "txId": "USDVKN6IKR7N73T63O56FSJRREUC3G5PVNY7AHNAUQRDVFV7GOJQ",
+          "signedTxnSha256": "c7592adb2bf32c72cbde38a1a56ed6eb53eddfc46df1fbd83e9be9736fa4b931",
           "amount": "40000",
           "authorizations": 1,
           "signatures": 1,
@@ -2192,15 +2192,15 @@
       "scenario": "drill-B:mcp-sigkill-after-signing",
       "step": "tool:release_rental",
       "args": {
-        "rentalId": "rnt_f5640222-407a-4cb9-bc02-211074c29132"
+        "rentalId": "rnt_1a9166dd-484d-4bf8-a2f0-ee2f804bdcc5"
       },
       "result": {
         "ok": true,
         "data": {
-          "rentalId": "rnt_f5640222-407a-4cb9-bc02-211074c29132",
+          "rentalId": "rnt_1a9166dd-484d-4bf8-a2f0-ee2f804bdcc5",
           "state": "ENDED",
           "endReason": "released",
-          "endedAt": 1797817370,
+          "endedAt": 1797820058,
           "replayed": false
         }
       }
@@ -2212,36 +2212,11 @@
         {
           "layer": "media-campaign",
           "role": "event",
-          "obligation": "release_component:e02c5f57fbbc909b3deb5daf800b197c9a58436642f1c1b0cf0dad38124aeae3",
+          "obligation": "release_component:d22c56414549b73e3779b62cbc9c96e34bfc9901ec7dcdd45b448113d15ef17b",
           "state": "done",
-          "evidence": "released:1797817370",
+          "evidence": "released:1797820058",
           "persistedAtEvent": {
-            "id": 74,
-            "event": "composite.ended"
-          },
-          "executedAtEvent": {
             "id": 75,
-            "via": "release"
-          },
-          "component": {
-            "providerId": "event-production",
-            "rentalId": "rnt_c3981df3-7a3e-4933-9932-1ca110463509"
-          },
-          "providerAck": {
-            "state": "ENDED",
-            "endReason": "released",
-            "endedAt": 1797817370,
-            "releaseRecorded": true
-          }
-        },
-        {
-          "layer": "media-campaign",
-          "role": "ads",
-          "obligation": "release_component:16f5a970ec1031a7de917122f918fb785bf25ae1ddcf380ed6a9c71d88eedd45",
-          "state": "done",
-          "evidence": "released:1797817370",
-          "persistedAtEvent": {
-            "id": 74,
             "event": "composite.ended"
           },
           "executedAtEvent": {
@@ -2249,22 +2224,47 @@
             "via": "release"
           },
           "component": {
-            "providerId": "ads-provider",
-            "rentalId": "rnt_9cf7d4e3-aaa0-48a9-82c1-fe43827034ff"
+            "providerId": "event-production",
+            "rentalId": "rnt_6d744c59-afb6-46dd-b54f-cb592f747cd7"
           },
           "providerAck": {
             "state": "ENDED",
             "endReason": "released",
-            "endedAt": 1797817370,
+            "endedAt": 1797820058,
+            "releaseRecorded": true
+          }
+        },
+        {
+          "layer": "media-campaign",
+          "role": "ads",
+          "obligation": "release_component:f0c8b3b64b0a83e4d33d595d0393980edd17c51f58c4f0f69b6f528afac64c3a",
+          "state": "done",
+          "evidence": "released:1797820058",
+          "persistedAtEvent": {
+            "id": 75,
+            "event": "composite.ended"
+          },
+          "executedAtEvent": {
+            "id": 77,
+            "via": "release"
+          },
+          "component": {
+            "providerId": "ads-provider",
+            "rentalId": "rnt_a4705f9c-1e7c-45fc-9c38-2187a2fcf5dd"
+          },
+          "providerAck": {
+            "state": "ENDED",
+            "endReason": "released",
+            "endedAt": 1797820058,
             "releaseRecorded": true
           }
         },
         {
           "layer": "event-production",
           "role": "venue",
-          "obligation": "release_component:801f77d90c45f2eef9cc1d71bcc9007c32147038cf1a3b036d471169cbbe2f97",
+          "obligation": "release_component:86d7f88cb9b2e4b94d7cd5468688b594740261082798696ff2f181ea32e6b782",
           "state": "done",
-          "evidence": "released:1797817370",
+          "evidence": "released:1797820058",
           "persistedAtEvent": {
             "id": 88,
             "event": "composite.ended"
@@ -2275,21 +2275,21 @@
           },
           "component": {
             "providerId": "venue-provider",
-            "rentalId": "rnt_00e23cd9-b544-4f6f-99ed-87669c60fd0f"
+            "rentalId": "rnt_c0f63815-978f-4f59-b064-ee19da0ac082"
           },
           "providerAck": {
             "state": "ENDED",
             "endReason": "released",
-            "endedAt": 1797817370,
+            "endedAt": 1797820058,
             "releaseRecorded": true
           }
         },
         {
           "layer": "event-production",
           "role": "av",
-          "obligation": "release_component:3a6ac9343a3fbb2f6b03cabbbd50b793d0433db5618edcb2824ae7b4bb904862",
+          "obligation": "release_component:6d885f21495d77d84181ee3ba1421c8fdf35211b9e1359cc41377df49fc15b1e",
           "state": "done",
-          "evidence": "released:1797817370",
+          "evidence": "released:1797820058",
           "persistedAtEvent": {
             "id": 88,
             "event": "composite.ended"
@@ -2300,21 +2300,21 @@
           },
           "component": {
             "providerId": "av-provider",
-            "rentalId": "rnt_40216316-82fb-4af1-b835-31bc8e421d35"
+            "rentalId": "rnt_d7aa4c9e-0184-4504-bcf0-68fc3d904dae"
           },
           "providerAck": {
             "state": "ENDED",
             "endReason": "released",
-            "endedAt": 1797817370,
+            "endedAt": 1797820058,
             "releaseRecorded": true
           }
         },
         {
           "layer": "event-production",
           "role": "livestream",
-          "obligation": "release_component:e29eaca8651c1a757bbd0f797e572fa7e004a4b431134ab46d4efecc9d69a82e",
+          "obligation": "release_component:0d55722c018b9f95090c378aeea25bf12164af14e99fc95718dbedebf69c8095",
           "state": "done",
-          "evidence": "released:1797817370",
+          "evidence": "released:1797820058",
           "persistedAtEvent": {
             "id": 88,
             "event": "composite.ended"
@@ -2325,12 +2325,12 @@
           },
           "component": {
             "providerId": "livestream-provider",
-            "rentalId": "rnt_c9c37636-2c53-4459-b897-fd802fd58780"
+            "rentalId": "rnt_37bf7054-6390-42dd-863b-2293ece4a4fc"
           },
           "providerAck": {
             "state": "ENDED",
             "endReason": "released",
-            "endedAt": 1797817370,
+            "endedAt": 1797820058,
             "releaseRecorded": true
           }
         }
@@ -2348,7 +2348,7 @@
         "ok": true,
         "data": {
           "requestId": "d2-drill-c-0001",
-          "rentalId": "rnt_9399a3e6-957d-4ca5-b7ae-ff892befc31b",
+          "rentalId": "rnt_7bff9141-56b7-4fa4-8280-2a9fd535e864",
           "state": "HELD",
           "amount": "200000",
           "payTo": "JVCUISKBINAU2UCBJFDU4RKYIFGUKRCJIFBUCTKQIFEUOTSFLBA2EX5L4Y",
@@ -2357,7 +2357,7 @@
             "asaId": "10458941",
             "decimals": 6
           },
-          "holdUntil": 1797817396,
+          "holdUntil": 1797820084,
           "replayed": false
         }
       }
@@ -2370,7 +2370,7 @@
           "level": "A",
           "providerId": "media-campaign",
           "role": null,
-          "rentalId": "rnt_9399a3e6-957d-4ca5-b7ae-ff892befc31b",
+          "rentalId": "rnt_7bff9141-56b7-4fa4-8280-2a9fd535e864",
           "providerState": "HELD",
           "compositeState": "HELD",
           "obligations": []
@@ -2379,7 +2379,7 @@
           "level": "primitive",
           "providerId": "ads-provider",
           "role": "ads",
-          "rentalId": "rnt_bd50f7d2-9b84-41ec-bbb4-54e648d8aee8",
+          "rentalId": "rnt_9bf4cb31-ce31-44c0-ac7b-9bee5b2ab7d9",
           "providerState": "HELD",
           "compositeState": null,
           "obligations": []
@@ -2388,7 +2388,7 @@
           "level": "B",
           "providerId": "event-production",
           "role": "event",
-          "rentalId": "rnt_54206edb-f4d0-410a-88df-8e639eb31935",
+          "rentalId": "rnt_b830c55f-11b0-421e-b0c8-5d41d005eca3",
           "providerState": "HELD",
           "compositeState": "HELD",
           "obligations": []
@@ -2397,7 +2397,7 @@
           "level": "primitive",
           "providerId": "av-provider",
           "role": "av",
-          "rentalId": "rnt_cceb4911-3202-4f04-ab6b-c031db3a6182",
+          "rentalId": "rnt_779c9a7d-b0dc-43be-9fbc-e115ecd39f52",
           "providerState": "HELD",
           "compositeState": null,
           "obligations": []
@@ -2406,7 +2406,7 @@
           "level": "primitive",
           "providerId": "livestream-provider",
           "role": "livestream",
-          "rentalId": "rnt_b37d928d-073c-40c6-97ff-eacfc100794c",
+          "rentalId": "rnt_54652bd3-e4fa-4284-a2b9-e63a9bf323cf",
           "providerState": "HELD",
           "compositeState": null,
           "obligations": []
@@ -2415,7 +2415,7 @@
           "level": "primitive",
           "providerId": "venue-provider",
           "role": "venue",
-          "rentalId": "rnt_db5489ff-9107-4850-998e-ff8a77e17461",
+          "rentalId": "rnt_39e89b47-f2d5-4bfe-8c91-73e5f5b346d6",
           "providerState": "HELD",
           "compositeState": null,
           "obligations": []
@@ -2427,13 +2427,13 @@
       "step": "provider.killed",
       "providerId": "livestream-provider",
       "signal": "SIGKILL",
-      "customerTxId": "YP4DQADNJSGA6SOYJM4YNZVANML3XLN6NXZE2SX5E7UJZSF3HUZQ"
+      "customerTxId": "TOPKUZVXYABISVPLLFRIHTP7BLMBNZZQC65Y25EZK4C7XL7P463Q"
     },
     {
       "scenario": "drill-C:component-unavailable",
       "step": "tool:activate_rental",
       "args": {
-        "rentalId": "rnt_9399a3e6-957d-4ca5-b7ae-ff892befc31b"
+        "rentalId": "rnt_7bff9141-56b7-4fa4-8280-2a9fd535e864"
       },
       "result": {
         "ok": false,
@@ -2441,9 +2441,9 @@
         "message": "payment outcome is not known yet; call activate_rental again with the same rentalId (the same signed transaction is reused, nothing is re-signed)",
         "retryable": true,
         "details": {
-          "rentalId": "rnt_9399a3e6-957d-4ca5-b7ae-ff892befc31b",
-          "paymentId": "act-c7ce911de5e1fa5e43aa40e891bfceda61005a53",
-          "txId": "YP4DQADNJSGA6SOYJM4YNZVANML3XLN6NXZE2SX5E7UJZSF3HUZQ",
+          "rentalId": "rnt_7bff9141-56b7-4fa4-8280-2a9fd535e864",
+          "paymentId": "act-d1cd4810871bc1def16ce84a32f8dd7b7d662674",
+          "txId": "TOPKUZVXYABISVPLLFRIHTP7BLMBNZZQC65Y25EZK4C7XL7P463Q",
           "paymentState": "unknown"
         }
       }
@@ -2452,7 +2452,7 @@
       "scenario": "drill-C:component-unavailable",
       "step": "tool:activate_rental",
       "args": {
-        "rentalId": "rnt_9399a3e6-957d-4ca5-b7ae-ff892befc31b"
+        "rentalId": "rnt_7bff9141-56b7-4fa4-8280-2a9fd535e864"
       },
       "result": {
         "ok": false,
@@ -2460,9 +2460,9 @@
         "message": "payment outcome is not known yet; call activate_rental again with the same rentalId (the same signed transaction is reused, nothing is re-signed)",
         "retryable": true,
         "details": {
-          "rentalId": "rnt_9399a3e6-957d-4ca5-b7ae-ff892befc31b",
-          "paymentId": "act-c7ce911de5e1fa5e43aa40e891bfceda61005a53",
-          "txId": "YP4DQADNJSGA6SOYJM4YNZVANML3XLN6NXZE2SX5E7UJZSF3HUZQ",
+          "rentalId": "rnt_7bff9141-56b7-4fa4-8280-2a9fd535e864",
+          "paymentId": "act-d1cd4810871bc1def16ce84a32f8dd7b7d662674",
+          "txId": "TOPKUZVXYABISVPLLFRIHTP7BLMBNZZQC65Y25EZK4C7XL7P463Q",
           "paymentState": "unknown"
         }
       }
@@ -2477,7 +2477,7 @@
       },
       "A": {
         "state": "REFUND_DUE",
-        "customerPaymentTxId": "YP4DQADNJSGA6SOYJM4YNZVANML3XLN6NXZE2SX5E7UJZSF3HUZQ",
+        "customerPaymentTxId": "TOPKUZVXYABISVPLLFRIHTP7BLMBNZZQC65Y25EZK4C7XL7P463Q",
         "refundTxId": null,
         "refundIntent": null,
         "accounting": [
@@ -2485,19 +2485,19 @@
             "kind": "customer_refund_owed",
             "role": null,
             "amount": "200000",
-            "tx_id": "YP4DQADNJSGA6SOYJM4YNZVANML3XLN6NXZE2SX5E7UJZSF3HUZQ"
+            "tx_id": "TOPKUZVXYABISVPLLFRIHTP7BLMBNZZQC65Y25EZK4C7XL7P463Q"
           },
           {
             "kind": "agency_loss",
             "role": "ads",
             "amount": "20000",
-            "tx_id": "GYYMCACUJAWWDE5H2YYSZSEVZVFUUXDFJZ3OSTLR7DFEQHXWWSEA"
+            "tx_id": "DRXYRS6YEMBDZBL6HEE2TODLWNYTKOFWRPGUYSO43APBTOP7BBLA"
           },
           {
             "kind": "agency_loss",
             "role": "event",
             "amount": "150000",
-            "tx_id": "V6Y45WLWYXUVMOPNMY5PYAHGMANUCRZQFWPONTP2XO7XLOC7J2YA"
+            "tx_id": "TSVZKZMNDYMZOWFWS5L6HYQMURMPZFLMPL23AXHEIIEC5BYX6QTQ"
           }
         ]
       },
@@ -2506,30 +2506,30 @@
           "level": "A",
           "providerId": "media-campaign",
           "role": null,
-          "rentalId": "rnt_9399a3e6-957d-4ca5-b7ae-ff892befc31b",
+          "rentalId": "rnt_7bff9141-56b7-4fa4-8280-2a9fd535e864",
           "providerState": "ENDED",
           "compositeState": "REFUND_DUE",
           "obligations": [
             {
-              "id": "refund_customer:rnt_9399a3e6-957d-4ca5-b7ae-ff892befc31b",
+              "id": "refund_customer:rnt_7bff9141-56b7-4fa4-8280-2a9fd535e864",
               "kind": "refund_customer",
-              "target": "YP4DQADNJSGA6SOYJM4YNZVANML3XLN6NXZE2SX5E7UJZSF3HUZQ",
+              "target": "TOPKUZVXYABISVPLLFRIHTP7BLMBNZZQC65Y25EZK4C7XL7P463Q",
               "state": "open",
               "evidence": null
             },
             {
-              "id": "release_component:16f5a970ec1031a7de917122f918fb785bf25ae1ddcf380ed6a9c71d88eedd45",
+              "id": "release_component:f0c8b3b64b0a83e4d33d595d0393980edd17c51f58c4f0f69b6f528afac64c3a",
               "kind": "release_component",
-              "target": "16f5a970ec1031a7de917122f918fb785bf25ae1ddcf380ed6a9c71d88eedd45",
+              "target": "f0c8b3b64b0a83e4d33d595d0393980edd17c51f58c4f0f69b6f528afac64c3a",
               "state": "done",
-              "evidence": "released:1797817371"
+              "evidence": "released:1797820059"
             },
             {
-              "id": "release_component:e02c5f57fbbc909b3deb5daf800b197c9a58436642f1c1b0cf0dad38124aeae3",
+              "id": "release_component:d22c56414549b73e3779b62cbc9c96e34bfc9901ec7dcdd45b448113d15ef17b",
               "kind": "release_component",
-              "target": "e02c5f57fbbc909b3deb5daf800b197c9a58436642f1c1b0cf0dad38124aeae3",
+              "target": "d22c56414549b73e3779b62cbc9c96e34bfc9901ec7dcdd45b448113d15ef17b",
               "state": "done",
-              "evidence": "cancelled:1797817371"
+              "evidence": "cancelled:1797820059"
             }
           ]
         },
@@ -2537,7 +2537,7 @@
           "level": "primitive",
           "providerId": "ads-provider",
           "role": "ads",
-          "rentalId": "rnt_bd50f7d2-9b84-41ec-bbb4-54e648d8aee8",
+          "rentalId": "rnt_9bf4cb31-ce31-44c0-ac7b-9bee5b2ab7d9",
           "providerState": "ENDED",
           "compositeState": null,
           "obligations": []
@@ -2546,28 +2546,28 @@
           "level": "B",
           "providerId": "event-production",
           "role": "event",
-          "rentalId": "rnt_54206edb-f4d0-410a-88df-8e639eb31935",
+          "rentalId": "rnt_b830c55f-11b0-421e-b0c8-5d41d005eca3",
           "providerState": "EXPIRED",
           "compositeState": "EXPIRED",
           "obligations": [
             {
-              "id": "release_component:801f77d90c45f2eef9cc1d71bcc9007c32147038cf1a3b036d471169cbbe2f97",
+              "id": "release_component:86d7f88cb9b2e4b94d7cd5468688b594740261082798696ff2f181ea32e6b782",
               "kind": "release_component",
-              "target": "801f77d90c45f2eef9cc1d71bcc9007c32147038cf1a3b036d471169cbbe2f97",
+              "target": "86d7f88cb9b2e4b94d7cd5468688b594740261082798696ff2f181ea32e6b782",
               "state": "done",
-              "evidence": "cancelled:1797817371"
+              "evidence": "cancelled:1797820059"
             },
             {
-              "id": "release_component:3a6ac9343a3fbb2f6b03cabbbd50b793d0433db5618edcb2824ae7b4bb904862",
+              "id": "release_component:6d885f21495d77d84181ee3ba1421c8fdf35211b9e1359cc41377df49fc15b1e",
               "kind": "release_component",
-              "target": "3a6ac9343a3fbb2f6b03cabbbd50b793d0433db5618edcb2824ae7b4bb904862",
+              "target": "6d885f21495d77d84181ee3ba1421c8fdf35211b9e1359cc41377df49fc15b1e",
               "state": "done",
-              "evidence": "cancelled:1797817371"
+              "evidence": "cancelled:1797820059"
             },
             {
-              "id": "release_component:e29eaca8651c1a757bbd0f797e572fa7e004a4b431134ab46d4efecc9d69a82e",
+              "id": "release_component:0d55722c018b9f95090c378aeea25bf12164af14e99fc95718dbedebf69c8095",
               "kind": "release_component",
-              "target": "e29eaca8651c1a757bbd0f797e572fa7e004a4b431134ab46d4efecc9d69a82e",
+              "target": "0d55722c018b9f95090c378aeea25bf12164af14e99fc95718dbedebf69c8095",
               "state": "pending",
               "evidence": null
             }
@@ -2577,7 +2577,7 @@
           "level": "primitive",
           "providerId": "av-provider",
           "role": "av",
-          "rentalId": "rnt_cceb4911-3202-4f04-ab6b-c031db3a6182",
+          "rentalId": "rnt_779c9a7d-b0dc-43be-9fbc-e115ecd39f52",
           "providerState": "EXPIRED",
           "compositeState": null,
           "obligations": []
@@ -2586,7 +2586,7 @@
           "level": "primitive",
           "providerId": "livestream-provider",
           "role": "livestream",
-          "rentalId": "rnt_b37d928d-073c-40c6-97ff-eacfc100794c",
+          "rentalId": "rnt_54652bd3-e4fa-4284-a2b9-e63a9bf323cf",
           "providerState": "HELD",
           "compositeState": null,
           "obligations": []
@@ -2595,7 +2595,7 @@
           "level": "primitive",
           "providerId": "venue-provider",
           "role": "venue",
-          "rentalId": "rnt_db5489ff-9107-4850-998e-ff8a77e17461",
+          "rentalId": "rnt_39e89b47-f2d5-4bfe-8c91-73e5f5b346d6",
           "providerState": "EXPIRED",
           "compositeState": null,
           "obligations": []
@@ -2607,49 +2607,49 @@
       "step": "obligations.while_down",
       "obligations": [
         {
-          "id": "refund_customer:rnt_9399a3e6-957d-4ca5-b7ae-ff892befc31b",
+          "id": "refund_customer:rnt_7bff9141-56b7-4fa4-8280-2a9fd535e864",
           "kind": "refund_customer",
-          "target": "YP4DQADNJSGA6SOYJM4YNZVANML3XLN6NXZE2SX5E7UJZSF3HUZQ",
+          "target": "TOPKUZVXYABISVPLLFRIHTP7BLMBNZZQC65Y25EZK4C7XL7P463Q",
           "state": "open",
           "evidence": null,
           "at": "media-campaign"
         },
         {
-          "id": "release_component:16f5a970ec1031a7de917122f918fb785bf25ae1ddcf380ed6a9c71d88eedd45",
+          "id": "release_component:f0c8b3b64b0a83e4d33d595d0393980edd17c51f58c4f0f69b6f528afac64c3a",
           "kind": "release_component",
-          "target": "16f5a970ec1031a7de917122f918fb785bf25ae1ddcf380ed6a9c71d88eedd45",
+          "target": "f0c8b3b64b0a83e4d33d595d0393980edd17c51f58c4f0f69b6f528afac64c3a",
           "state": "done",
-          "evidence": "released:1797817371",
+          "evidence": "released:1797820059",
           "at": "media-campaign"
         },
         {
-          "id": "release_component:e02c5f57fbbc909b3deb5daf800b197c9a58436642f1c1b0cf0dad38124aeae3",
+          "id": "release_component:d22c56414549b73e3779b62cbc9c96e34bfc9901ec7dcdd45b448113d15ef17b",
           "kind": "release_component",
-          "target": "e02c5f57fbbc909b3deb5daf800b197c9a58436642f1c1b0cf0dad38124aeae3",
+          "target": "d22c56414549b73e3779b62cbc9c96e34bfc9901ec7dcdd45b448113d15ef17b",
           "state": "done",
-          "evidence": "cancelled:1797817371",
+          "evidence": "cancelled:1797820059",
           "at": "media-campaign"
         },
         {
-          "id": "release_component:801f77d90c45f2eef9cc1d71bcc9007c32147038cf1a3b036d471169cbbe2f97",
+          "id": "release_component:86d7f88cb9b2e4b94d7cd5468688b594740261082798696ff2f181ea32e6b782",
           "kind": "release_component",
-          "target": "801f77d90c45f2eef9cc1d71bcc9007c32147038cf1a3b036d471169cbbe2f97",
+          "target": "86d7f88cb9b2e4b94d7cd5468688b594740261082798696ff2f181ea32e6b782",
           "state": "done",
-          "evidence": "cancelled:1797817371",
+          "evidence": "cancelled:1797820059",
           "at": "event-production"
         },
         {
-          "id": "release_component:3a6ac9343a3fbb2f6b03cabbbd50b793d0433db5618edcb2824ae7b4bb904862",
+          "id": "release_component:6d885f21495d77d84181ee3ba1421c8fdf35211b9e1359cc41377df49fc15b1e",
           "kind": "release_component",
-          "target": "3a6ac9343a3fbb2f6b03cabbbd50b793d0433db5618edcb2824ae7b4bb904862",
+          "target": "6d885f21495d77d84181ee3ba1421c8fdf35211b9e1359cc41377df49fc15b1e",
           "state": "done",
-          "evidence": "cancelled:1797817371",
+          "evidence": "cancelled:1797820059",
           "at": "event-production"
         },
         {
-          "id": "release_component:e29eaca8651c1a757bbd0f797e572fa7e004a4b431134ab46d4efecc9d69a82e",
+          "id": "release_component:0d55722c018b9f95090c378aeea25bf12164af14e99fc95718dbedebf69c8095",
           "kind": "release_component",
-          "target": "e29eaca8651c1a757bbd0f797e572fa7e004a4b431134ab46d4efecc9d69a82e",
+          "target": "0d55722c018b9f95090c378aeea25bf12164af14e99fc95718dbedebf69c8095",
           "state": "pending",
           "evidence": null,
           "at": "event-production"
@@ -2660,7 +2660,7 @@
       "scenario": "drill-C:component-unavailable",
       "step": "provider.restored",
       "providerId": "livestream-provider",
-      "pid": 4474
+      "pid": 85522
     },
     {
       "scenario": "drill-C:component-unavailable",
@@ -2670,30 +2670,30 @@
           "level": "A",
           "providerId": "media-campaign",
           "role": null,
-          "rentalId": "rnt_9399a3e6-957d-4ca5-b7ae-ff892befc31b",
+          "rentalId": "rnt_7bff9141-56b7-4fa4-8280-2a9fd535e864",
           "providerState": "ENDED",
           "compositeState": "REFUND_DUE",
           "obligations": [
             {
-              "id": "refund_customer:rnt_9399a3e6-957d-4ca5-b7ae-ff892befc31b",
+              "id": "refund_customer:rnt_7bff9141-56b7-4fa4-8280-2a9fd535e864",
               "kind": "refund_customer",
-              "target": "YP4DQADNJSGA6SOYJM4YNZVANML3XLN6NXZE2SX5E7UJZSF3HUZQ",
+              "target": "TOPKUZVXYABISVPLLFRIHTP7BLMBNZZQC65Y25EZK4C7XL7P463Q",
               "state": "open",
               "evidence": null
             },
             {
-              "id": "release_component:16f5a970ec1031a7de917122f918fb785bf25ae1ddcf380ed6a9c71d88eedd45",
+              "id": "release_component:f0c8b3b64b0a83e4d33d595d0393980edd17c51f58c4f0f69b6f528afac64c3a",
               "kind": "release_component",
-              "target": "16f5a970ec1031a7de917122f918fb785bf25ae1ddcf380ed6a9c71d88eedd45",
+              "target": "f0c8b3b64b0a83e4d33d595d0393980edd17c51f58c4f0f69b6f528afac64c3a",
               "state": "done",
-              "evidence": "released:1797817371"
+              "evidence": "released:1797820059"
             },
             {
-              "id": "release_component:e02c5f57fbbc909b3deb5daf800b197c9a58436642f1c1b0cf0dad38124aeae3",
+              "id": "release_component:d22c56414549b73e3779b62cbc9c96e34bfc9901ec7dcdd45b448113d15ef17b",
               "kind": "release_component",
-              "target": "e02c5f57fbbc909b3deb5daf800b197c9a58436642f1c1b0cf0dad38124aeae3",
+              "target": "d22c56414549b73e3779b62cbc9c96e34bfc9901ec7dcdd45b448113d15ef17b",
               "state": "done",
-              "evidence": "cancelled:1797817371"
+              "evidence": "cancelled:1797820059"
             }
           ]
         },
@@ -2701,7 +2701,7 @@
           "level": "primitive",
           "providerId": "ads-provider",
           "role": "ads",
-          "rentalId": "rnt_bd50f7d2-9b84-41ec-bbb4-54e648d8aee8",
+          "rentalId": "rnt_9bf4cb31-ce31-44c0-ac7b-9bee5b2ab7d9",
           "providerState": "ENDED",
           "compositeState": null,
           "obligations": []
@@ -2710,30 +2710,30 @@
           "level": "B",
           "providerId": "event-production",
           "role": "event",
-          "rentalId": "rnt_54206edb-f4d0-410a-88df-8e639eb31935",
+          "rentalId": "rnt_b830c55f-11b0-421e-b0c8-5d41d005eca3",
           "providerState": "EXPIRED",
           "compositeState": "EXPIRED",
           "obligations": [
             {
-              "id": "release_component:801f77d90c45f2eef9cc1d71bcc9007c32147038cf1a3b036d471169cbbe2f97",
+              "id": "release_component:86d7f88cb9b2e4b94d7cd5468688b594740261082798696ff2f181ea32e6b782",
               "kind": "release_component",
-              "target": "801f77d90c45f2eef9cc1d71bcc9007c32147038cf1a3b036d471169cbbe2f97",
+              "target": "86d7f88cb9b2e4b94d7cd5468688b594740261082798696ff2f181ea32e6b782",
               "state": "done",
-              "evidence": "cancelled:1797817371"
+              "evidence": "cancelled:1797820059"
             },
             {
-              "id": "release_component:3a6ac9343a3fbb2f6b03cabbbd50b793d0433db5618edcb2824ae7b4bb904862",
+              "id": "release_component:6d885f21495d77d84181ee3ba1421c8fdf35211b9e1359cc41377df49fc15b1e",
               "kind": "release_component",
-              "target": "3a6ac9343a3fbb2f6b03cabbbd50b793d0433db5618edcb2824ae7b4bb904862",
+              "target": "6d885f21495d77d84181ee3ba1421c8fdf35211b9e1359cc41377df49fc15b1e",
               "state": "done",
-              "evidence": "cancelled:1797817371"
+              "evidence": "cancelled:1797820059"
             },
             {
-              "id": "release_component:e29eaca8651c1a757bbd0f797e572fa7e004a4b431134ab46d4efecc9d69a82e",
+              "id": "release_component:0d55722c018b9f95090c378aeea25bf12164af14e99fc95718dbedebf69c8095",
               "kind": "release_component",
-              "target": "e29eaca8651c1a757bbd0f797e572fa7e004a4b431134ab46d4efecc9d69a82e",
+              "target": "0d55722c018b9f95090c378aeea25bf12164af14e99fc95718dbedebf69c8095",
               "state": "done",
-              "evidence": "cancelled:1797817372"
+              "evidence": "cancelled:1797820060"
             }
           ]
         },
@@ -2741,7 +2741,7 @@
           "level": "primitive",
           "providerId": "av-provider",
           "role": "av",
-          "rentalId": "rnt_cceb4911-3202-4f04-ab6b-c031db3a6182",
+          "rentalId": "rnt_779c9a7d-b0dc-43be-9fbc-e115ecd39f52",
           "providerState": "EXPIRED",
           "compositeState": null,
           "obligations": []
@@ -2750,7 +2750,7 @@
           "level": "primitive",
           "providerId": "livestream-provider",
           "role": "livestream",
-          "rentalId": "rnt_b37d928d-073c-40c6-97ff-eacfc100794c",
+          "rentalId": "rnt_54652bd3-e4fa-4284-a2b9-e63a9bf323cf",
           "providerState": "EXPIRED",
           "compositeState": null,
           "obligations": []
@@ -2759,7 +2759,7 @@
           "level": "primitive",
           "providerId": "venue-provider",
           "role": "venue",
-          "rentalId": "rnt_db5489ff-9107-4850-998e-ff8a77e17461",
+          "rentalId": "rnt_39e89b47-f2d5-4bfe-8c91-73e5f5b346d6",
           "providerState": "EXPIRED",
           "compositeState": null,
           "obligations": []
@@ -2774,59 +2774,59 @@
         {
           "layer": "media-campaign",
           "role": "ads",
-          "obligation": "release_component:16f5a970ec1031a7de917122f918fb785bf25ae1ddcf380ed6a9c71d88eedd45",
+          "obligation": "release_component:f0c8b3b64b0a83e4d33d595d0393980edd17c51f58c4f0f69b6f528afac64c3a",
           "state": "done",
-          "evidence": "released:1797817371",
+          "evidence": "released:1797820059",
           "persistedAtEvent": {
-            "id": 91,
+            "id": 92,
             "event": "composite.component_failed"
           },
           "executedAtEvent": {
-            "id": 92,
+            "id": 93,
             "via": "release"
           },
           "component": {
             "providerId": "ads-provider",
-            "rentalId": "rnt_bd50f7d2-9b84-41ec-bbb4-54e648d8aee8"
+            "rentalId": "rnt_9bf4cb31-ce31-44c0-ac7b-9bee5b2ab7d9"
           },
           "providerAck": {
             "state": "ENDED",
             "endReason": "released",
-            "endedAt": 1797817371,
+            "endedAt": 1797820059,
             "releaseRecorded": true
           }
         },
         {
           "layer": "media-campaign",
           "role": "event",
-          "obligation": "release_component:e02c5f57fbbc909b3deb5daf800b197c9a58436642f1c1b0cf0dad38124aeae3",
+          "obligation": "release_component:d22c56414549b73e3779b62cbc9c96e34bfc9901ec7dcdd45b448113d15ef17b",
           "state": "done",
-          "evidence": "cancelled:1797817371",
+          "evidence": "cancelled:1797820059",
           "persistedAtEvent": {
-            "id": 91,
+            "id": 92,
             "event": "composite.component_failed"
           },
           "executedAtEvent": {
-            "id": 93,
+            "id": 94,
             "via": "cancel"
           },
           "component": {
             "providerId": "event-production",
-            "rentalId": "rnt_54206edb-f4d0-410a-88df-8e639eb31935"
+            "rentalId": "rnt_b830c55f-11b0-421e-b0c8-5d41d005eca3"
           },
           "providerAck": {
             "state": "EXPIRED",
             "endReason": "cancelled",
-            "endedAt": 1797817371,
+            "endedAt": 1797820059,
             "releaseRecorded": false
           }
         },
         {
           "layer": "event-production",
           "role": "venue",
-          "obligation": "release_component:801f77d90c45f2eef9cc1d71bcc9007c32147038cf1a3b036d471169cbbe2f97",
+          "obligation": "release_component:86d7f88cb9b2e4b94d7cd5468688b594740261082798696ff2f181ea32e6b782",
           "state": "done",
-          "evidence": "cancelled:1797817371",
+          "evidence": "cancelled:1797820059",
           "persistedAtEvent": {
             "id": 99,
             "event": "composite.preflight_failed"
@@ -2837,21 +2837,21 @@
           },
           "component": {
             "providerId": "venue-provider",
-            "rentalId": "rnt_db5489ff-9107-4850-998e-ff8a77e17461"
+            "rentalId": "rnt_39e89b47-f2d5-4bfe-8c91-73e5f5b346d6"
           },
           "providerAck": {
             "state": "EXPIRED",
             "endReason": "cancelled",
-            "endedAt": 1797817371,
+            "endedAt": 1797820059,
             "releaseRecorded": false
           }
         },
         {
           "layer": "event-production",
           "role": "av",
-          "obligation": "release_component:3a6ac9343a3fbb2f6b03cabbbd50b793d0433db5618edcb2824ae7b4bb904862",
+          "obligation": "release_component:6d885f21495d77d84181ee3ba1421c8fdf35211b9e1359cc41377df49fc15b1e",
           "state": "done",
-          "evidence": "cancelled:1797817371",
+          "evidence": "cancelled:1797820059",
           "persistedAtEvent": {
             "id": 99,
             "event": "composite.preflight_failed"
@@ -2862,37 +2862,37 @@
           },
           "component": {
             "providerId": "av-provider",
-            "rentalId": "rnt_cceb4911-3202-4f04-ab6b-c031db3a6182"
+            "rentalId": "rnt_779c9a7d-b0dc-43be-9fbc-e115ecd39f52"
           },
           "providerAck": {
             "state": "EXPIRED",
             "endReason": "cancelled",
-            "endedAt": 1797817371,
+            "endedAt": 1797820059,
             "releaseRecorded": false
           }
         },
         {
           "layer": "event-production",
           "role": "livestream",
-          "obligation": "release_component:e29eaca8651c1a757bbd0f797e572fa7e004a4b431134ab46d4efecc9d69a82e",
+          "obligation": "release_component:0d55722c018b9f95090c378aeea25bf12164af14e99fc95718dbedebf69c8095",
           "state": "done",
-          "evidence": "cancelled:1797817372",
+          "evidence": "cancelled:1797820060",
           "persistedAtEvent": {
             "id": 99,
             "event": "composite.preflight_failed"
           },
           "executedAtEvent": {
-            "id": 106,
+            "id": 105,
             "via": "cancel"
           },
           "component": {
             "providerId": "livestream-provider",
-            "rentalId": "rnt_b37d928d-073c-40c6-97ff-eacfc100794c"
+            "rentalId": "rnt_54652bd3-e4fa-4284-a2b9-e63a9bf323cf"
           },
           "providerAck": {
             "state": "EXPIRED",
             "endReason": "cancelled",
-            "endedAt": 1797817372,
+            "endedAt": 1797820060,
             "releaseRecorded": false
           }
         }
