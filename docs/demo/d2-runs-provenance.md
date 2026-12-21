@@ -8,7 +8,7 @@ The three transcripts in this directory were regenerated for **Task 011.0** (Pha
 | `d2-run-2.json` | `6abbb811b931ee8e6a718201153ed1ba253fa74648dd91311edc6d4486013c30` | all PASS |
 | `d2-run-3.json` | `3ee68f0e0313ac24e2a91f2d458edb936b63e60cbede41d7c1b049a1a1dfbd6b` | all PASS |
 
-Gates checked in every run: D2-A topology, D2-A outbound blocked/recorded, D2-B happy path, D2-C drill A (relay), D2-C drill A-direct, D2-C drill B (MCP SIGKILL after signing), D2-C drill C (component unavailable), and D2-D no secrets in the transcript. `apps/e2e/test/d2-artifacts.test.ts` passes on these files: the secret scan, and (Task 011.0) the MOCK-evidence check — `"mode": "MOCK"` on the transcript and on every recorded tool result, `get_rental` evidence `evidenceSource: "mock"`, and no explorer URL, `lora.algokit.io` link or `evidenceSource: "chain"` anywhere.
+Gates checked in every run: D2-A topology, D2-A outbound blocked/recorded, D2-B happy path, D2-C drill A (relay), D2-C drill A-direct, D2-C drill B (MCP SIGKILL after signing), D2-C drill C (component unavailable), and D2-D no secrets in the transcript. `apps/e2e/test/d2-artifacts.test.ts` passes on these files: the secret scan, and (Task 011.0) the MOCK-evidence check — `"mode": "MOCK"` on the transcript and on every recorded tool result, `get_rental` evidence `evidenceSource: "mock"`, and no explorer URL or link or `evidenceSource: "chain"` anywhere.
 
 The transcripts do not record the commit themselves. This file is the binding: to verify, check out `7ed355e`, compare the hashes, and re-run `npm run demo:e2e`.
 
