@@ -5,11 +5,12 @@
 // provider, local mock algod). One FakeClock drives everyone: no sleeps, deterministic.
 import { readFileSync, writeSync } from "node:fs";
 import type { Server } from "node:http";
-import { createServer, type Socket } from "node:net";
+import type { Socket } from "node:net";
 import { join, resolve } from "node:path";
 import { serve } from "@hono/node-server";
 import { createDeviceApp } from "@payg/device-sim";
 import { createProviderInstance, deviceSpecsOf, type Logger, parseProviderConfig } from "@payg/rental-server";
+import { createPortAllocator } from "../../e2e/src/ports.ts";
 import {
   axferOf,
   FakeClock,
@@ -28,12 +29,22 @@ import type { RefundSettlement } from "../src/settlement.ts";
 
 const REPO = resolve(import.meta.dirname, "../../..");
 
-export async function freePort(): Promise<number> {
-  const s = createServer();
-  await new Promise<void>((r) => s.listen(0, "127.0.0.1", () => r()));
-  const { port } = s.address() as { port: number };
-  await new Promise<void>((r) => s.close(() => r()));
-  return port;
+/** Process-wide: no port is handed out twice in this test process (so never twice in one World). */
+export const freePort = createPortAllocator();
+
+/**
+ * Dedup cannot stop another socket (a port-0 listener or an outbound connection's ephemeral port)
+ * from taking a released port before we bind it. If the first bind fails with EADDRINUSE, build the
+ * provider once more on fresh ports; the failed attempt's endpoints/DBs stay registered and are
+ * closed with the World. Any other error, or a second EADDRINUSE, propagates.
+ */
+async function retryOnAddrInUse<T>(build: () => Promise<T>): Promise<T> {
+  try {
+    return await build();
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException)?.code !== "EADDRINUSE") throw e;
+    return build();
+  }
 }
 
 // ---- Teardown diagnostics (CI hang investigation, remediation-c3) ----------------------------
@@ -247,7 +258,11 @@ export class World {
   }
 
   /** One primitive provider (rental-server + device-sim) from config/providers/<name>.example.json. */
-  async primitive(name: string, patch: (raw: any) => any = (r) => r) {
+  primitive(name: string, patch: (raw: any) => any = (r) => r) {
+    return retryOnAddrInUse(() => this.primitiveOnce(name, patch));
+  }
+
+  private async primitiveOnce(name: string, patch: (raw: any) => any) {
     const raw = patch(JSON.parse(readFileSync(join(REPO, "config/providers", `${name}.example.json`), "utf8")));
     const port = await freePort();
     const devicePort = await freePort();
@@ -304,7 +319,11 @@ export class World {
    * A Composite Provider from config/composites/<example>.example.json, with every component
    * mapped (by role) onto the given providers (primitives or other composites).
    */
-  async composite(
+  composite(...args: Parameters<World["compositeOnce"]>) {
+    return retryOnAddrInUse(() => this.compositeOnce(...args));
+  }
+
+  private async compositeOnce(
     example: string,
     components: Record<string, { url: string; deviceUrl: string }>,
     opts: {
