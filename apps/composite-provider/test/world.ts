@@ -3,9 +3,9 @@
 // loopback), and Composite Provider instances built from composite configs, all talking over
 // real HTTP through the ordinary protocol. Payments are MOCK (MockFacilitator + MockChain per
 // provider, local mock algod). One FakeClock drives everyone: no sleeps, deterministic.
-import { readFileSync } from "node:fs";
+import { readFileSync, writeSync } from "node:fs";
 import type { Server } from "node:http";
-import { createServer } from "node:net";
+import { createServer, type Socket } from "node:net";
 import { join, resolve } from "node:path";
 import { serve } from "@hono/node-server";
 import { createDeviceApp } from "@payg/device-sim";
@@ -36,9 +36,60 @@ export async function freePort(): Promise<number> {
   return port;
 }
 
+// ---- Teardown diagnostics (CI hang investigation, remediation-c3) ----------------------------
+// Quiet on success. Verbose (stderr) when a start/stop/close step exceeds its limit, when the
+// test closes a world with requests still in flight (it timed out or failed mid-request), or
+// always with PAYG_TEST_DIAG=1. Output written after the runner's file-level --test-timeout kills
+// the process is discarded, so test files set a shorter in-process timeout (see remediation-c3).
+const DIAG = process.env.PAYG_TEST_DIAG === "1";
+const STEP_TIMEOUT_MS = Number(process.env.PAYG_TEST_STEP_TIMEOUT_MS ?? 10_000);
+const liveWorlds = new Set<World>();
+
+/** Counts of libuv handles/requests keeping the event loop alive, by type (e.g. TCPServerWrap). */
+export function activeResources(): Record<string, number> {
+  const out: Record<string, number> = {};
+  for (const r of process.getActiveResourcesInfo()) out[r] = (out[r] ?? 0) + 1;
+  return out;
+}
+function diffResources(before: Record<string, number>, after: Record<string, number>) {
+  const d: Record<string, number> = {};
+  for (const k of new Set([...Object.keys(before), ...Object.keys(after)])) {
+    const n = (after[k] ?? 0) - (before[k] ?? 0);
+    if (n !== 0) d[k] = n;
+  }
+  return d;
+}
+function diag(msg: string, detail: unknown) {
+  // Synchronous, so the line is on the pipe before any subsequent failure/exit.
+  writeSync(2, `[world-diag] ${msg} ${JSON.stringify(detail)}\n`);
+}
+/** Resolve p, or fail after ms with a diagnostic dump (the timer is unref'd: it never holds the loop). */
+async function within<T>(p: Promise<T>, label: string, state: () => unknown, ms = STEP_TIMEOUT_MS): Promise<T> {
+  let timer: NodeJS.Timeout | undefined;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => {
+      diag(`TIMEOUT ${label} after ${ms}ms`, {
+        state: state(),
+        resources: activeResources(),
+        worlds: [...liveWorlds].map((w) => w.state()),
+      });
+      reject(new Error(`${label} did not complete within ${ms}ms (see [world-diag] on stderr)`));
+    }, ms);
+    timer.unref();
+  });
+  try {
+    return await Promise.race([p, timeout]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
 /** A started HTTP server that can be stopped (all connections cut) and started again on the same port. */
 class Endpoint {
   private server: Server | null = null;
+  /** Open server-side sockets and in-flight requests (diagnostics only). */
+  private readonly sockets = new Set<Socket>();
+  private readonly inflight = new Map<number, { method: string; path: string; since: number }>();
+  private reqSeq = 0;
   constructor(
     readonly port: number,
     private fetchFn: (req: Request) => Response | Promise<Response>,
@@ -49,19 +100,56 @@ class Endpoint {
   setFetch(f: (req: Request) => Response | Promise<Response>) {
     this.fetchFn = f;
   }
+  state() {
+    const now = Date.now();
+    return {
+      port: this.port,
+      listening: !!this.server,
+      sockets: this.sockets.size,
+      inflight: [...this.inflight.values()].map((r) => ({ ...r, ageMs: now - r.since, since: undefined })),
+    };
+  }
   async start() {
-    const s = serve({ fetch: (req) => this.fetchFn(req), port: this.port, hostname: "127.0.0.1" }) as unknown as Server;
-    await new Promise<void>((r) => s.once("listening", () => r()));
+    const s = serve({
+      fetch: async (req) => {
+        const id = ++this.reqSeq;
+        this.inflight.set(id, { method: req.method, path: new URL(req.url).pathname, since: Date.now() });
+        try {
+          return await this.fetchFn(req);
+        } finally {
+          this.inflight.delete(id);
+        }
+      },
+      port: this.port,
+      hostname: "127.0.0.1",
+    }) as unknown as Server;
+    s.on("connection", (sock: Socket) => {
+      this.sockets.add(sock);
+      sock.once("close", () => this.sockets.delete(sock));
+    });
+    // A bind error (e.g. EADDRINUSE) rejects instead of leaving "listening" pending forever.
+    await within(
+      new Promise<void>((resolve, reject) => {
+        s.once("listening", () => resolve());
+        s.once("error", reject);
+      }),
+      `Endpoint.start(${this.port})`,
+      () => this.state(),
+    );
     this.server = s;
   }
   async stop() {
     const s = this.server;
     if (!s) return;
     this.server = null;
-    await new Promise<void>((r) => {
-      s.close(() => r());
-      s.closeAllConnections();
-    });
+    await within(
+      new Promise<void>((r) => {
+        s.close(() => r());
+        s.closeAllConnections();
+      }),
+      `Endpoint.stop(${this.port})`,
+      () => ({ ...this.state(), serverConnections: (s as any)._connections }),
+    );
   }
 }
 
@@ -109,15 +197,53 @@ export class World {
   private readonly closers: (() => void)[] = [];
   private seq = 0;
 
+  private baseline: Record<string, number> = {};
+  private closed = false;
+
   async init() {
+    this.baseline = activeResources();
+    liveWorlds.add(this);
     this.algod = await startMockAlgod();
     return this;
   }
 
+  /** Diagnostic snapshot: every endpoint's sockets/in-flight requests and the resource delta. */
+  state() {
+    return {
+      dir: this.dir,
+      closed: this.closed,
+      endpoints: this.endpoints.map((e) => e.state()),
+      resourcesSinceInit: diffResources(this.baseline, activeResources()),
+    };
+  }
+
   async close() {
-    for (const e of this.endpoints) await e.stop();
-    for (const c of this.closers) c();
+    const errors: unknown[] = [];
+    // Requests still in flight at teardown mean the test ended (timed out / failed) mid-request.
+    const busy = this.endpoints.some((e) => e.state().inflight.length > 0);
+    if (busy) diag("close: requests still in flight", this.state());
+    // Every step runs even if an earlier one fails, so one stuck server cannot leak the rest.
+    for (const e of this.endpoints) await e.stop().catch((err) => errors.push(err));
+    for (const c of this.closers) {
+      try {
+        c();
+      } catch (err) {
+        errors.push(err);
+      }
+    }
     this.algod?.close();
+    this.closed = true;
+    liveWorlds.delete(this);
+    if (DIAG || errors.length) {
+      // Let close callbacks of already-closed handles run before sampling.
+      await new Promise((r) => setTimeout(r, 50));
+      diag(errors.length ? "close FAILED" : "close ok", {
+        errors: errors.map(String),
+        resourcesSinceInit: diffResources(this.baseline, activeResources()),
+        endpoints: this.endpoints.map((e) => e.state()),
+      });
+    }
+    if (errors.length) throw errors[0];
   }
 
   /** One primitive provider (rental-server + device-sim) from config/providers/<name>.example.json. */
