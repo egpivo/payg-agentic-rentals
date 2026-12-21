@@ -233,7 +233,9 @@ describe("Gate D1: real MCP binary, mock payment mode, full lifecycle across pro
     assert.equal(j.status, 0, j.stderr);
     const journal = JSON.parse(j.stdout);
     assert.equal(journal.payments.length, 1);
+    assert.equal(journal.mode, "MOCK"); // Task 011.0 mode marker
     const pay = journal.payments[0];
+    assert.equal(pay.settlement, "mock");
     assert.deepEqual(
       [pay.rentalId, pay.state, pay.txId, pay.signerId, pay.recipient],
       [rentalId, "confirmed", txId, "mock-ephemeral", payTo],
@@ -244,7 +246,7 @@ describe("Gate D1: real MCP binary, mock payment mode, full lifecycle across pro
     );
     assert.ok(!j.stdout.includes("signedTxnB64"));
 
-    // The provider holds confirmed, chain-verified evidence for that txId.
+    // The provider holds confirmed (mock-ledger verified) evidence for that txId.
     const db = new DatabaseSync(dbPath, { readOnly: true });
     try {
       const rows = db
@@ -253,7 +255,7 @@ describe("Gate D1: real MCP binary, mock payment mode, full lifecycle across pro
       assert.equal(rows.length, 1);
       assert.deepEqual(
         [rows[0].tx_id, rows[0].status, rows[0].evidence_source, rows[0].payer],
-        [txId, "confirmed", "chain", started.payer],
+        [txId, "confirmed", "mock", started.payer], // Task 011.0: mock settlement is labelled mock
       );
     } finally {
       db.close();

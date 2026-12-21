@@ -130,7 +130,7 @@ export async function startMcp(env: Record<string, string>): Promise<McpProc> {
   return { client, stderr: () => err, close: () => client.close() };
 }
 
-export type Envelope = { ok: boolean; data?: any; code?: string; message?: string; retryable?: boolean; details?: any };
+export type Envelope = { ok: boolean; mode?: string; data?: any; code?: string; message?: string; retryable?: boolean; details?: any };
 
 /** Call a tool and return the parsed envelope plus the raw text (for leakage checks). */
 export async function call(m: McpProc, name: string, args: Record<string, unknown> = {}) {

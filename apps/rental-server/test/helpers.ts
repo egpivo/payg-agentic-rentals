@@ -20,7 +20,7 @@ import type { ChainClient, TxLookup } from "../src/chain.ts";
 import { type Db, openDb } from "../src/db.ts";
 import { PaymentGateway } from "../src/payments.ts";
 import { Reconciler } from "../src/reconciler.ts";
-import { RentalService } from "../src/service.ts";
+import { RentalService, type SettlementMode } from "../src/service.ts";
 import { type Logger, redact } from "../src/util.ts";
 
 /**
@@ -184,6 +184,9 @@ export function makeHarness(
     facilitator?: MockFacilitator;
     provider?: string;
     catalog?: (payTo: string) => Resource[];
+    /** Task 011.0: mock by default (the harness settles against mocks). "testnet" exercises the
+     * reserved chain-evidence vocabulary of RentalService; wiring (createProviderInstance) refuses it. */
+    settlementMode?: SettlementMode;
   } = {},
 ): Harness {
   const dbPath = opts.dbPath ?? join(privateTempDir("payg-"), "rental.sqlite");
@@ -223,6 +226,7 @@ export function makeHarness(
       settleSafetySec: 15,
       renewSafetySec: 45,
       quoteSec: 60,
+      settlementMode: opts.settlementMode ?? "mock",
       explorerTxUrl: (t) => `https://lora.algokit.io/testnet/transaction/${t}`,
       chainConfirm: { attempts: 2, delayMs: 0 },
     },

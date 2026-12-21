@@ -45,12 +45,17 @@ const Payment = z.object({
   confirmedRound: z.number().int().nullable(),
   settledAt: z.number().int().nullable(),
   evidenceSource: z.string().nullable(),
-  explorerUrl: z.string(),
+  // Task 011.0: null in mock mode (a mock settlement has no explorer page).
+  explorerUrl: z.string().nullable(),
+  /** Task 011.0: mock evidence vocabulary (mock settlement id, simulated signing / confirmation). */
+  mock: z.object({ settlementId: z.string(), signing: z.string(), confirmation: z.string() }).optional(),
   renewalId: z.string().optional(),
   previousUntil: z.number().int().nullable().optional(),
   newUntil: z.number().int().nullable().optional(),
 });
 export const RentalView = z.object({
+  /** Task 011.0: the provider's mode marker (MOCK / TESTNET / MAINNET). */
+  mode: z.string().optional(),
   rentalId: z.string(),
   resourceId: z.string(),
   state: z.string(),

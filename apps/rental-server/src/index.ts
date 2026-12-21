@@ -17,7 +17,14 @@ export {
 } from "./provider-config.ts";
 export { createProviderInstance, type InstanceDeps, type InstanceSettings } from "./provider-instance.ts";
 export { Reconciler } from "./reconciler.ts";
-export { isValidRenterKey, RentalService, type ServiceConfig, type ServiceHooks } from "./service.ts";
+export {
+  isValidRenterKey,
+  modeMarker,
+  RentalService,
+  type ServiceConfig,
+  type ServiceHooks,
+  type SettlementMode,
+} from "./service.ts";
 export {
   bindHost,
   isLoopbackUrl,

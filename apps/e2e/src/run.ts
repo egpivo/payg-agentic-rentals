@@ -131,7 +131,8 @@ export async function runE2E(opts: { baseDir?: string; label: string }): Promise
   }
   const transcript = {
     run: opts.label,
-    mode: "mock (no TestNet/MainNet, no real signer, loopback only)",
+    mode: "MOCK",
+    modeNote: "simulated payments: mock signer, mock facilitator, no TestNet/MainNet, no explorer links, loopback only",
     durationMs: Date.now() - started,
     gates,
     topology,

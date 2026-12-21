@@ -59,7 +59,13 @@ const log = jsonLogger();
 const facilitator = new HTTPFacilitatorClient({ url: endpoints.facilitatorUrl, timeoutMs: 30_000 });
 // Pinned to TestNet by genesis hash; lookups from any other network fail closed.
 const chain = new AlgorandChainClient(endpoints.algodUrl, endpoints.indexerUrl, ALGORAND_TESTNET_GENESIS_HASH);
-const { app, reconciler } = createProviderInstance(settings, { facilitator, chain, clock: systemClock, log });
+const { app, reconciler } = createProviderInstance(settings, {
+  facilitator,
+  chain,
+  clock: systemClock,
+  log,
+  settlementMode: endpoints.mode,
+});
 void chain
   .verifyIdentity()
   .then((id) =>

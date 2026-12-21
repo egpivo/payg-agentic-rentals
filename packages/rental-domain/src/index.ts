@@ -80,7 +80,7 @@ export interface PaymentEvent {
   status: PaymentStatus;
   settledAt: number | null;
   confirmedRound: number | null;
-  evidenceSource: "facilitator" | "chain" | null;
+  evidenceSource: "facilitator" | "chain" | "mock" | null;
   failureReason: string | null;
   createdAt: number;
   updatedAt: number;

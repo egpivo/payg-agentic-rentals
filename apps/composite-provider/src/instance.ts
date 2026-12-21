@@ -11,7 +11,7 @@ import { QuoteBook } from "./quotes.ts";
 import { type ComponentPayer, ManualRefundSettlement, MockComponentPayer, newMockPayerKey, type RefundSettlement } from "./settlement.ts";
 import { CompositeStore } from "./store.ts";
 
-export interface CompositeDeps extends Omit<InstanceDeps, "hooks"> {
+export interface CompositeDeps extends Omit<InstanceDeps, "hooks" | "settlementMode"> {
   fetchImpl?: FetchLike;
   /** Required unless `payer` is given: algod URL the MOCK payer uses for suggested params. */
   algodUrl?: string;
@@ -75,7 +75,8 @@ export async function createCompositeProvider(cfg: CompositeInstance, deps: Comp
       timing: cfg.timing,
       resources: [...catalog.values()].map((e) => e.resource),
     },
-    { ...deps, hooks },
+    // Task 011.0: the settlement mode comes from the composite config (literal "mock").
+    { ...deps, hooks, settlementMode: cfg.settlement.mode },
   );
   const orchestrator = new Orchestrator({
     store,

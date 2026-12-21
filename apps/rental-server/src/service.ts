@@ -33,12 +33,24 @@ export interface ServiceConfig {
   /** Refuse renewal quotes/payments this close to exclusiveUntil (s). */
   renewSafetySec: number;
   quoteSec: number;
-  explorerTxUrl: (txId: string) => string;
+  /**
+   * Task 011.0: which evidence vocabulary this provider may use. "mock" (the only mode enabled
+   * until Gate E1): settlement is simulated, evidence is recorded as source "mock", no round is
+   * recorded and no explorer URL is ever produced. "testnet"/"mainnet" are reserved: they use
+   * chain evidence (source "chain", confirmed round, explorer URL) and are refused at wiring time.
+   */
+  settlementMode: SettlementMode;
+  /** Explorer link builder; used only outside mock mode. */
+  explorerTxUrl?: (txId: string) => string;
   /** After facilitator success, how long to wait for the tx to be visible on-chain. */
   chainConfirm: { attempts: number; delayMs: number };
 }
 
 type Row = Record<string, any>;
+
+export type SettlementMode = "mock" | "testnet" | "mainnet";
+/** The mode marker carried by provider views and MCP results. */
+export const modeMarker = (m: SettlementMode) => m.toUpperCase() as "MOCK" | "TESTNET" | "MAINNET";
 
 const toRental = (r: Row): Rental => ({
   rentalId: r.rental_id,
@@ -229,7 +241,7 @@ export class RentalService {
       amount: p.amount,
       asaId: p.asa_id,
       status: p.status,
-      explorerUrl: this.cfg.explorerTxUrl(p.tx_id),
+      explorerUrl: this.explorerUrl(p),
     };
   }
 
@@ -550,7 +562,10 @@ export class RentalService {
    * for both the direct path and reconciliation. Runs inside a transaction.
    */
   confirmFromChain(txId: string, tx: ChainTx): Row {
-    this.confirm(txId, tx.roundTime, "chain", tx.confirmedRound);
+    // Mock mode: the "chain" is the local mock ledger. Its round is simulated, so it is not
+    // recorded and the evidence source is "mock" (Task 011.0).
+    if (this.isMock) this.confirm(txId, tx.roundTime, "mock", null);
+    else this.confirm(txId, tx.roundTime, "chain", tx.confirmedRound);
     this.db.prepare("UPDATE payment_events SET chain_verified_at = ? WHERE tx_id = ?").run(this.now(), txId);
     return this.paymentByTx(txId) as Row;
   }
@@ -589,7 +604,7 @@ export class RentalService {
    * Confirmed settlement at settledAt. Activates/extends only if still eligible, otherwise
    * refund_due (no access). Idempotent. Runs inside a transaction. Returns the payment row.
    */
-  confirm(txId: string, settledAt: number, source: "facilitator" | "chain", round: number | null): Row {
+  confirm(txId: string, settledAt: number, source: "facilitator" | "chain" | "mock", round: number | null): Row {
     const p = this.paymentByTx(txId) as Row;
     if (p.status !== "settling" && p.status !== "unknown") return p;
     const now = this.now();
@@ -1086,6 +1101,53 @@ export class RentalService {
   }
 
   // ---------------------------------------------------------------- evidence view
+  get settlementMode(): SettlementMode {
+    return this.cfg.settlementMode;
+  }
+  private get isMock() {
+    return this.cfg.settlementMode === "mock";
+  }
+  /** A round worth recording for this mode: never in mock mode (it would be a simulated round). */
+  recordableRound(round: number): number | null {
+    return this.isMock ? null : round;
+  }
+  private explorerUrl(p: Row): string | null {
+    if (this.isMock || p.evidence_source !== "chain" || !this.cfg.explorerTxUrl) return null;
+    return this.cfg.explorerTxUrl(p.tx_id);
+  }
+  /**
+   * Evidence fields of one payment, in the vocabulary of this provider's mode (Task 011.0).
+   * MOCK: a mock settlement id, a simulated signing record and a simulated confirmation status;
+   * never an explorer URL, a round or source "chain" (a legacy row recorded before 011.0 is shown
+   * as "legacy_unlabeled", not as chain evidence).
+   */
+  private evidenceOf(p: Row) {
+    if (this.isMock) {
+      const confirmed = ["confirmed", "refund_due", "refunded"].includes(p.status);
+      return {
+        settledAt: p.settled_at,
+        evidenceSource: p.evidence_source === "mock" || p.evidence_source === null ? p.evidence_source : "legacy_unlabeled",
+        confirmedRound: null,
+        facilitatorSettledAt: p.facilitator_settled_at,
+        chainVerifiedAt: null,
+        explorerUrl: null,
+        mock: {
+          settlementId: p.tx_id,
+          signing: "simulated",
+          confirmation: confirmed ? "simulated_confirmed" : `simulated_${p.status}`,
+        },
+      };
+    }
+    return {
+      confirmedRound: p.confirmed_round,
+      settledAt: p.settled_at,
+      evidenceSource: p.evidence_source,
+      facilitatorSettledAt: p.facilitator_settled_at,
+      chainVerifiedAt: p.chain_verified_at,
+      explorerUrl: this.explorerUrl(p),
+    };
+  }
+
   view(rentalId: string, renterKey: string | undefined): HttpResult {
     const auth = this.authRental(rentalId, renterKey);
     if ("status" in auth && "body" in auth) return auth as HttpResult;
@@ -1104,15 +1166,11 @@ export class RentalService {
         asaId: p.asa_id,
         amount: p.amount,
         network: p.network,
-        confirmedRound: p.confirmed_round,
-        settledAt: p.settled_at,
-        evidenceSource: p.evidence_source,
-        facilitatorSettledAt: p.facilitator_settled_at,
-        chainVerifiedAt: p.chain_verified_at,
-        explorerUrl: this.cfg.explorerTxUrl(p.tx_id),
+        ...this.evidenceOf(p),
       };
     });
     return ok(200, {
+      mode: modeMarker(this.cfg.settlementMode),
       ...this.rentalSummary(r),
       agentRef: r.agent_ref,
       payments,

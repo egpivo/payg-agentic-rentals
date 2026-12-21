@@ -4,18 +4,62 @@
 // on SIGINT and on SIGTERM (no orphans, run directory removed).
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { existsSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { after, describe, test } from "node:test";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { osListeners } from "../src/os-inspect.ts";
 import { runE2E } from "../src/run.ts";
 import { scanArtifact } from "../src/secret-scan.ts";
-import { envIsolation, isAlive, NODE_ARGS, ROOT, startTopology, until } from "../src/topology.ts";
+import { ENTRY, envIsolation, isAlive, NODE_ARGS, ROOT, startTopology, until } from "../src/topology.ts";
 
 const base = mkdtempSync(join(tmpdir(), "payg-d2-test-"));
 after(() => rmSync(base, { recursive: true, force: true }));
+
+/**
+ * Task 011.0: follow demo:up's printed instructions literally — an MCP started with exactly the
+ * printed PAYG_* values (and nothing else but PATH) can reserve and pay (MOCK) under the demo policy.
+ */
+async function demoUpCustomerWorks(ready: any) {
+  const cust = ready.customer;
+  assert.equal(ready.mode, "MOCK");
+  assert.match(cust.policy.kind, /DEMO\/MOCK/);
+  assert.ok(existsSync(cust.policy.file));
+  assert.equal(statSync(cust.policy.file).mode & 0o777, 0o600);
+  assert.match(readFileSync(join(cust.PAYG_MCP_HOME, "DEMO_POLICY.txt"), "utf8"), /DEMO\/MOCK/);
+  const env: Record<string, string> = { PATH: process.env.PATH ?? "" };
+  for (const [k, v] of Object.entries(cust)) if (k.startsWith("PAYG_")) env[k] = String(v);
+  const client = new Client({ name: "demo-up-check", version: "0.0.0" });
+  await client.connect(
+    new StdioClientTransport({ command: process.execPath, args: [...NODE_ARGS, ENTRY.mcp], cwd: ROOT, env, stderr: "ignore" }),
+  );
+  try {
+    const callT = async (name: string, args: Record<string, unknown>) =>
+      JSON.parse(((await client.callTool({ name, arguments: args })) as any).content[0].text);
+    const list = await callT("list_resources", {});
+    const res = list.data[0];
+    const r = await callT("reserve_resource", {
+      requestId: "demo-up-check-01",
+      resourceId: res.resourceId,
+      durationSec: res.pricing[0].durationSec,
+    });
+    assert.equal(r.ok, true, JSON.stringify(r));
+    let a = await callT("activate_rental", { rentalId: r.data.rentalId });
+    if (!a.ok && a.code === "PAYMENT_PENDING")
+      a = await until("activation", async () => {
+        const x = await callT("activate_rental", { rentalId: r.data.rentalId });
+        return x.ok ? x : null;
+      });
+    assert.equal(a.ok, true, JSON.stringify(a)); // not POLICY_MISSING: the printed home has the demo policy
+    assert.equal(a.mode, "MOCK");
+    await callT("release_rental", { rentalId: r.data.rentalId });
+  } finally {
+    await client.close();
+  }
+}
 
 describe("D2: local recursive E2E on the multi-process topology", () => {
   test("storyline + drills A, B, C; loopback only; no secrets; clean teardown", { timeout: 240_000 }, async () => {
@@ -96,6 +140,7 @@ describe("D2: demo:up starts the topology and stops every child", () => {
         ...ready.composites.map((x: any) => x.url),
       ])
         assert.match(u, /^http:\/\/127\.0\.0\.1:\d+$/);
+      if (signal === "SIGINT") await demoUpCustomerWorks(ready);
       c.kill(signal);
       assert.equal(await exited, 0);
       await until("no orphan", () => pids.every((p) => !isAlive(p)), 15_000);

@@ -137,6 +137,7 @@ export class World {
       chain,
       clock: this.clock.now,
       log: this.logger,
+      settlementMode: "mock",
       chainConfirm: { attempts: 2, delayMs: 0 },
       reconcileGraceSec: 30,
     });

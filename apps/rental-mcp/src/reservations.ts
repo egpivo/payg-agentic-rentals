@@ -11,7 +11,7 @@
 // Outcomes are monotonic: `reserved` is terminal; a delayed error never regresses it, and an
 // uncertain answer never closes a record.
 import { randomBytes } from "node:crypto";
-import type { Capability } from "./config.ts";
+import type { Capability, PaymentMode } from "./config.ts";
 import type { Logger, Redactor } from "./log.ts";
 import { type ProviderClient, ProviderError, type RentalView } from "./provider-client.ts";
 import {
@@ -85,7 +85,7 @@ export class RentalAgent {
   constructor(
     private readonly provider: ProviderClient,
     private readonly store: SecretsStore,
-    private readonly cfg: { capability: Capability; payer: string | null },
+    private readonly cfg: { capability: Capability; payer: string | null; paymentMode?: PaymentMode },
     private readonly log: Logger,
     private readonly redactor: Redactor,
   ) {
@@ -127,7 +127,29 @@ export class RentalAgent {
     if (!rec)
       throw new ToolError("NO_CREDENTIAL", "this MCP holds no credential for that rentalId (only rentals it reserved are readable)", false);
     this.assertBound(rec);
-    return this.wrap(() => this.provider.getRental(rentalId, rec.renterKey), { NOT_FOUND: "rental not found" });
+    const view = await this.wrap(() => this.provider.getRental(rentalId, rec.renterKey), { NOT_FOUND: "rental not found" });
+    this.assertEvidenceMatchesMode(view);
+    return view;
+  }
+
+  /**
+   * Task 011.0: in MOCK mode a provider view must use the mock evidence vocabulary. A provider that
+   * reports another mode, chain evidence or an explorer link is refused instead of being relayed.
+   */
+  private assertEvidenceMatchesMode(v: RentalView) {
+    if ((this.cfg.paymentMode ?? "mock") !== "mock") return;
+    const bad =
+      (v.mode !== undefined && v.mode !== "MOCK") ||
+      v.payments.some((p) => p.explorerUrl !== null || p.evidenceSource === "chain" || p.confirmedRound !== null);
+    if (bad) {
+      this.log.warn("evidence.mode_mismatch", { rentalId: v.rentalId, providerMode: v.mode ?? null });
+      throw new ToolError(
+        "EVIDENCE_MODE_MISMATCH",
+        "the provider reported chain evidence, but this MCP runs in MOCK mode; the evidence was not relayed",
+        false,
+        { rentalId: v.rentalId },
+      );
+    }
   }
 
   async reserve(requestId: string, resourceId: string, durationSec: number): Promise<ReserveOutput> {

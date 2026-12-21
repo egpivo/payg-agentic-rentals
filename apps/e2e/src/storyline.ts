@@ -85,7 +85,7 @@ export async function startCustomer(t: Topology, name: string, home: string, pro
   return { name, home, providerUrl, client, pid, exited, stderr: () => err, close: () => client.close() };
 }
 
-export type Envelope = { ok: boolean; data?: any; code?: string; message?: string; retryable?: boolean; details?: any };
+export type Envelope = { ok: boolean; mode?: string; data?: any; code?: string; message?: string; retryable?: boolean; details?: any };
 
 export async function call(tr: Transcript, scenario: string, m: Customer, tool: string, args: Record<string, unknown> = {}) {
   const r = (await m.client.callTool({ name: tool, arguments: args })) as { content: { type: string; text: string }[] };
@@ -447,6 +447,18 @@ export async function storyline(t: Topology, tr: Transcript) {
         : null;
     });
     tr.add(S, "levels.active", { levels });
+    // Task 011.0: the customer sees its payment evidence in the MOCK vocabulary only.
+    const g = await call(tr, S, m, "get_rental", { rentalId });
+    assert.equal(g.ok, true, JSON.stringify(g));
+    assert.equal((g as any).mode, "MOCK");
+    assert.equal(g.data.mode, "MOCK");
+    assert.ok(g.data.payments.length >= 1);
+    for (const p of g.data.payments) {
+      assert.equal(p.evidenceSource, "mock");
+      assert.equal(p.explorerUrl, null);
+      assert.equal(p.confirmedRound, null);
+      assert.equal(p.mock?.confirmation, "simulated_confirmed");
+    }
     // 4. operate through A's token, down to the leaf devices
     const nodes = tree(t, rentalId);
     const opsEvidence: unknown[] = [];

@@ -97,7 +97,7 @@ export class Reconciler {
         }
         this.db
           .prepare("UPDATE payment_events SET confirmed_round = ?, chain_verified_at = ? WHERE tx_id = ?")
-          .run(res.tx.confirmedRound, this.now(), p.tx_id);
+          .run(this.service.recordableRound(res.tx.confirmedRound), this.now(), p.tx_id);
         report.verified.push(p.tx_id);
         continue;
       }

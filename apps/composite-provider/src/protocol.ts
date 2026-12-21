@@ -321,7 +321,13 @@ export class CompositeProtocol implements RentalProtocol {
         };
       }),
       obligations: rec.obligations.map((o) => ({ kind: o.kind, state: o.state, evidence: o.evidence })),
-      refund: { liability: refundLiability(rec), txId: rec.refundTxId, status: customerRefundStatus(rec) },
+      refund: {
+        liability: refundLiability(rec),
+        txId: rec.refundTxId,
+        status: customerRefundStatus(rec),
+        // Task 011.0: a refund txId in mock mode is a mock settlement id, never chain evidence.
+        evidenceSource: rec.refundTxId === null ? null : this.inner.settlementMode === "mock" ? "mock" : "chain",
+      },
       // C3-F2: component releases, tracked independently of the customer refund.
       releases: componentReleaseStatus(rec).map((x) => ({
         role: l.links.find((k) => k.key === x.key)?.role,

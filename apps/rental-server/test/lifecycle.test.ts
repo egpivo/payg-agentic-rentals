@@ -168,6 +168,7 @@ describe("secrets never stored or logged in plaintext", () => {
       "explorerUrl",
       "facilitatorSettledAt",
       "kind",
+      "mock",
       "network",
       "payTo",
       "payer",
@@ -197,7 +198,9 @@ describe("secrets never stored or logged in plaintext", () => {
     rep = await h.reconciler.runOnce();
     assert.deepEqual(rep.verified, [r.txId]);
     const v = (await (await h.request(`/rentals/${r.rentalId}`, { headers: r.key })).json()) as any;
-    assert.ok(v.payments[0].chainVerifiedAt);
+    assert.ok((h.db.prepare("SELECT chain_verified_at FROM payment_events").get() as any).chain_verified_at);
+    assert.equal(v.payments[0].chainVerifiedAt, null); // mock mode: never presented as chain verification
+    assert.equal((h.db.prepare("SELECT confirmed_round FROM payment_events").get() as any).confirmed_round, null);
     assert.equal(v.state, "ACTIVE");
   });
 });
