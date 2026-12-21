@@ -753,3 +753,12 @@ Scope limited to four blockers on PR #4 (owner master plan, Track A).
 - Payment core: `git diff 1d05be5 465fb08 -- apps/rental-mcp/src/payments/` is empty.
 - The D2 transcripts `docs/demo/d2-run-{1,2,3}.json` were regenerated on `465fb08` (3 clean runs, secret scan passes). They are bound to that commit by SHA-256 in `docs/demo/d2-runs-provenance.md`.
 - Still not authorized: TestNet or MainNet access, wallets, keystores or keys, the opt-in, real transactions, Gate E1, deployment.
+
+## Task 011.0 — Phase 0 trust & correctness (2026-12-21)
+- Owner approved Task 011 Phase 0 (PR #22 scope; Phase 1 only after Phase 0 passes). Decisions recorded: local dashboard first, no Auth0, Claude Code first, embedded UI in Phase 2, owner read-only API local/read-only/minimal, renewal after Phase 3.
+- P1 fixed: mock settlement was shown as TestNet chain evidence (`evidenceSource:"chain"`, simulated `confirmedRound`, `lora.algokit.io` explorer link). `createProviderInstance` now requires an explicit `settlementMode` (only `"mock"`; `testnet`/`mainnet` refused with `LIVE_MODE_NOT_AUTHORIZED`). Mock confirmation records `evidence_source='mock'`, no round; views return `mode:"MOCK"`, `explorerUrl:null`, `confirmedRound:null` and a `mock` record. DB migration v3 rebuilds `payment_events` to widen the CHECK (rows, rowids, indexes kept; tested on a v2 DB).
+- Mode marker on every MCP tool result (success and error, structured and text), provider and composite views, `mcp:journal`, D2 transcripts; MCP server instructions state payments are simulated. The MCP refuses to relay chain evidence in MOCK mode (`EVIDENCE_MODE_MISMATCH`).
+- Policy refusals: `activate_rental` adds `details.policyViolations` (`POLICY_MISSING`, `OVER_*_LIMIT`, …) from the journal's recorded decision. `apps/rental-mcp/src/payments/` unchanged.
+- `demo:up` writes a DEMO/MOCK customer policy and prints `PAYG_MCP_HOME`; tested end to end with exactly the printed values.
+- `docs/demo/d2-run-{1,2,3}.json` regenerated on `7ed355e` (3 clean runs); hashes in `docs/demo/d2-runs-provenance.md`.
+- Not done / not authorized: TestNet, MainNet, keys, keystores, Cloudflare, Auth0, Phase 1 (read tools, owner API, dashboard), merge.
