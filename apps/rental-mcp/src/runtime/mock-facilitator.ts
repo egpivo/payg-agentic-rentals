@@ -45,6 +45,8 @@ export interface MockFacilitatorOptions {
   /**
    * TEST/DRILL ONLY: hold every first-time settle until POST /_mock/release-settle. `onHeld` is
    * called when a settle is parked (used to kill a client at a deterministic point). No sleeps.
+   * Without holdSettle, POST /_mock/hold-next-settle {"count":N} holds only the next N first-time
+   * settles (Task 010.2: one payment inside a running multi-process topology).
    */
   holdSettle?: boolean;
   onHeld?: (txId: string) => void;
@@ -125,6 +127,8 @@ export async function startMockFacilitator(opts: MockFacilitatorOptions) {
   };
   const round = () => MOCK_FIRST_ROUND + ledger.size;
   const held: (() => void)[] = [];
+  /** Task 010.2 drills: number of upcoming first-time settles to hold (armed via POST /_mock/hold-next-settle). */
+  let holdNext = 0;
 
   const server = createServer(async (req, res) => {
     const url = new URL(req.url ?? "/", "http://127.0.0.1");
@@ -151,7 +155,8 @@ export async function startMockFacilitator(opts: MockFacilitatorOptions) {
           record("settle", e);
           return send(res, 200, { success: false, errorReason: c.reason, transaction: "", network: MOCK_NETWORK });
         }
-        if (opts.holdSettle && !ledger.has(c.s.txId)) {
+        if ((opts.holdSettle || holdNext > 0) && !ledger.has(c.s.txId)) {
+          if (!opts.holdSettle) holdNext--;
           await new Promise<void>((resolve) => {
             held.push(resolve);
             opts.onHeld?.(c.s.txId);
@@ -200,6 +205,13 @@ export async function startMockFacilitator(opts: MockFacilitatorOptions) {
           : [];
         return send(res, 200, { "current-round": round(), transactions: txs });
       }
+      // ---- drill control (mock only, Task 010.2): hold the next N first-time settles
+      if (req.method === "POST" && path === "/_mock/hold-next-settle") {
+        const n = Number((await readJson(req))?.count ?? 1);
+        if (!Number.isInteger(n) || n < 0 || n > 100) return send(res, 400, { message: "count must be an integer 0..100" });
+        holdNext = n;
+        return send(res, 200, { armed: n });
+      }
       // ---- drill control (mock only): release every held settle
       if (req.method === "POST" && path === "/_mock/release-settle") {
         const n = held.length;
@@ -208,7 +220,7 @@ export async function startMockFacilitator(opts: MockFacilitatorOptions) {
       }
       // ---- audit (mock only)
       if (req.method === "GET" && path === "/_mock/evidence")
-        return send(res, 200, { mode: "mock", network: MOCK_NETWORK, settlements: [...ledger.values()], calls: audit });
+        return send(res, 200, { mode: "mock", network: MOCK_NETWORK, settlements: [...ledger.values()], calls: audit, held: held.length });
       return send(res, 404, { message: "not mocked" });
     } catch {
       return send(res, 500, { message: "mock facilitator error" });

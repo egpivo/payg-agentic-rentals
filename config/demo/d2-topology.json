@@ -1,0 +1,21 @@
+{
+  "description": "Task 010.2 (Gate D2) local recursive E2E topology. MOCK payments only, 127.0.0.1 only. Ports, DB paths and secrets are assigned per run; everything else comes from the referenced example configs.",
+  "primitives": [
+    "config/providers/venue.example.json",
+    "config/providers/av.example.json",
+    "config/providers/livestream.example.json",
+    "config/providers/ads.example.json"
+  ],
+  "composites": ["config/composites/event-production.example.json", "config/composites/media-campaign.example.json"],
+  "customer": {
+    "composite": "media-campaign",
+    "resourceId": "campaign-01",
+    "durationSec": 180,
+    "operations": ["event/venue/unlock", "event/av/power_on", "event/livestream/start_stream", "ads/publish"],
+    "policy": { "maxPerTx": "200000", "maxPerSession": "1000000", "maxPerDay": "1000000" }
+  },
+  "drills": {
+    "componentUnavailable": { "providerId": "livestream-provider" }
+  },
+  "reconcileIntervalMs": 500
+}

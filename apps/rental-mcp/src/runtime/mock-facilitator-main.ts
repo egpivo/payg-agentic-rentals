@@ -3,6 +3,7 @@
 //   MOCK_FACILITATOR_EVIDENCE  optional append-only JSONL evidence file
 //   MOCK_FACILITATOR_HOLD_SETTLE=1  DRILL ONLY: park each settle until POST /_mock/release-settle
 //                                   (prints {"event":"mock_facilitator.settle_held","txId":...})
+//   POST /_mock/hold-next-settle {"count":N}  DRILL ONLY (Task 010.2): hold just the next N settles
 // Binds 127.0.0.1 only. Prints one ready line: {"event":"mock_facilitator.start","url":...}.
 import { startMockFacilitator } from "./mock-facilitator.ts";
 

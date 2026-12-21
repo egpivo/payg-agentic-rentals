@@ -1,24 +1,20 @@
 // Task 010.1 final review, Fix 1: in mock mode the provider-side processes listen on 127.0.0.1 only.
 // The real rental-server, device-sim and mock facilitator are spawned; the listening address comes
-// from each process's own server.address() in its ready line and, where lsof exists, from the OS.
+// from each process's own server.address() in its ready line and from the OS (lsof, ss or /proc;
+// Task 010.2 review P2: never skipped).
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { join } from "node:path";
 import { describe, test } from "node:test";
 import { bindHost, SettlementConfigError } from "@payg/rental-server";
+import { osListeners } from "../../e2e/src/os-inspect.ts";
 import { newKey } from "../../rental-server/test/helpers.ts";
 import { privateTempDir, ROOT } from "./helpers.ts";
 import { child, DEVICE_MAIN, FACILITATOR_MAIN, freePort, NODE_ARGS, SECRET, SERVER_MAIN } from "./runtime-helpers.ts";
 
-/** Listening sockets of a pid according to the OS (null if lsof is unavailable). */
-function osListeners(pid: number): string[] | null {
-  const r = spawnSync("lsof", ["-nP", "-a", "-p", String(pid), "-iTCP", "-sTCP:LISTEN", "-Fn"], { encoding: "utf8" });
-  if (r.error) return null;
-  return r.stdout
-    .split("\n")
-    .filter((l) => l.startsWith("n"))
-    .map((l) => l.slice(1));
-}
+/** Listening sockets of a pid according to the OS (lsof, ss or /proc). Task 010.2 review P2: no
+ *  skip; if no method exists on the host, osListeners throws and the test fails. */
+const osListenersOf = (pid: number) => osListeners(pid).listening;
 
 describe("D1 final review, Fix 1: loopback-only listening addresses", () => {
   test("rental-server, device-sim and mock facilitator listen on 127.0.0.1 (never 0.0.0.0 / ::)", async () => {
@@ -52,12 +48,11 @@ describe("D1 final review, Fix 1: loopback-only listening addresses", () => {
           [server, port],
           [device, devPort],
         ] as const) {
-          const l = c.pid ? osListeners(c.pid) : null;
-          if (l === null) continue; // no lsof on this host: the ready line above is the evidence
-          assert.deepEqual(l, [`127.0.0.1:${p}`]);
+          assert.ok(c.pid);
+          assert.deepEqual(osListenersOf(c.pid!), [`127.0.0.1:${p}`]);
         }
-        const fl = fac.pid ? osListeners(fac.pid) : null;
-        if (fl !== null) assert.deepEqual(fl, [facUrl.replace("http://", "")]);
+        assert.ok(fac.pid);
+        assert.deepEqual(osListenersOf(fac.pid!), [facUrl.replace("http://", "")]);
       } finally {
         await device.stop();
         await server.stop();

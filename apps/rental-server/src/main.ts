@@ -5,6 +5,7 @@
 //   PORT                  default 8402
 //   FACILITATOR_URL       required, loopback (Task 010.1: no default; mock facilitator only)
 //   ALGOD_URL / INDEXER_URL  required, loopback (no default)
+//   RECONCILE_INTERVAL_MS reconciler interval (default 10000; Task 010.2, for local E2E runs)
 //   BIND_HOST             listen address, default 127.0.0.1; non-loopback refused (BIND_HOST_NOT_LOOPBACK)
 // PROVIDER_LIVE_SETTLEMENT (any value) is refused: LIVE_MODE_NOT_AUTHORIZED until Gate E1.
 // A refused configuration prints one JSON line {"event":"config.refused","code":...} and exits 2.
@@ -19,15 +20,23 @@ import { defaultCatalog } from "./catalog.ts";
 import { AlgorandChainClient } from "./chain.ts";
 import { loadProviderConfig } from "./provider-config.ts";
 import { createProviderInstance, type InstanceSettings } from "./provider-instance.ts";
-import { bindHost, SettlementConfigError, type SettlementEndpoints, settlementEndpoints } from "./settlement-endpoints.ts";
+import {
+  bindHost,
+  reconcileIntervalMs,
+  SettlementConfigError,
+  type SettlementEndpoints,
+  settlementEndpoints,
+} from "./settlement-endpoints.ts";
 import { jsonLogger, systemClock } from "./util.ts";
 
 const env = process.env;
 let endpoints: SettlementEndpoints;
 let hostname: string;
+let reconcileMs: number;
 try {
   endpoints = settlementEndpoints(env);
   hostname = bindHost(env);
+  reconcileMs = reconcileIntervalMs(env, 10_000);
 } catch (e) {
   const code = e instanceof SettlementConfigError ? e.code : "CONFIG_INVALID";
   process.stderr.write(
@@ -58,7 +67,7 @@ void chain
       ? log.info("chain.identity_verified", { nodeRound: id.nodeRound, indexerRound: id.indexerRound })
       : log.warn("chain.identity_failed", { reason: id.reason }),
   );
-setInterval(() => void reconciler.runOnce().catch((e) => log.warn("reconcile.error", { error: String(e) })), 10_000);
+setInterval(() => void reconciler.runOnce().catch((e) => log.warn("reconcile.error", { error: String(e) })), reconcileMs);
 void reconciler.runOnce();
 
 const port = instance?.port ?? Number(env.PORT ?? 8402);

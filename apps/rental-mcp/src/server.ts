@@ -11,6 +11,10 @@ import { type RentalAgent, ToolError } from "./reservations.ts";
 
 export const SERVER_NAME = "payg-rental";
 export const SERVER_VERSION = "0.1.0";
+/** operate_device operation: one segment (the original format), or "/"-separated segments for composite routing (Task 010.2). */
+// A segment is never "." or ".." (no traversal-looking paths), never empty.
+const OP_SEGMENT = String.raw`(?!\.{1,2}(?:/|$))[A-Za-z0-9_.-]+`;
+export const OPERATION_RE = new RegExp(`^${OP_SEGMENT}(?:/${OP_SEGMENT})*$`);
 
 const id = z
   .string()
@@ -118,14 +122,15 @@ export function createMcpServer(
     server.registerTool(
       "operate_device",
       {
-        description: "Run an operation on the device of an ACTIVE rental. The stored access token is attached automatically.",
+        description:
+          "Run an operation on the device of an ACTIVE rental. The stored access token is attached automatically. " +
+          'For a composite rental name the component path, e.g. "event/av/power_on".',
         inputSchema: {
           rentalId: id,
-          operation: z
-            .string()
-            .min(1)
-            .max(64)
-            .regex(/^[A-Za-z0-9_.-]+$/),
+          // Task 010.2: a composite routes "<role>/<operation>" (nested: "<role>/<role>/<operation>").
+          // Segments keep the earlier charset; "/" only between non-empty segments. Sent in the JSON
+          // body only (never in a URL path), so it cannot change the request target.
+          operation: z.string().min(1).max(64).regex(OPERATION_RE),
         },
         annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
       },

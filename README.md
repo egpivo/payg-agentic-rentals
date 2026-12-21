@@ -49,6 +49,8 @@ INTROSPECT_SECRET=<same> npm run start:device                                   
 - `apps/rental-server` — HTTP API, SQLite, manual x402 facilitator settlement, reconciler.
 - `apps/device-sim` — simulated `dev-scope-01`; live introspection on every operation.
 
+Local recursive E2E (Task 010.2, Gate D2; mock payments, 127.0.0.1 only): `npm run demo:up` starts the mock facilitator, four primitive providers, Composite B and Composite A as separate processes. `npm run demo:e2e` runs the real MCP binary as the customer through the storyline and three fault drills, and writes a transcript to `docs/demo/`. See [ror-demo.md §C](docs/operations/ror-demo.md).
+
 ### Agent-side MCP (Task 010.1: mock payment runtime)
 `apps/rental-mcp` is a local stdio MCP server. Read tools: `list_resources`, `get_resource`, `get_rental`. With `PAYG_MCP_CAPABILITY=reserve` it also offers `reserve_resource`, `activate_rental`, `operate_device` and `release_rental`. `PAYG_PAYMENT_MODE` is required: `mock` is the only runnable mode, and `live` is refused until Gate E1.
 ```

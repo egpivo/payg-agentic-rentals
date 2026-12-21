@@ -18,5 +18,12 @@ export {
 export { createProviderInstance, type InstanceDeps, type InstanceSettings } from "./provider-instance.ts";
 export { Reconciler } from "./reconciler.ts";
 export { isValidRenterKey, RentalService, type ServiceConfig, type ServiceHooks } from "./service.ts";
-export { bindHost, isLoopbackUrl, SettlementConfigError, type SettlementEndpoints, settlementEndpoints } from "./settlement-endpoints.ts";
+export {
+  bindHost,
+  isLoopbackUrl,
+  reconcileIntervalMs,
+  SettlementConfigError,
+  type SettlementEndpoints,
+  settlementEndpoints,
+} from "./settlement-endpoints.ts";
 export { type Clock, fail, type HttpResult, jsonLogger, type Logger, newSecret, ok, sha256, silentLogger, systemClock } from "./util.ts";
