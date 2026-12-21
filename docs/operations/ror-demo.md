@@ -58,6 +58,10 @@ npm run demo:up      # starts everything, prints one {"event":"demo.ready",...} 
 npm run demo:e2e     # full run: topology, storyline, three fault drills, transcript → docs/demo/d2-run-<n>.json
 ```
 
+Task 011.0: the `demo.ready` line carries `"mode": "MOCK"` and a `customer` block with `PAYG_PAYMENT_MODE`, `PAYG_PROVIDER_URL`, `PAYG_DEVICE_URL`, `PAYG_MCP_CAPABILITY` and `PAYG_MCP_HOME`. That home already holds a **DEMO/MOCK** `policy.json` (0600, labelled by `DEMO_POLICY.txt`; limits from `config/demo/d2-topology.json`) that allows simulated payments to Composite A only. Starting `npm run start:mcp` with exactly those values works end to end (`apps/e2e/test/d2-e2e.test.ts`). The home is inside the run directory and is removed on shutdown unless `DEMO_KEEP_DIR=1`.
+
+Evidence in this demo is MOCK evidence (`docs/architecture/payment-authorization.md` §6h.1): every tool result and transcript carries `"mode": "MOCK"`; `get_rental` shows `evidenceSource: "mock"`, `explorerUrl: null`, `confirmedRound: null`. `apps/e2e/test/d2-artifacts.test.ts` fails if a committed artifact contains an explorer link or `evidenceSource: "chain"`.
+
 `demo:up` starts these as separate OS processes, all on `127.0.0.1` with free ports:
 
 | Role | Process | Config |

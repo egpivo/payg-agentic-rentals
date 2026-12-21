@@ -59,7 +59,9 @@ PAYG_PAYMENT_MODE=mock PAYG_PROVIDER_URL=http://127.0.0.1:8402 PAYG_DEVICE_URL=h
   PAYG_MCP_CAPABILITY=reserve PAYG_MCP_HOME=$HOME/.payg-mcp-mock npm run start:mcp                # full lifecycle, mock payments
 PAYG_MCP_HOME=$HOME/.payg-mcp-mock PAYG_PROVIDER_URL=http://127.0.0.1:8402 npm run mcp:journal   # inspect recorded payments
 ```
-Payments need an owner-written spending policy at `$PAYG_MCP_HOME/policy.json` (mode 0600, directory 0700). Without it, every payment is denied. See `docs/architecture/payment-authorization.md` §4 and §6h.
+Payments need an owner-written spending policy at `$PAYG_MCP_HOME/policy.json` (mode 0600, directory 0700). Without it, every payment is denied, and `activate_rental` says why (`details.policyViolations: ["POLICY_MISSING"]`). `npm run demo:up` creates a customer home with a DEMO/MOCK policy and prints it as `PAYG_MCP_HOME`. See `docs/architecture/payment-authorization.md` §4 and §6h.
+
+**MOCK means simulated.** Every MCP tool result carries `"mode": "MOCK"`. In MOCK mode a payment's evidence is a mock settlement record (`evidenceSource: "mock"`, `explorerUrl: null`, `confirmedRound: null`, `mock: {settlementId, signing: "simulated", confirmation}`), never an explorer link or on-chain proof. TESTNET and MAINNET are reserved and refused until Gate E1 (§6h.1).
 
 | Variable | Default | Meaning |
 |---|---|---|

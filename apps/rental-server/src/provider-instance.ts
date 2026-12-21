@@ -8,7 +8,8 @@ import { openDb } from "./db.ts";
 import { PaymentGateway } from "./payments.ts";
 import { catalogOf, type ProviderInstance } from "./provider-config.ts";
 import { Reconciler } from "./reconciler.ts";
-import { RentalService, type ServiceHooks } from "./service.ts";
+import { RentalService, type ServiceHooks, type SettlementMode } from "./service.ts";
+import { SettlementConfigError } from "./settlement-endpoints.ts";
 import type { Clock, Logger } from "./util.ts";
 
 export interface InstanceDeps {
@@ -18,6 +19,12 @@ export interface InstanceDeps {
   log: Logger;
   chainConfirm?: { attempts: number; delayMs: number };
   reconcileGraceSec?: number;
+  /**
+   * Task 011.0: required, never defaulted. Only "mock" is accepted until Gate E1; "testnet" and
+   * "mainnet" are reserved and refused (LIVE_MODE_NOT_AUTHORIZED).
+   */
+  settlementMode: SettlementMode;
+  /** Explorer link builder for chain evidence; never used in mock mode. */
   explorerTxUrl?: (txId: string) => string;
   /** Orchestration hooks (Task 007.3 Composite Provider). */
   hooks?: ServiceHooks;
@@ -31,6 +38,11 @@ export type InstanceSettings = Pick<ProviderInstance, "payTo" | "dbPath" | "intr
 };
 
 export function createProviderInstance(cfg: InstanceSettings, deps: InstanceDeps) {
+  if (deps.settlementMode !== "mock")
+    throw new SettlementConfigError(
+      "LIVE_MODE_NOT_AUTHORIZED",
+      `settlement mode ${JSON.stringify(deps.settlementMode)} is not authorized: only "mock" until Gate E1`,
+    );
   const db = openDb(cfg.dbPath);
   const gateway = new PaymentGateway(deps.facilitator, {
     network: ALGORAND_TESTNET,
@@ -44,7 +56,9 @@ export function createProviderInstance(cfg: InstanceSettings, deps: InstanceDeps
     cfg.resources ?? catalogOf({ payTo: cfg.payTo, catalog: cfg.catalog ?? [] }),
     {
       ...cfg.timing,
-      explorerTxUrl: deps.explorerTxUrl ?? ((tx) => `https://lora.algokit.io/testnet/transaction/${tx}`),
+      settlementMode: deps.settlementMode,
+      // No explorer link in mock mode: a mock txId has no page on any explorer.
+      explorerTxUrl: undefined,
       chainConfirm: deps.chainConfirm ?? { attempts: 5, delayMs: 1000 },
     },
     deps.clock,

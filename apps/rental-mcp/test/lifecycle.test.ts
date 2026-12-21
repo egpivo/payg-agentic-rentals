@@ -47,7 +47,13 @@ async function startDevice(providerUrl: string) {
 }
 
 /** One agent: its own secrets home, journal, ephemeral key and in-process MCP server. */
-async function startAgent(name: string, p: Provider, deviceUrl: string, fetchImpl?: typeof fetch) {
+async function startAgent(
+  name: string,
+  p: Provider,
+  deviceUrl: string,
+  fetchImpl?: typeof fetch,
+  opts: { noPolicy?: boolean; maxPerTx?: string } = {},
+) {
   const home = tempHome();
   const seed = randomBytes(32);
   const payer = testAddressOf(seed);
@@ -66,16 +72,20 @@ async function startAgent(name: string, p: Provider, deviceUrl: string, fetchImp
       feePerByte: 0n,
     }),
   };
-  const policy = new StaticPolicySource({
-    version: 1,
-    maxPerTx: "100000",
-    maxPerSession: "1000000",
-    maxPerDay: "1000000",
-    allowedProviders: [p.url],
-    allowedRecipients: [p.h.provider],
-    allowedAssets: [{ network: ALGORAND_TESTNET, asaId: USDC_TESTNET_ASA }],
-    allowedNetworks: [ALGORAND_TESTNET],
-  });
+  const policy = new StaticPolicySource(
+    opts.noPolicy
+      ? null
+      : {
+          version: 1,
+          maxPerTx: opts.maxPerTx ?? "100000",
+          maxPerSession: "1000000",
+          maxPerDay: "1000000",
+          allowedProviders: [p.url],
+          allowedRecipients: [p.h.provider],
+          allowedAssets: [{ network: ALGORAND_TESTNET, asaId: USDC_TESTNET_ASA }],
+          allowedNetworks: [ALGORAND_TESTNET],
+        },
+  );
   const backend = new MockSigningBackend(seed);
   const authority = new PaymentAuthority();
   const lifecycle = new RentalLifecycle({
@@ -104,7 +114,7 @@ async function startAgent(name: string, p: Provider, deviceUrl: string, fetchImp
   });
   lifecycle.useCoordinator(coordinator);
   const agent = new RentalAgent(new ProviderClient(p.url, 5000), store, { capability: "reserve", payer }, log, redactor);
-  const server = createMcpServer(agent, { capability: "reserve", log, redactor, lifecycle });
+  const server = createMcpServer(agent, { capability: "reserve", mode: "mock", log, redactor, lifecycle });
   const [ct, st] = InMemoryTransport.createLinkedPair();
   await server.connect(st);
   const client = new Client({ name: `agent-${name}`, version: "0.0.0" });
@@ -128,7 +138,7 @@ async function startAgent(name: string, p: Provider, deviceUrl: string, fetchImp
       ...j.payments.flatMap((x) => (x.signature ? [x.signature.signedTxnB64] : [])),
     ];
   };
-  return { home, payer, backend, store, journal, tool, texts, secrets, logs: () => lines.join(""), close: () => client.close() };
+  return { home, payer, backend, store, journal, tool, texts, secrets, client, logs: () => lines.join(""), close: () => client.close() };
 }
 
 type Agent = Awaited<ReturnType<typeof startAgent>>;
@@ -416,5 +426,117 @@ describe("MCP rental lifecycle (Gate A3, mock payments)", () => {
       for (const t of allTexts) assert.ok(!t.includes(s), "secret leaked into a tool response");
     }
     for (const t of allTexts) assert.ok(!/accessToken"\s*:\s*"at_/.test(t) && !/Bearer/.test(t));
+  });
+
+  test("Task 011.0: every tool result (success and error) carries mode MOCK; server instructions say payments are simulated", async () => {
+    for (const t of allTexts) assert.equal(JSON.parse(t).mode, "MOCK", t);
+    const p = await startProvider();
+    const dev = await startDevice(p.url);
+    cleanup.push(p.close, dev.close);
+    const A = await startAgent("M", p, dev.url);
+    cleanup.push(A.close);
+    assert.match(A.client.getInstructions() ?? "", /MOCK mode\. Payments are SIMULATED/);
+    const { tools } = await A.client.listTools();
+    assert.deepEqual(tools.map((t) => t.name).sort(), [
+      "activate_rental",
+      "get_rental",
+      "get_resource",
+      "list_resources",
+      "operate_device",
+      "release_rental",
+      "reserve_resource",
+    ]);
+    // schema-valid arguments for every tool; one success path and one error path each where possible
+    const held = await A.tool("reserve_resource", { requestId: "req-M-0000001", resourceId: "dev-scope-01", durationSec: 300 });
+    const rentalId = held.env.data.rentalId as string;
+    const args: Record<string, Record<string, unknown>[]> = {
+      list_resources: [{}],
+      get_resource: [{ resourceId: "dev-scope-01" }, { resourceId: "nope" }],
+      get_rental: [{ rentalId }, { rentalId: "r-unknown" }],
+      reserve_resource: [{ requestId: "req-M-0000001", resourceId: "dev-scope-01", durationSec: 999 }],
+      activate_rental: [{ rentalId }, { rentalId: "r-unknown" }],
+      operate_device: [
+        { rentalId, operation: "status_check" },
+        { rentalId: "r-unknown", operation: "x" },
+      ],
+      release_rental: [{ rentalId }, { rentalId: "r-unknown" }],
+    };
+    let ok = 0;
+    let err = 0;
+    for (const t of tools) {
+      assert.ok(args[t.name], `no probe for ${t.name}`);
+      for (const a of args[t.name]) {
+        const r = await call({ client: A.client, stderr: () => "", close: async () => {} } as McpProc, t.name, a);
+        assert.equal(r.env.mode, "MOCK", `${t.name}: ${r.text}`);
+        const raw = (await A.client.callTool({ name: t.name, arguments: a })) as any;
+        assert.equal(raw.structuredContent?.mode, "MOCK", t.name);
+        if (r.env.ok) ok++;
+        else err++;
+      }
+    }
+    assert.ok(ok >= 5 && err >= 5, `${ok} ok / ${err} errors`);
+    // SDK-generated errors (input validation before the handler, unknown tool) are the SDK's own
+    // results: isError true, NO mode marker (documented limitation), no payment or settlement status.
+    const invalid: [string, Record<string, unknown>][] = [
+      ["get_resource", {}],
+      ["get_rental", { rentalId: "bad id with spaces" }],
+      ["reserve_resource", { requestId: "short", resourceId: "dev-scope-01", durationSec: -1 }],
+      ["activate_rental", { rentalId: 42 }],
+      ["operate_device", { rentalId, operation: "../x" }],
+      ["release_rental", {}],
+      ["list_resources", { type: 7 }],
+      ["no_such_tool", {}],
+    ];
+    for (const [name, a] of invalid) {
+      const raw = (await A.client.callTool({ name, arguments: a })) as any;
+      assert.equal(raw.isError, true, name);
+      assert.match(raw.content[0].text, name === "no_such_tool" ? /not found/ : /Input validation error/, name);
+      assert.ok(!/"(state|status|paymentState|txId|evidenceSource)"/.test(raw.content[0].text), name);
+    }
+    // get_rental evidence: mock vocabulary only
+    const v = await A.tool("get_rental", { rentalId });
+    assert.equal(v.env.data.mode, "MOCK");
+    for (const pay of v.env.data.payments) {
+      assert.equal(pay.explorerUrl, null);
+      assert.equal(pay.evidenceSource, "mock");
+      assert.equal(pay.confirmedRound, null);
+    }
+    assert.ok(!v.text.includes("lora.algokit.io"));
+  });
+
+  test("Task 011.0: no policy → PAYMENT_REJECTED names POLICY_MISSING to the agent; nothing signed or settled", async () => {
+    const p = await startProvider();
+    const dev = await startDevice(p.url);
+    cleanup.push(p.close, dev.close);
+    const A = await startAgent("NP", p, dev.url, undefined, { noPolicy: true });
+    cleanup.push(A.close);
+    const held = await A.tool("reserve_resource", { requestId: "req-NP-000001", resourceId: "dev-scope-01", durationSec: 300 });
+    const rentalId = held.env.data.rentalId as string;
+    for (const attempt of [1, 2]) {
+      const r = await A.tool("activate_rental", { rentalId });
+      assert.deepEqual([r.env.ok, r.env.code, r.env.retryable, r.env.mode], [false, "PAYMENT_REJECTED", false, "MOCK"], r.text);
+      assert.equal(r.env.details.reason, "POLICY_DENIED");
+      assert.deepEqual(r.env.details.policyViolations, ["POLICY_MISSING"], `attempt ${attempt}`);
+      assert.match(r.env.message ?? "", /POLICY_MISSING/);
+      assert.match(r.env.message ?? "", /owner must create policy\.json/);
+    }
+    assert.equal(A.backend.calls.length, 0);
+    assert.equal(p.h.facilitator.settleCalls.length, 0);
+    for (const s of await A.secrets()) for (const t of A.texts) assert.ok(!t.includes(s));
+  });
+
+  test("Task 011.0: an exceeded limit is named (OVER_PER_TX_LIMIT), with no policy contents", async () => {
+    const p = await startProvider();
+    const dev = await startDevice(p.url);
+    cleanup.push(p.close, dev.close);
+    const A = await startAgent("LIM", p, dev.url, undefined, { maxPerTx: "40000" });
+    cleanup.push(A.close);
+    const held = await A.tool("reserve_resource", { requestId: "req-LIM-00001", resourceId: "dev-scope-01", durationSec: 300 });
+    assert.equal(held.env.ok, true, held.text);
+    const r = await A.tool("activate_rental", { rentalId: held.env.data.rentalId });
+    assert.equal(r.env.code, "PAYMENT_REJECTED", r.text);
+    assert.ok(r.env.details.policyViolations.includes("OVER_PER_TX_LIMIT"), r.text);
+    assert.ok(!r.text.includes("40000"), "the policy limit itself is not disclosed");
+    assert.equal(A.backend.calls.length, 0);
   });
 });

@@ -54,7 +54,13 @@ async function main() {
     const recovered = (await runtime?.coordinator.recoverAll()) ?? [];
     for (const r of recovered) log.info("payment.recovered", { paymentId: r.paymentId, state: r.state, txId: r.txId });
   }
-  const server = createMcpServer(agent, { capability: cfg.capability, log, redactor, lifecycle: runtime?.lifecycle });
+  const server = createMcpServer(agent, {
+    capability: cfg.capability,
+    mode: cfg.paymentMode,
+    log,
+    redactor,
+    lifecycle: runtime?.lifecycle,
+  });
   log.info("mcp.started", {
     capability: cfg.capability,
     provider: cfg.providerUrl,

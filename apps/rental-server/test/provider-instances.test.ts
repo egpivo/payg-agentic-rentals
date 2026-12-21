@@ -70,6 +70,7 @@ async function startInstance(cfg: ProviderInstance, clock: FakeClock, deviceSecr
     chain,
     clock: clock.now,
     log: silentLogger,
+    settlementMode: "mock",
     chainConfirm: { attempts: 2, delayMs: 0 },
   });
   const server = await listen(inst.app.fetch);

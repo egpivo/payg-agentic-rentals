@@ -81,6 +81,24 @@ const decodeHeader = (h: string): any => {
   }
 };
 
+/** Policy violation codes that may be shown to the agent (payments/policy.ts PolicyViolation). */
+const POLICY_VIOLATION_CODES = new Set([
+  "POLICY_MISSING",
+  "OVER_PER_TX_LIMIT",
+  "OVER_SESSION_LIMIT",
+  "OVER_DAILY_LIMIT",
+  "PROVIDER_NOT_ALLOWED",
+  "RECIPIENT_NOT_ALLOWED",
+  "ASSET_NOT_ALLOWED",
+  "NETWORK_NOT_ALLOWED",
+  "OPTIN_NOT_ALLOWED",
+  "OPTIN_INVALID",
+]);
+const policyHint = (v: string[]) =>
+  v.includes("POLICY_MISSING")
+    ? "No spending policy is configured for this MCP home: the owner must create policy.json (the agent cannot)."
+    : "Only the owner can change the spending policy.";
+
 export interface LifecycleDeps {
   store: SecretsStore;
   /** Normalized provider URL (same as the store's binding). */
@@ -276,10 +294,15 @@ export class RentalLifecycle {
       };
     }
     if (st.state === "rejected") {
-      throw new ToolError("PAYMENT_REJECTED", "the activation payment was refused; it was not settled", false, {
-        ...details,
-        reason: st.reason,
-      });
+      const policyViolations = st.reason === "POLICY_DENIED" ? await this.policyViolations(st.paymentId) : [];
+      throw new ToolError(
+        "PAYMENT_REJECTED",
+        policyViolations.length
+          ? `the local spending policy denied this payment (${policyViolations.join(", ")}); nothing was signed or settled. ${policyHint(policyViolations)}`
+          : "the activation payment was refused; it was not settled",
+        false,
+        { ...details, reason: st.reason, ...(policyViolations.length ? { policyViolations } : {}) },
+      );
     }
     throw new ToolError(
       "PAYMENT_PENDING",
@@ -287,6 +310,17 @@ export class RentalLifecycle {
       true,
       details,
     );
+  }
+
+  /**
+   * Task 011.0: the specific policy violations of a denied payment, read from the journal's recorded
+   * authorization decision (the coordinator already records them; nothing in payments/ changes).
+   * Only the known violation codes pass: no policy contents, limits, paths or other detail.
+   */
+  private async policyViolations(paymentId: string): Promise<string[]> {
+    const rec = (await this.d.journal.read().catch(() => null))?.payments.find((p) => p.paymentId === paymentId);
+    const reasons = rec?.authorization?.decision === "deny" ? rec.authorization.reasons : [];
+    return [...new Set(reasons.filter((r: string) => POLICY_VIOLATION_CODES.has(r)))];
   }
 
   /**

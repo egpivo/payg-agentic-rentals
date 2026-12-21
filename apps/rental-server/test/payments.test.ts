@@ -54,9 +54,19 @@ describe("activation", () => {
     assert.deepEqual(h.facilitator.settleCalls, [r.txId]);
     const v = await view(h, r.rentalId, r.key);
     assert.equal(v.payments[0].status, "confirmed");
-    assert.equal(v.payments[0].evidenceSource, "chain"); // block timestamp is canonical
+    // Task 011.0: mock settlement is labelled mock; never chain evidence, a round or an explorer link.
+    assert.equal(v.mode, "MOCK");
+    assert.equal(v.payments[0].evidenceSource, "mock");
+    assert.equal(v.payments[0].confirmedRound, null);
+    assert.equal(v.payments[0].explorerUrl, null);
+    assert.equal(v.payments[0].chainVerifiedAt, null);
+    assert.deepEqual(v.payments[0].mock, { settlementId: r.txId, signing: "simulated", confirmation: "simulated_confirmed" });
     assert.ok(v.payments[0].facilitatorSettledAt); // facilitator evidence kept separately
-    assert.ok(v.payments[0].chainVerifiedAt);
+    // the (mock) ledger lookup still ran before confirmation; the simulated round is not recorded
+    const row = h.db.prepare("SELECT chain_verified_at, confirmed_round, evidence_source FROM payment_events").get() as any;
+    assert.ok(row.chain_verified_at);
+    assert.equal(row.confirmed_round, null);
+    assert.equal(row.evidence_source, "mock");
     assert.deepEqual(v.attestation, { source: "provider", onChain: false });
   });
 
@@ -224,8 +234,9 @@ describe("unresolved settlement", () => {
     const v = await view(h, rentalId, key);
     assert.equal(v.state, "ACTIVE");
     assert.equal(v.exclusiveUntil, h.clock.t + 3 + 300); // clock starts at block time
-    assert.equal(v.payments[0].confirmedRound, 1003);
-    assert.equal(v.payments[0].evidenceSource, "chain");
+    assert.equal(v.payments[0].confirmedRound, null); // mock mode: the simulated round is never shown
+    assert.equal(v.payments[0].evidenceSource, "mock");
+    assert.equal(v.payments[0].explorerUrl, null);
     const res = await h.request(`/rentals/${rentalId}/activate`, { method: "POST", headers: key });
     const out = (await res.json()) as any;
     assert.equal(res.status, 200);

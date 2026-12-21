@@ -1,10 +1,11 @@
 // MCP tool surface (docs/architecture/agent-provider-interaction.md §2), Task 005.2 subset:
 // list_resources, get_resource, get_rental (rental_readonly) + reserve_resource (opt-in).
-// Envelope: {ok:true, data} | {ok:false, code, message, retryable, details?}. Every response
+// Envelope: {ok:true, mode, data} | {ok:false, mode, code, message, retryable, details?}; mode is the
+// Task 011.0 marker ("MOCK" until Gate E1). Every response
 // text passes through the redactor; renterKeys are never part of any output.
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
-import type { Capability } from "./config.ts";
+import type { Capability, PaymentMode } from "./config.ts";
 import type { RentalLifecycle } from "./lifecycle.ts";
 import type { Logger, Redactor } from "./log.ts";
 import { type RentalAgent, ToolError } from "./reservations.ts";
@@ -22,24 +23,47 @@ const id = z
   .max(128)
   .regex(/^[A-Za-z0-9_.:-]+$/);
 
+/** Task 011.0: the mode marker on every tool result (MOCK until Gate E1). */
+export const modeMarkerOf = (m: PaymentMode) => m.toUpperCase() as Uppercase<PaymentMode>;
+
+export const serverInstructions = (mode: string) =>
+  mode === "MOCK"
+    ? "PAYG rental MCP in MOCK mode. Payments are SIMULATED: signing uses an ephemeral mock key, settlement goes to a " +
+      "local mock facilitator, and no transaction is sent to any blockchain. Evidence in results (txId, payments) is a " +
+      'mock settlement record, not on-chain proof; every result carries "mode":"MOCK". Payments are gated by the ' +
+      "owner's local spending policy (policy.json in the MCP home); a denial names the policy reason (e.g. POLICY_MISSING), " +
+      "and only the owner can change the policy."
+    : `PAYG rental MCP in ${mode} mode. Every result carries "mode":"${mode}".`;
+
+// Task 011.0: errors the MCP SDK produces itself (input validation before the handler runs, unknown
+// or disabled tool, JSON-RPC errors) are the SDK's own results and carry NO mode marker. That is a
+// documented limitation; they never contain payment or settlement status. No SDK internals are used.
 export function createMcpServer(
   agent: RentalAgent,
-  opts: { capability: Capability; log: Logger; redactor: Redactor; lifecycle?: RentalLifecycle },
+  opts: { capability: Capability; mode: PaymentMode; log: Logger; redactor: Redactor; lifecycle?: RentalLifecycle },
 ) {
-  const server = new McpServer({ name: SERVER_NAME, version: SERVER_VERSION });
+  const mode = modeMarkerOf(opts.mode);
+  const server = new McpServer({ name: SERVER_NAME, version: SERVER_VERSION }, { instructions: serverInstructions(mode) });
 
   const respond = async (tool: string, fn: () => Promise<unknown>) => {
     let envelope: Record<string, unknown>;
     let isError = false;
     try {
-      envelope = { ok: true, data: await fn() };
+      envelope = { ok: true, mode, data: await fn() };
     } catch (e) {
       isError = true;
       if (e instanceof ToolError) {
-        envelope = { ok: false, code: e.code, message: e.message, retryable: e.retryable, ...(e.details ? { details: e.details } : {}) };
+        envelope = {
+          ok: false,
+          mode,
+          code: e.code,
+          message: e.message,
+          retryable: e.retryable,
+          ...(e.details ? { details: e.details } : {}),
+        };
       } else {
         opts.log.warn("tool.internal_error", { tool, error: (e as Error)?.name ?? "Error" });
-        envelope = { ok: false, code: "INTERNAL", message: "internal error", retryable: false };
+        envelope = { ok: false, mode, code: "INTERNAL", message: "internal error", retryable: false };
       }
     }
     const text = opts.redactor.redact(JSON.stringify(envelope));
