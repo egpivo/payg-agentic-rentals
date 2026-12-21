@@ -35,12 +35,41 @@ export const serverInstructions = (mode: string) =>
       "and only the owner can change the policy."
     : `PAYG rental MCP in ${mode} mode. Every result carries "mode":"${mode}".`;
 
+/**
+ * Task 011.0 (PR #22 final review): errors the SDK produces itself, before or around our handlers
+ * (input-validation failure, unknown or disabled tool), are returned by McpServer as a tool result
+ * `{content:[text], isError:true}` built by its `createToolError`. We replace that builder so those
+ * results use the same envelope as ours, with the mode marker and no payment/settlement status:
+ * `{ok:false, mode, code:"INVALID_ARGUMENTS"|"TOOL_ERROR", message, retryable:false}`. Protocol
+ * semantics are unchanged (still a CallToolResult with isError:true, not a JSON-RPC error).
+ * `createToolError` is an SDK internal (TS-private) of @modelcontextprotocol/sdk 1.32.3, pinned
+ * exactly in package.json; if it is missing the server refuses to start (fail closed), and
+ * lifecycle.test.ts checks the wrapped shape on every tool.
+ */
+function wrapSdkToolErrors(server: McpServer, mode: string, redactor: Redactor) {
+  const s = server as unknown as { createToolError?: (msg: string) => unknown };
+  if (typeof s.createToolError !== "function")
+    throw new Error("MCP SDK changed: createToolError is missing; refusing to serve tool errors without the mode marker");
+  s.createToolError = (msg: string) => {
+    const envelope = {
+      ok: false,
+      mode,
+      code: /Input validation error/.test(String(msg)) ? "INVALID_ARGUMENTS" : "TOOL_ERROR",
+      message: String(msg).slice(0, 1000),
+      retryable: false,
+    };
+    const text = redactor.redact(JSON.stringify(envelope));
+    return { content: [{ type: "text" as const, text }], structuredContent: JSON.parse(text) as Record<string, unknown>, isError: true };
+  };
+}
+
 export function createMcpServer(
   agent: RentalAgent,
   opts: { capability: Capability; mode: PaymentMode; log: Logger; redactor: Redactor; lifecycle?: RentalLifecycle },
 ) {
   const mode = modeMarkerOf(opts.mode);
   const server = new McpServer({ name: SERVER_NAME, version: SERVER_VERSION }, { instructions: serverInstructions(mode) });
+  wrapSdkToolErrors(server, mode, opts.redactor);
 
   const respond = async (tool: string, fn: () => Promise<unknown>) => {
     let envelope: Record<string, unknown>;

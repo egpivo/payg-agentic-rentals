@@ -321,13 +321,7 @@ export class CompositeProtocol implements RentalProtocol {
         };
       }),
       obligations: rec.obligations.map((o) => ({ kind: o.kind, state: o.state, evidence: o.evidence })),
-      refund: {
-        liability: refundLiability(rec),
-        txId: rec.refundTxId,
-        status: customerRefundStatus(rec),
-        // Task 011.0: a refund txId in mock mode is a mock settlement id, never chain evidence.
-        evidenceSource: rec.refundTxId === null ? null : this.inner.settlementMode === "mock" ? "mock" : "chain",
-      },
+      refund: this.refundView(rec),
       // C3-F2: component releases, tracked independently of the customer refund.
       releases: componentReleaseStatus(rec).map((x) => ({
         role: l.links.find((k) => k.key === x.key)?.role,
@@ -336,6 +330,34 @@ export class CompositeProtocol implements RentalProtocol {
       })),
     };
     return ok(200, body);
+  }
+
+  /**
+   * Task 011.0 (PR #22 review): refund evidence in the mode's vocabulary. evidenceSource is set ONLY
+   * when the refund is "refunded" (REFUNDED with the refund_customer obligation closed by the same
+   * verified txId, customerRefundStatus). A prepared/sent/unverified refund (status "submitted") or
+   * an owed one carries evidenceSource null and confirmation "simulated_pending"/"none". In mock mode
+   * the txId is a mock settlement id: never an explorer URL, never a round.
+   */
+  private refundView(rec: Parameters<typeof customerRefundStatus>[0] & { state: string; price: string }) {
+    const status = customerRefundStatus(rec);
+    const mock = this.inner.settlementMode === "mock";
+    return {
+      liability: refundLiability(rec),
+      txId: rec.refundTxId,
+      status,
+      evidenceSource: status === "refunded" ? (mock ? "mock" : "chain") : null,
+      confirmedRound: null,
+      explorerUrl: null,
+      ...(mock
+        ? {
+            mock: {
+              settlementId: rec.refundTxId,
+              confirmation: status === "refunded" ? "simulated_confirmed" : status === "submitted" ? "simulated_pending" : "none",
+            },
+          }
+        : {}),
+    };
   }
 
   // ------------------------------------------------------------------ token recovery (I-1)

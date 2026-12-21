@@ -7,7 +7,18 @@ import { openDb, SCHEMA_V1 } from "../src/db.ts";
 import { createProviderInstance } from "../src/provider-instance.ts";
 import { SettlementConfigError } from "../src/settlement-endpoints.ts";
 import { silentLogger } from "../src/util.ts";
-import { activeRental, FakeClock, MockChain, MockFacilitator, makeHarness, privateTempDir, startMockAlgod } from "./helpers.ts";
+import {
+  activeRental,
+  FakeClock,
+  MockChain,
+  MockFacilitator,
+  makeHarness,
+  newKey,
+  privateTempDir,
+  reserve,
+  signFor,
+  startMockAlgod,
+} from "./helpers.ts";
 
 let algod: Awaited<ReturnType<typeof startMockAlgod>>;
 before(async () => {
@@ -50,6 +61,34 @@ describe("Task 011.0 mock evidence honesty", () => {
     assert.equal(p.evidenceSource, "legacy_unlabeled");
     assert.equal(p.confirmedRound, null);
     assert.equal(p.explorerUrl, null);
+  });
+
+  test("pending (unknown) and failed payments carry no evidence source and no simulated confirmation", async () => {
+    const h = makeHarness();
+    h.facilitator.settleImpl = async () => ({
+      success: false,
+      errorReason: "timeout_waiting_confirmation",
+      transaction: "",
+      network: "algorand:SGO1GKSzyE7IEPItTxCByw9x8FmnrCDe",
+    });
+    const who = newKey();
+    const { body } = await reserve(h, who.address);
+    const key = { "X-Renter-Key": body.renterKey as string };
+    const r402 = await h.request(`/rentals/${body.rentalId}/activate`, { method: "POST", headers: key });
+    const s = await signFor(r402, who.keyB64, algod.url);
+    await h.request(`/rentals/${body.rentalId}/activate`, { method: "POST", headers: { ...key, "PAYMENT-SIGNATURE": s.header } });
+    let p = (await view(h, body.rentalId, key)).payments[0];
+    assert.equal(p.status, "unknown");
+    assert.deepEqual([p.evidenceSource, p.confirmedRound, p.explorerUrl], [null, null, null]);
+    assert.equal(p.mock.confirmation, "simulated_unknown");
+    // definitively absent after lastValid → failed: still no evidence, never "confirmed"
+    h.chain.results.set(s.txId, { status: "not_found", nodeRound: 10_000_000, indexerRound: 10_000_000 } as any);
+    h.clock.advance(3600);
+    await h.reconciler.runOnce();
+    p = (await view(h, body.rentalId, key)).payments[0];
+    assert.equal(p.status, "failed");
+    assert.deepEqual([p.evidenceSource, p.confirmedRound, p.explorerUrl], [null, null, null]);
+    assert.equal(p.mock.confirmation, "simulated_failed");
   });
 
   test("the reserved chain vocabulary (testnet) is kept in RentalService", async () => {
