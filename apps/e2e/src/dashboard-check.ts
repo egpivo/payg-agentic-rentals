@@ -58,10 +58,10 @@ async function startDashboard(t: Topology, m: Customer): Promise<Dash> {
 }
 
 /** Raw HTTP GET with explicit headers (fetch cannot set Host). Returns the status. */
-const rawGet = (url: string, headers: Record<string, string>) =>
+const rawGet = (url: string, headers: Record<string, string>, method = "GET", rawPath?: string) =>
   new Promise<number>((res, rej) => {
     const u = new URL(url);
-    const q = request({ host: "127.0.0.1", port: u.port, path: u.pathname, method: "GET", headers }, (r) => {
+    const q = request({ host: "127.0.0.1", port: u.port, path: rawPath ?? u.pathname, method, headers }, (r) => {
       r.resume();
       res(r.statusCode ?? 0);
     });
@@ -135,6 +135,11 @@ export async function runDashboardCheck(opts: { baseDir?: string; label: string;
       sameOrigin: await rawGet(`${base}/api/policy`, { Host: `127.0.0.1:${port}`, Origin: `http://127.0.0.1:${port}` }),
       traversal: (await api("/../../package.json")).status,
       badId: (await api("/api/rentals/..%2F..%2Fetc/composition")).status,
+      head: await rawGet(`${base}/`, { Host: `127.0.0.1:${port}` }, "HEAD"),
+      headApi: await rawGet(`${base}/api/policy`, { Host: `127.0.0.1:${port}` }, "HEAD"),
+      malformedId: await rawGet(`${base}/`, { Host: `127.0.0.1:${port}` }, "GET", "/api/rentals/%E0%A4%A/composition"),
+      malformedPay: await rawGet(`${base}/`, { Host: `127.0.0.1:${port}` }, "GET", "/api/rentals/%ZZ%/payments"),
+      aliveAfterMalformed: await rawGet(`${base}/api/policy`, { Host: `127.0.0.1:${port}` }),
     };
     assert.deepEqual(checks, {
       post: 405,
@@ -147,7 +152,18 @@ export async function runDashboardCheck(opts: { baseDir?: string; label: string;
       sameOrigin: 200,
       traversal: 404,
       badId: 400,
+      head: 405,
+      headApi: 405,
+      malformedId: 400,
+      malformedPay: 400,
+      aliveAfterMalformed: 200,
     });
+    assert.equal(d.proc.exitCode, null, "dashboard still running after malformed requests");
+    const mal = await api("/api/rentals/%E0%A4%A/composition");
+    assert.equal(mal.status, 400);
+    assert.equal((mal.body as { code?: string }).code, "BAD_REQUEST");
+    const allow = await fetch(`${base}/api/policy`, { method: "HEAD" });
+    assert.equal(allow.headers.get("allow"), "GET");
     const ok = await api("/api/policy");
     assert.equal(ok.headers.get("access-control-allow-origin"), null, "no CORS header");
     assert.match(ok.headers.get("content-security-policy") ?? "", /default-src 'none'/);

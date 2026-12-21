@@ -133,7 +133,8 @@ Start it with `npm run dashboard`. Use the same environment as the customer MCP 
   - A failed refresh (network error, timeout, or a retryable error such as the provider being unreachable) keeps the last data and marks it **OUTDATED** in a banner and on every badge. While outdated, nothing is shown as plain LIVE.
 - **Security.**
   - The dashboard binds to `127.0.0.1` only; any other host is refused at startup.
-  - Only GET and HEAD are allowed; any other method returns 405.
+  - Only GET is allowed; any other method, HEAD included, returns 405 (`Allow: GET`).
+  - A malformed percent-encoded rentalId returns 400 BAD_REQUEST; the process keeps running.
   - The Host header must be `127.0.0.1:<port>` or `localhost:<port>`, otherwise 403. This guards against DNS rebinding.
   - A cross-origin `Origin` returns 403, and no CORS headers are ever sent.
   - Static files come from a fixed allow-list.

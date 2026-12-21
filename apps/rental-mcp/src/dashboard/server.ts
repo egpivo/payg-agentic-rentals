@@ -5,7 +5,7 @@
 //
 // Security (docs/architecture/rental-visibility.md §7):
 // - bound to 127.0.0.1 only (main.ts refuses anything else);
-// - GET (and HEAD) only: any other method → 405;
+// - GET only: any other method (HEAD included) → 405;
 // - Host must be this server's own loopback authority (DNS-rebinding guard) → else 403;
 // - a cross-origin request (Origin of another site) → 403; no CORS headers are ever sent;
 // - static files come from a fixed allow-list (no filesystem path is derived from the URL);
@@ -70,13 +70,8 @@ export function dashboardHandler(o: DashboardOptions) {
     const method = req.method ?? "";
     const started = performance.now();
     const done = (status: number) => o.log.info("dashboard.http", { method, status, ms: Math.round(performance.now() - started) });
-    if (method !== "GET" && method !== "HEAD") {
-      json(
-        res,
-        405,
-        { ok: false, mode: o.mode, code: "METHOD_NOT_ALLOWED", message: "read-only dashboard: GET only" },
-        { Allow: "GET, HEAD" },
-      );
+    if (method !== "GET") {
+      json(res, 405, { ok: false, mode: o.mode, code: "METHOD_NOT_ALLOWED", message: "read-only dashboard: GET only" }, { Allow: "GET" });
       return done(405);
     }
     const allowedHosts = new Set([`127.0.0.1:${o.port()}`, `localhost:${o.port()}`]);
@@ -94,7 +89,7 @@ export function dashboardHandler(o: DashboardOptions) {
     const st = STATIC[path];
     if (st) {
       const f = files[path];
-      send(res, 200, f.type, method === "HEAD" ? "" : f.body);
+      send(res, 200, f.type, f.body);
       return done(200);
     }
     let r: { status: number; body: unknown } | null = null;
@@ -115,8 +110,15 @@ export function dashboardHandler(o: DashboardOptions) {
     } else {
       const m = /^\/api\/rentals\/([^/]+)\/(composition|payments)$/.exec(path);
       if (m) {
-        const id = decodeURIComponent(m[1]);
-        if (!ID.test(id)) r = { status: 400, body: { ok: false, mode: o.mode, code: "BAD_REQUEST", message: "invalid rentalId" } };
+        let id: string | null;
+        try {
+          id = decodeURIComponent(m[1]);
+        } catch (e) {
+          if (!(e instanceof URIError)) throw e;
+          id = null; // malformed percent-encoding → 400, never a crash
+        }
+        if (id === null || !ID.test(id))
+          r = { status: 400, body: { ok: false, mode: o.mode, code: "BAD_REQUEST", message: "invalid rentalId" } };
         else r = await envelope(() => (m[2] === "composition" ? o.reader.getComposition(id) : o.reader.getPaymentEvidence(id)));
       }
     }
