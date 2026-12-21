@@ -24,7 +24,8 @@
     "start:mock-facilitator": "node --no-warnings=ExperimentalWarning --import tsx apps/rental-mcp/src/runtime/mock-facilitator-main.ts",
     "mcp:journal": "node --no-warnings=ExperimentalWarning --import tsx apps/rental-mcp/src/cli/journal-inspect.ts",
     "demo:up": "node --no-warnings=ExperimentalWarning --import tsx apps/e2e/src/demo-up.ts",
-    "demo:e2e": "node --no-warnings=ExperimentalWarning --import tsx apps/e2e/src/demo-e2e.ts"
+    "demo:e2e": "node --no-warnings=ExperimentalWarning --import tsx apps/e2e/src/demo-e2e.ts",
+    "demo:visibility": "node --no-warnings=ExperimentalWarning --import tsx apps/e2e/src/demo-visibility.ts"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.11",

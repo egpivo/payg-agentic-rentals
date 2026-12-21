@@ -26,7 +26,15 @@ describe("MCP stdio", () => {
     try {
       assert.equal(m.client.getServerVersion()?.name, "payg-rental");
       const tools = (await m.client.listTools()).tools.map((t) => t.name).sort();
-      assert.deepEqual(tools, ["get_rental", "get_resource", "list_resources"]);
+      assert.deepEqual(tools, [
+        "get_composition",
+        "get_payment_evidence",
+        "get_policy",
+        "get_rental",
+        "get_resource",
+        "list_rentals",
+        "list_resources",
+      ]);
 
       const list = await call(m, "list_resources");
       assert.equal(list.env.ok, true);
@@ -73,8 +81,12 @@ describe("MCP stdio", () => {
       // Task 010.1: mock mode wires the complete lifecycle into the real binary.
       assert.deepEqual(tools, [
         "activate_rental",
+        "get_composition",
+        "get_payment_evidence",
+        "get_policy",
         "get_rental",
         "get_resource",
+        "list_rentals",
         "list_resources",
         "operate_device",
         "release_rental",

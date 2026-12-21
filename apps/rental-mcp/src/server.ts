@@ -4,10 +4,12 @@
 // Task 011.0 marker ("MOCK" until Gate E1). Every response
 // text passes through the redactor; renterKeys are never part of any output.
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { CompositionNodeSchema, RefundView } from "@payg/rental-domain";
 import { z } from "zod";
 import type { Capability, PaymentMode } from "./config.ts";
 import type { RentalLifecycle } from "./lifecycle.ts";
 import type { Logger, Redactor } from "./log.ts";
+import { RENTAL_CATEGORIES, type RentalReader } from "./read-tools.ts";
 import { type RentalAgent, ToolError } from "./reservations.ts";
 
 export const SERVER_NAME = "payg-rental";
@@ -40,7 +42,15 @@ export const serverInstructions = (mode: string) =>
 // documented limitation; they never contain payment or settlement status. No SDK internals are used.
 export function createMcpServer(
   agent: RentalAgent,
-  opts: { capability: Capability; mode: PaymentMode; log: Logger; redactor: Redactor; lifecycle?: RentalLifecycle },
+  opts: {
+    capability: Capability;
+    mode: PaymentMode;
+    log: Logger;
+    redactor: Redactor;
+    lifecycle?: RentalLifecycle;
+    /** Task 011 Phase 1A: read-only visibility tools (registered when given). */
+    reader?: RentalReader;
+  },
 ) {
   const mode = modeMarkerOf(opts.mode);
   const server = new McpServer({ name: SERVER_NAME, version: SERVER_VERSION }, { instructions: serverInstructions(mode) });
@@ -102,6 +112,127 @@ export function createMcpServer(
     },
     async ({ rentalId }) => respond("get_rental", () => agent.getRental(rentalId)),
   );
+
+  // Task 011 Phase 1A: read-only visibility tools. Effects: none. They read this MCP home's own
+  // records and GET the provider with the stored credential; they never reserve, pay, sign,
+  // rotate tokens, release, refund, recover or change the policy (read-tools.ts).
+  const rd = opts.reader;
+  if (rd) {
+    const envelope = <T extends z.ZodTypeAny>(data: T) => ({
+      ok: z.boolean(),
+      mode: z.string(),
+      data: data.optional(),
+      code: z.string().optional(),
+      message: z.string().optional(),
+      retryable: z.boolean().optional(),
+      details: z.record(z.string(), z.unknown()).optional(),
+    });
+    const RO = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true } as const;
+    server.registerTool(
+      "list_rentals",
+      {
+        title: "List my rentals",
+        description:
+          "List the rentals this MCP home reserved, newest first, with a category read live from the provider: " +
+          "active, pending (held / settling / outcome unknown), ended, refund (owed / submitted / refunded), refused, " +
+          "or unknown (the provider did not answer: nothing is assumed). Filter by category; page with nextCursor. " +
+          "Effects: none (read-only; no payment, signing, token or policy change).",
+        inputSchema: {
+          category: z.enum(RENTAL_CATEGORIES).optional(),
+          limit: z.number().int().min(1).max(50).optional(),
+          cursor: z
+            .string()
+            .min(1)
+            .max(128)
+            .regex(/^[A-Za-z0-9_.:-]+$/)
+            .optional(),
+        },
+        outputSchema: envelope(
+          z.object({
+            schemaVersion: z.number(),
+            items: z.array(z.object({ rentalId: z.string().nullable(), category: z.string(), freshness: z.string() }).passthrough()),
+            nextCursor: z.string().nullable(),
+            counts: z.record(z.string(), z.number()),
+          }),
+        ),
+        annotations: RO,
+      },
+      async (q) => respond("list_rentals", () => rd.listRentals(q)),
+    );
+    server.registerTool(
+      "get_composition",
+      {
+        title: "Rental composition tree",
+        description:
+          "The recursive tree of a rental: for a composite, every declared component, whether it was actually acquired, " +
+          "its provider state read now (LIVE), or the last stored observation (STALE), or UNKNOWN, plus release obligations; " +
+          "a primitive rental is a single node. A component that could not be read is never reported ACTIVE. " +
+          "Effects: none (read-only).",
+        inputSchema: { rentalId: id },
+        outputSchema: envelope(
+          z.object({
+            schemaVersion: z.number(),
+            rentalId: z.string(),
+            root: CompositionNodeSchema,
+            refund: RefundView.nullable(),
+            summary: z.object({ leaves: z.number(), activeLive: z.number(), notConfirmed: z.number() }),
+          }),
+        ),
+        annotations: RO,
+      },
+      async ({ rentalId }) => respond("get_composition", () => rd.getComposition(rentalId)),
+    );
+    server.registerTool(
+      "get_payment_evidence",
+      {
+        title: "Payment evidence",
+        description:
+          "Payment evidence for one of my rentals: this MCP's own payment journal (settlement label mock | mock_pending | " +
+          "none | unlabeled; only 'mock' is a confirmed MOCK settlement — intent, signed or submitted is NOT confirmed), the " +
+          "provider's record (evidenceSource mock | legacy_unlabeled | null) and the refund stage (REFUND_DUE / REFUND_PENDING / " +
+          "REFUNDED). MOCK: no blockchain round or explorer link exists. Effects: none (read-only).",
+        inputSchema: { rentalId: id },
+        outputSchema: envelope(
+          z.object({
+            schemaVersion: z.number(),
+            rentalId: z.string(),
+            customer: z.array(z.object({ paymentId: z.string(), state: z.string(), settlement: z.string() }).passthrough()),
+            provider: z.object({ freshness: z.string(), payments: z.array(z.record(z.string(), z.unknown())) }).passthrough(),
+            refund: z.object({ status: z.string().nullable(), compositeState: z.string().nullable(), stage: z.string().nullable() }),
+            note: z.string(),
+          }),
+        ),
+        annotations: RO,
+      },
+      async ({ rentalId }) => respond("get_payment_evidence", () => rd.getPaymentEvidence(rentalId)),
+    );
+    server.registerTool(
+      "get_policy",
+      {
+        title: "Spending policy summary",
+        description:
+          "A summary of the owner's local spending policy: whether one is configured, whether payments are currently " +
+          "allowed and why not (e.g. POLICY_MISSING, PROVIDER_NOT_ALLOWED, READ_ONLY_CAPABILITY), and the per-transaction, " +
+          "per-session and per-day limits. Allow-lists are summarized as counts. Effects: none (read-only; the policy is " +
+          "never created or changed by a tool).",
+        inputSchema: {},
+        outputSchema: envelope(
+          z.object({
+            schemaVersion: z.number(),
+            policy: z.enum(["configured", "missing", "unreadable"]),
+            paymentsAllowed: z.boolean(),
+            reasons: z.array(z.string()),
+            capability: z.string(),
+            limits: z.object({ maxPerTx: z.string(), maxPerSession: z.string(), maxPerDay: z.string() }).nullable(),
+            allows: z.record(z.string(), z.union([z.boolean(), z.number()])).nullable(),
+            note: z.string(),
+          }),
+        ),
+        annotations: RO,
+      },
+      async () => respond("get_policy", () => rd.getPolicy()),
+    );
+  }
 
   if (opts.capability === "reserve") {
     server.registerTool(
