@@ -3,8 +3,10 @@
 // 1. Loads and validates every config and runs the conflict check; aborts (exit 1) on any conflict.
 // 2. For each instance spawns rental-server main.ts and (if `device` is configured) device-sim
 //    main.ts as SEPARATE OS processes, selected only by PROVIDER_CONFIG=<file>.
-// Secrets: children inherit this process's environment, so each reads its own secret from the
-// env var its config names. Secrets are never put in argv and never logged here.
+// Secrets (Task 010.2 review P1): a child does NOT inherit this process's environment. It gets
+// only the common, non-secret settings in COMMON_ENV (plus PROVIDER_CONFIG) and its OWN secret
+// variable (the one its config names). Another provider's secret never reaches it. Secrets are
+// never put in argv and never logged here.
 // Child output is forwarded line by line, tagged with providerId and role. When every child has
 // reported it is listening, one `providers.ready` line is printed. SIGINT/SIGTERM stop all
 // children and wait for them to exit. If a child exits on its own, the others keep running.
@@ -19,6 +21,33 @@ const ENTRY = {
   device: resolve(ROOT, "apps/device-sim/src/main.ts"),
 } as const;
 type Role = keyof typeof ENTRY;
+
+/** Non-secret settings a provider child may need. Anything else (other providers' secrets, keys) is withheld. */
+const COMMON_ENV = [
+  "PATH",
+  "HOME",
+  "TMPDIR",
+  "LANG",
+  "TZ",
+  "NODE_OPTIONS",
+  "FACILITATOR_URL",
+  "ALGOD_URL",
+  "INDEXER_URL",
+  "RECONCILE_INTERVAL_MS",
+  "BIND_HOST",
+  "PROVIDER_LIVE_SETTLEMENT",
+  "PAYG_NET_GUARD_LOG",
+  "PAYG_NET_GUARD_ROLE",
+] as const;
+
+/** The exact environment of one provider child: common settings + its own secret + its config path. */
+function childEnv(parent: NodeJS.ProcessEnv, inst: ProviderInstance): Record<string, string> {
+  const env: Record<string, string> = {};
+  for (const k of COMMON_ENV) if (parent[k] !== undefined) env[k] = parent[k] as string;
+  env[inst.introspectSecretEnv] = inst.introspectSecret;
+  env.PROVIDER_CONFIG = inst.source;
+  return env;
+}
 
 const out = (event: string, fields: Record<string, unknown> = {}) =>
   process.stdout.write(`${JSON.stringify({ t: new Date().toISOString(), event, ...fields })}\n`);
@@ -56,7 +85,7 @@ function main() {
       // stays in the inherited env under the name the config gives.
       const child = spawn(process.execPath, ["--no-warnings=ExperimentalWarning", "--import", "tsx", ENTRY[role]], {
         cwd: ROOT,
-        env: { ...process.env, PROVIDER_CONFIG: inst.source },
+        env: childEnv(process.env, inst),
         stdio: ["ignore", "pipe", "pipe"],
       });
       const exited = new Promise<void>((r) =>

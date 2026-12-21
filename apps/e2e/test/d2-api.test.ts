@@ -1,6 +1,7 @@
 // Task 010.2 (Gate D2): the small API additions D2 needs, each tested on its own.
 //  1. RECONCILE_INTERVAL_MS (rental-server, composite-provider): optional, bounded, default unchanged.
-//  2. MCP operate_device operation: "<role>/<operation>" paths for composites; nothing else widened.
+//  2. MCP operate_device operation: "<role>/<operation>" paths for composites; the original
+//     single-segment format still works; traversal, empty segments, illegal chars, overlong refused.
 //  3. Mock facilitator POST /_mock/hold-next-settle: holds only the next N first-time settles.
 //  4. Composite provider: a non-loopback BIND_HOST is refused by the real process (exit 2, nothing listens).
 import assert from "node:assert/strict";
@@ -12,6 +13,7 @@ import { after, describe, test } from "node:test";
 import { reconcileIntervalMs, SettlementConfigError } from "@payg/rental-server";
 import { startMockFacilitator } from "../../rental-mcp/src/runtime/mock-facilitator.ts";
 import { OPERATION_RE } from "../../rental-mcp/src/server.ts";
+import { startMcp, tempHome } from "../../rental-mcp/test/helpers.ts";
 import { ENTRY, freePort, NODE_ARGS, ROOT } from "../src/topology.ts";
 
 const base = mkdtempSync(join(tmpdir(), "payg-d2-api-"));
@@ -26,10 +28,58 @@ describe("D2 API additions", () => {
       assert.throws(() => reconcileIntervalMs({ RECONCILE_INTERVAL_MS: bad }, 5_000), SettlementConfigError, bad);
   });
 
-  test("operate_device operation: single segment or '/'-separated segments only", () => {
-    for (const ok of ["unlock", "self_test", "event/venue/unlock", "ads/publish", "a.b-c/d_e"]) assert.match(ok, OPERATION_RE);
-    for (const bad of ["", "/unlock", "unlock/", "a//b", "a b", "a?b", "a\\b", "a/b#c", "%2e%2e"])
-      assert.doesNotMatch(bad, OPERATION_RE, bad);
+  test("operate_device operation: the original single segment, or '/'-separated segments only", () => {
+    for (const ok of ["unlock", "self_test", "measure", "a.b-c", "event/venue/unlock", "ads/publish", "a.b-c/d_e"])
+      assert.match(ok, OPERATION_RE);
+    for (const bad of [
+      "",
+      ".",
+      "..",
+      "../unlock",
+      "event/../unlock",
+      "event/./unlock",
+      "event/..",
+      "/unlock",
+      "unlock/",
+      "a//b",
+      "a b",
+      "a?b",
+      "a\\b",
+      "a/b#c",
+      "%2e%2e/x",
+      "a;b",
+      "a\nb",
+      "ünlock",
+    ])
+      assert.doesNotMatch(bad, OPERATION_RE, JSON.stringify(bad));
+  });
+
+  test("operate_device on the real MCP binary: invalid or overlong operations are refused before any request", async () => {
+    const m = await startMcp({
+      PAYG_PAYMENT_MODE: "mock",
+      PAYG_PROVIDER_URL: "http://127.0.0.1:9",
+      PAYG_DEVICE_URL: "http://127.0.0.1:9",
+      PAYG_MCP_CAPABILITY: "reserve",
+      PAYG_MCP_HOME: tempHome(),
+    });
+    try {
+      for (const op of ["..", "event/../unlock", "a//b", "/x", "x/", "a b", "x".repeat(65), `${"ab/".repeat(21)}ab`]) {
+        const r = await m.client
+          .callTool({ name: "operate_device", arguments: { rentalId: "rnt_x", operation: op } })
+          .catch((e: Error) => e);
+        const refused = r instanceof Error || (r as { isError?: boolean }).isError === true;
+        assert.ok(refused, `refused: ${op}`);
+        if (!(r instanceof Error)) assert.match(JSON.stringify(r), /operation|invalid|Invalid/i, op);
+      }
+      // the original format still reaches the lifecycle (fails only because the rental is unknown)
+      const ok = (await m.client.callTool({ name: "operate_device", arguments: { rentalId: "rnt_x", operation: "unlock" } })) as any;
+      const env = JSON.parse(ok.content[0].text);
+      assert.equal(env.ok, false);
+      assert.notEqual(env.code, undefined);
+      assert.doesNotMatch(String(env.message), /operation/i);
+    } finally {
+      await m.close();
+    }
   });
 
   test("mock facilitator: hold-next-settle arming is validated and never holds a refused settle (the hold itself is exercised by drills B and C)", async () => {

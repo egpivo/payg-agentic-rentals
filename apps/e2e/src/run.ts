@@ -2,34 +2,19 @@
 // storyline → drills A, B, C → network-guard report → teardown (no process, no temp dir left).
 // Used by `npm run demo:e2e` (writes docs/demo/) and by apps/e2e/test/d2-e2e.test.ts (CI).
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
+import { osListeners } from "./os-inspect.ts";
 import {
   assertNoSecrets,
   customerSecrets,
   drillComponentUnavailable,
   drillKillAfterSign,
   drillLostActivation,
+  drillLostActivationDirect,
   storyline,
   Transcript,
 } from "./storyline.ts";
-import { isAlive, startTopology, type Topology, until } from "./topology.ts";
-
-/** Listening TCP sockets of a pid according to the OS (lsof, else ss); null if neither exists. */
-export function osListeners(pid: number): string[] | null {
-  const l = spawnSync("lsof", ["-nP", "-a", "-p", String(pid), "-iTCP", "-sTCP:LISTEN", "-Fn"], { encoding: "utf8" });
-  if (!l.error)
-    return l.stdout
-      .split("\n")
-      .filter((x) => x.startsWith("n"))
-      .map((x) => x.slice(1));
-  const s = spawnSync("ss", ["-Hltnp"], { encoding: "utf8" });
-  if (s.error) return null;
-  return s.stdout
-    .split("\n")
-    .filter((x) => x.includes(`pid=${pid},`))
-    .map((x) => x.trim().split(/\s+/)[3]);
-}
+import { envIsolation, isAlive, startTopology, type Topology, until } from "./topology.ts";
 
 export function isolationReport(t: Topology) {
   const procs = t.pids();
@@ -40,16 +25,31 @@ export function isolationReport(t: Topology) {
   assert.equal(new Set(dbs).size, dbs.length, "separate DBs");
   const payTos = [...t.primitives.map((p) => p.payTo), ...t.composites.map((c) => c.payTo)];
   assert.equal(new Set(payTos).size, payTos.length, "separate payTo");
+  // P2: verified by the OS (lsof, ss or /proc); throws (gate fails) when none is available.
   const listeners = procs
     .filter((p) => p.role !== "providers:up")
     .map((p) => {
       const l = osListeners(p.pid);
-      if (l !== null) {
-        assert.ok(l.length >= 1, `${p.role}: listening`);
-        for (const a of l) assert.match(a, /^127\.0\.0\.1:\d+$/, `${p.role} listens on ${a}`);
-      }
-      return { role: p.role, pid: p.pid, listening: l ?? "unverified (no lsof/ss)" };
+      assert.ok(l.listening.length >= 1, `${p.role}: listening (${l.method})`);
+      for (const a of l.listening) assert.match(a, /^127\.0\.0\.1:\d+$/, `${p.role} listens on ${a}`);
+      return { role: p.role, pid: p.pid, method: l.method, listening: l.listening };
     });
+  // P1: every process holds at most its OWN secret (read from the OS, not self-reported).
+  const owners = t.secretOwners;
+  const envs = procs.map((p) => {
+    const owner = owners.find((o) => p.role === `composite:${o.owner}` || p.role.startsWith(`${o.owner}/`))?.owner ?? null;
+    const e = envIsolation(owners, p.pid, p.role === "providers:up" ? "__launcher__" : owner);
+    if (p.role === "providers:up") {
+      // The launcher holds the primitive secrets it hands out (one per child), never a composite's.
+      const primitiveNames = new Set(t.primitives.map((x) => x.secretEnv));
+      for (const n of e.foreignSecretNames) assert.ok(primitiveNames.has(n), `providers:up holds ${n}`);
+      return { role: p.role, ...e };
+    }
+    assert.deepEqual(e.foreignSecretNames, [], `${p.role}: foreign secret names in env`);
+    assert.equal(e.foreignSecretValues, 0, `${p.role}: foreign secret values in env`);
+    if (owner) assert.equal(e.ownSecretPresent, true, `${p.role}: own secret present`);
+    return { role: p.role, ...e };
+  });
   return {
     roles: procs,
     dataDirs: [
@@ -57,6 +57,14 @@ export function isolationReport(t: Topology) {
       ...t.composites.map((c) => ({ role: c.providerId, db: rel(t, c.dbPath) })),
     ],
     listeners,
+    envIsolation: envs.map((e) => ({
+      role: e.role,
+      pid: e.pid,
+      method: e.method,
+      ownSecretPresent: e.ownSecretPresent,
+      foreignSecretNames: e.foreignSecretNames,
+      foreignSecretValues: e.foreignSecretValues,
+    })),
   };
 }
 const rel = (t: Topology, p: string) => p.replace(t.dir, "<run>");
@@ -98,6 +106,8 @@ export async function runE2E(opts: { baseDir?: string; label: string }): Promise
     gates["D2-B happy path"] = "PASS";
     await drillLostActivation(t, tr, leaks);
     gates["D2-C drill A lost activation response"] = "PASS";
+    await drillLostActivationDirect(t, tr, leaks);
+    gates["D2-C drill A-direct lost activation response (no relay)"] = "PASS";
     await drillKillAfterSign(t, tr, leaks);
     gates["D2-C drill B MCP SIGKILL after signing"] = "PASS";
     await drillComponentUnavailable(t, tr, leaks);

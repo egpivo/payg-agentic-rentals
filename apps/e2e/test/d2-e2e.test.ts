@@ -9,9 +9,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { after, describe, test } from "node:test";
+import { osListeners } from "../src/os-inspect.ts";
 import { runE2E } from "../src/run.ts";
 import { scanArtifact } from "../src/secret-scan.ts";
-import { isAlive, NODE_ARGS, ROOT, until } from "../src/topology.ts";
+import { envIsolation, isAlive, NODE_ARGS, ROOT, startTopology, until } from "../src/topology.ts";
 
 const base = mkdtempSync(join(tmpdir(), "payg-d2-test-"));
 after(() => rmSync(base, { recursive: true, force: true }));
@@ -25,6 +26,7 @@ describe("D2: local recursive E2E on the multi-process topology", () => {
       "D2-A outbound blocked/recorded",
       "D2-B happy path",
       "D2-C drill A lost activation response",
+      "D2-C drill A-direct lost activation response (no relay)",
       "D2-C drill B MCP SIGKILL after signing",
       "D2-C drill C component unavailable",
       "D2-D no secrets in transcript",
@@ -32,6 +34,37 @@ describe("D2: local recursive E2E on the multi-process topology", () => {
       assert.equal(gates[g], "PASS", g);
     assert.deepEqual(scanArtifact(r.serialized), []);
     assert.deepEqual(readdirSync(base), [], "no run directory left behind");
+  });
+});
+
+describe("D2 review P1/P2: secret isolation and listeners, read from the OS", () => {
+  test("each provider/composite process holds only its own secret (real launcher, real env)", { timeout: 120_000 }, async (t) => {
+    const topo = await startTopology({ baseDir: base });
+    try {
+      const procs = topo.pids().filter((p) => p.role !== "providers:up" && p.role !== "mock-facilitator");
+      assert.equal(procs.length, 4 * 2 + 2);
+      for (const p of procs) {
+        const owner = topo.secretOwners.find((o) => p.role === `composite:${o.owner}` || p.role.startsWith(`${o.owner}/`))!.owner;
+        const e = envIsolation(topo.secretOwners, p.pid, owner);
+        t.diagnostic(`${p.role} pid=${p.pid} method=${e.method} own=${e.ownSecretPresent} foreign=${e.foreignSecretNames.length}`);
+        assert.equal(e.ownSecretPresent, true, `${p.role}: positive control, own secret visible to the OS read`);
+        assert.deepEqual(e.foreignSecretNames, [], `${p.role}: other providers' secret names`);
+        assert.equal(e.foreignSecretValues, 0, `${p.role}: other providers' secret values`);
+      }
+      // Negative control: the OS read does detect foreign secrets — the launcher holds the 4 it hands out.
+      const launcher = envIsolation(topo.secretOwners, topo.providersUp.pid, "__launcher__");
+      assert.deepEqual(launcher.foreignSecretNames.sort(), topo.primitives.map((p) => p.secretEnv).sort());
+      const fac = envIsolation(topo.secretOwners, topo.fac.pid, null);
+      assert.deepEqual([fac.foreignSecretNames, fac.foreignSecretValues], [[], 0], "mock facilitator holds no secret");
+      for (const p of topo.pids().filter((x) => x.role !== "providers:up")) {
+        const l = osListeners(p.pid);
+        t.diagnostic(`${p.role} listeners via ${l.method}: ${l.listening.join(",")}`);
+        assert.ok(l.listening.length >= 1);
+        for (const a of l.listening) assert.match(a, /^127\.0\.0\.1:\d+$/);
+      }
+    } finally {
+      await topo.teardown();
+    }
   });
 });
 

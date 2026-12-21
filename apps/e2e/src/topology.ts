@@ -21,6 +21,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { createInterface } from "node:readline";
 import { pathToFileURL } from "node:url";
+import { osEnvironment } from "./os-inspect.ts";
 
 export const ROOT = resolve(import.meta.dirname, "../../..");
 export const NODE_ARGS = ["--no-warnings=ExperimentalWarning", "--import", "tsx"];
@@ -209,6 +210,8 @@ export async function startTopology(opts: StartOptions = {}) {
   let stopped = false;
   /** Every secret handed to a child (for the transcript leak check; never printed). */
   const secretValues: string[] = [];
+  /** Which process owns which secret variable (for the env-isolation check). */
+  const secretOwners: { name: string; value: string; owner: string }[] = [];
 
   const stopAll = async () => {
     if (stopped) return;
@@ -254,6 +257,7 @@ export async function startTopology(opts: StartOptions = {}) {
       writeFileSync(configFile, JSON.stringify(run, null, 2), { mode: 0o600 });
       secrets[cfg.introspectSecretEnv] = randomBytes(24).toString("hex");
       secretValues.push(secrets[cfg.introspectSecretEnv]);
+      secretOwners.push({ name: cfg.introspectSecretEnv, value: secrets[cfg.introspectSecretEnv], owner: cfg.providerId });
       primitives.push({
         providerId: cfg.providerId,
         url: `http://127.0.0.1:${port}`,
@@ -314,6 +318,7 @@ export async function startTopology(opts: StartOptions = {}) {
       writeFileSync(configFile, JSON.stringify(run, null, 2), { mode: 0o600 });
       const compositeSecret = randomBytes(24).toString("hex");
       secretValues.push(compositeSecret);
+      secretOwners.push({ name: cfg.introspectSecretEnv, value: compositeSecret, owner: cfg.providerId });
       const proc = spawnProc(
         `composite:${cfg.providerId}`,
         ENTRY.composite,
@@ -352,6 +357,7 @@ export async function startTopology(opts: StartOptions = {}) {
       guardEnv,
       settleEnv,
       secretValues,
+      secretOwners,
       /** Every topology process (pid → role) that should be running now. */
       pids(): { role: string; pid: number }[] {
         return [
@@ -417,4 +423,33 @@ export async function startTopology(opts: StartOptions = {}) {
     rmSync(dir, { recursive: true, force: true });
     throw e;
   }
+}
+
+/**
+ * Task 010.2 review P1: read the REAL environment of a running process (OS, not self-report) and
+ * check it holds no secret except the one `owner` is entitled to. Throws if the OS cannot be asked.
+ */
+export function envIsolation(
+  secretOwners: { name: string; value: string; owner: string }[],
+  pid: number,
+  owner: string | null,
+): {
+  pid: number;
+  owner: string | null;
+  method: string;
+  ownSecretPresent: boolean | null;
+  foreignSecretNames: string[];
+  foreignSecretValues: number;
+} {
+  const { method, raw } = osEnvironment(pid);
+  const foreign = secretOwners.filter((s) => s.owner !== owner);
+  const own = secretOwners.find((s) => s.owner === owner);
+  return {
+    pid,
+    owner,
+    method,
+    ownSecretPresent: own ? raw.includes(`${own.name}=`) : null,
+    foreignSecretNames: foreign.filter((s) => raw.includes(`${s.name}=`)).map((s) => s.name),
+    foreignSecretValues: foreign.filter((s) => raw.includes(s.value)).length,
+  };
 }

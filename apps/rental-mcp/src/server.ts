@@ -11,8 +11,10 @@ import { type RentalAgent, ToolError } from "./reservations.ts";
 
 export const SERVER_NAME = "payg-rental";
 export const SERVER_VERSION = "0.1.0";
-/** operate_device operation: one segment, or "/"-separated segments for composite routing (Task 010.2). */
-export const OPERATION_RE = /^[A-Za-z0-9_.-]+(?:\/[A-Za-z0-9_.-]+)*$/;
+/** operate_device operation: one segment (the original format), or "/"-separated segments for composite routing (Task 010.2). */
+// A segment is never "." or ".." (no traversal-looking paths), never empty.
+const OP_SEGMENT = String.raw`(?!\.{1,2}(?:/|$))[A-Za-z0-9_.-]+`;
+export const OPERATION_RE = new RegExp(`^${OP_SEGMENT}(?:/${OP_SEGMENT})*$`);
 
 const id = z
   .string()

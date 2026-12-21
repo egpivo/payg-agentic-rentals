@@ -23,7 +23,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
-import { ENTRY, isAlive, NODE_ARGS, ROOT, type Topology, until } from "./topology.ts";
+import { ENTRY, envIsolation, isAlive, NODE_ARGS, ROOT, type Topology, until } from "./topology.ts";
 
 const sha256 = (s: string) => createHash("sha256").update(s).digest("hex");
 
@@ -78,6 +78,10 @@ export async function startCustomer(t: Topology, name: string, home: string, pro
   const exited = new Promise<void>((r) => {
     client.onclose = () => r();
   });
+  // P1: the customer MCP holds no provider or composite secret (read from the OS).
+  const env = envIsolation(t.secretOwners, pid, null);
+  assert.deepEqual(env.foreignSecretNames, [], `customer ${name}: provider secrets in env`);
+  assert.equal(env.foreignSecretValues, 0, `customer ${name}: provider secret values in env`);
   return { name, home, providerUrl, client, pid, exited, stderr: () => err, close: () => client.close() };
 }
 
@@ -456,6 +460,36 @@ export async function storyline(t: Topology, tr: Transcript) {
       opsEvidence.push({ operation: op, leaf: leaf.providerId, leafRentalId: leaf.rentalId, device: seen });
     }
     tr.add(S, "operations.reached_leaves", { operations: opsEvidence });
+    // Review item 3: a composite forwards only to roles it owns and operations those components
+    // authorize. Unknown roles/ops are refused at A (or B) and nothing reaches any device.
+    const allDeviceOps = () => t.providersUp.lines.filter((l) => l.includes('"event":"device.operation"')).length;
+    const forwarded = () =>
+      tree(t, rentalId)
+        .filter((n) => n.level !== "primitive")
+        .reduce((k, n) => k + compositeView(t, n.providerId, n.rentalId)!.events.filter((e) => e.event === "access.forwarded").length, 0);
+    const before = allDeviceOps();
+    const fwdBefore = forwarded();
+    const refused: unknown[] = [];
+    for (const op of [
+      "event/venue/power_on",
+      "event/unknown/unlock",
+      "unknown/publish",
+      "ads/unlock",
+      "event/venue",
+      "venue/unlock",
+      "unlock",
+    ]) {
+      const x = await call(tr, S, m, "operate_device", { rentalId, operation: op });
+      assert.equal(x.ok, false, `refused: ${op}`);
+      refused.push({ operation: op, code: x.code });
+    }
+    assert.equal(forwarded(), fwdBefore, "no refused operation was forwarded by A or B");
+    // the A → B → device path is synchronous: a forwarded op would already be logged by the device
+    const tick = await call(tr, S, m, "operate_device", { rentalId, operation: cfg.operations[0] });
+    assert.equal(tick.ok, true);
+    await until("control op logged", () => allDeviceOps() === before + 1);
+    assert.equal(allDeviceOps(), before + 1, "no refused operation reached any device");
+    tr.add(S, "operations.unauthorized_refused", { refused, deviceOperationsReached: 0 });
     // payments
     const j = journal(m);
     assert.equal(j.length, 1);
@@ -693,6 +727,94 @@ export async function drillKillAfterSign(t: Topology, tr: Transcript, leaks: str
     tr.add(S, "payments", { payments });
     const rr = await call(tr, S, m2, "release_rental", { rentalId });
     assert.equal(rr.ok, true);
+    await until("release cascade", () =>
+      levelStates(t, rentalId).every((l) => l.providerState === "ENDED" && l.obligations.every((o: any) => o.state === "done")),
+    );
+    tr.add(S, "release.evidence", { releases: releaseEvidence(t, rentalId) });
+    leaks.push(...customerSecrets(home));
+    return { rentalId };
+  } finally {
+    await m2.close();
+  }
+}
+
+// ------------------------------------------------------------------ drill A (direct): no relay
+/** Fingerprint (sha256 of the stored hash) of A's current customer access token for a rental. */
+const tokenFingerprint = (t: Topology, rentalId: string) =>
+  withDb(t.customerTarget.dbPath, (db) => {
+    const rows = db.prepare("SELECT token_hash FROM access_tokens WHERE rental_id = ?").all(rentalId) as { token_hash: string }[];
+    return rows.map((r) => sha256(r.token_hash));
+  });
+
+/**
+ * Review item 4: the customer MCP is connected DIRECTLY to Composite A. The activation response is
+ * lost after A has activated its whole tree: the customer settle is parked, the MCP is SIGKILLed
+ * (its connection is gone), the settle is released, and A finishes activation and answers into the
+ * closed connection. The restarted MCP (same PAYG_MCP_HOME) recovers the token by rotation.
+ */
+export async function drillLostActivationDirect(t: Topology, tr: Transcript, leaks: string[]) {
+  const S = "drill-A-direct:lost-activation-response";
+  const cfg = t.topo.customer;
+  const home = t.customerHome("drill-a-direct", t.customerTarget.url);
+  const m1 = await startCustomer(t, "drill-a-direct-1", home, t.customerTarget.url);
+  tr.add(S, "customer.started", { pid: m1.pid, providerUrl: m1.providerUrl, via: "direct (no relay)" });
+  const r = await call(tr, S, m1, "reserve_resource", {
+    requestId: "d2-drill-ad-0001",
+    resourceId: cfg.resourceId,
+    durationSec: cfg.durationSec,
+  });
+  assert.equal(r.ok, true, JSON.stringify(r));
+  const rentalId = r.data.rentalId as string;
+  await fetch(`${t.facUrl}/_mock/hold-next-settle`, { method: "POST", body: JSON.stringify({ count: 1 }) });
+  const before = heldLines(t).length;
+  const pending = m1.client.callTool({ name: "activate_rental", arguments: { rentalId } }).catch(() => null);
+  const txId = await until("customer settle held", () => (heldLines(t).length > before ? heldLines(t).at(-1)!.txId : null));
+  const signed1 = signedCount(m1);
+  assert.equal(signed1, 1);
+  process.kill(m1.pid, "SIGKILL");
+  await m1.exited;
+  await pending;
+  await until("MCP gone", () => !isAlive(m1.pid), 10_000);
+  await fetch(`${t.facUrl}/_mock/release-settle`, { method: "POST" });
+  // A activates the whole tree and answers into the closed connection: the response is lost.
+  const levels = await until("tree ACTIVE with the response lost", () => {
+    const ls = levelStates(t, rentalId);
+    return ls.length === 6 && ls.every((l) => l.providerState === "ACTIVE" && (l.compositeState ?? "ACTIVE") === "ACTIVE") ? ls : null;
+  });
+  const oldToken = await until("A issued the customer token", () => {
+    const f = tokenFingerprint(t, rentalId);
+    return f.length === 1 ? f[0] : null;
+  });
+  tr.add(S, "response_lost_after_activation", { levels, txId, issuedTokenFingerprint: oldToken, killedPid: m1.pid });
+  const m2 = await startCustomer(t, "drill-a-direct-2", home, t.customerTarget.url);
+  try {
+    const a = await until("token recovery", async () => {
+      const x = await call(tr, S, m2, "activate_rental", { rentalId });
+      return x.ok ? x : null;
+    });
+    assert.equal(a.data.state, "ACTIVE");
+    assert.equal(a.data.tokenRecovered, true, "token recovered by rotation");
+    assert.equal(a.data.txId, txId);
+    const now = tokenFingerprint(t, rentalId);
+    assert.equal(now.length, 1);
+    assert.notEqual(now[0], oldToken, "rotation replaced the token");
+    assert.ok(!now.includes(oldToken), "the old token's hash is gone: the old token is invalid");
+    const op = await call(tr, S, m2, "operate_device", { rentalId, operation: cfg.operations[0] });
+    assert.equal(op.ok, true, "rental usable after recovery");
+    const j = journal(m2);
+    assert.equal(j.length, 1, "one payment id");
+    assert.equal(signedCount(m2), 0, "no new signature");
+    const payments = await paymentsOf(t, rentalId, { txId, signatures: signed1 + signedCount(m2), journal: j.length });
+    tr.add(S, "recovered", {
+      tokenRecovered: true,
+      oldTokenFingerprint: oldToken,
+      newTokenFingerprint: now[0],
+      oldTokenValid: false,
+      signatures: { killedProcess: signed1, restartedProcess: signedCount(m2) },
+      payments,
+    });
+    const rel = await call(tr, S, m2, "release_rental", { rentalId });
+    assert.equal(rel.ok, true);
     await until("release cascade", () =>
       levelStates(t, rentalId).every((l) => l.providerState === "ENDED" && l.obligations.every((o: any) => o.state === "done")),
     );
