@@ -823,3 +823,22 @@ Scope limited to four blockers on PR #4 (owner master plan, Track A).
 - Existing GET side effect, documented and unchanged: `RentalService.view` applies the time-driven `lazyTransition` (HELD→EXPIRED after holdUntil, ACTIVE→ENDED after exclusiveUntil). It is clock-driven, not caused by the query.
 - One security test was adjusted, explicitly: the Gate A2 tool-name rule (`/sign|key|unlock|pay/`) exempts exactly `get_payment_evidence`, the owner-specified name, by exact name. The test also now asserts that the tool is registered read-only and that `read-tools.ts` reaches no coordinator, signer, activation, release, rotation or recovery call.
 - Payment core (`apps/rental-mcp/src/payments/`) and GuardedSigner: diff 0.
+
+## Task 011 Phase 1A closeout — PRs #27 and #28 merged (2026-12-21)
+
+- The owner approved both PRs and kept the tool name `get_payment_evidence` with its single exact-name exemption.
+- Merge order:
+  1. PR #27 (port allocation; head `d3d69a1`) was merged as `a157389`; main CI 50809486511 passed.
+  2. main was merged into #28, cleanly, at `897298b`; PR CI 50810216310 / 50810225737 passed.
+  3. PR #28 was merged as `4b04929`; main CI 50811593867 passed.
+- Validation on `897298b` (clean clone):
+  - `npm ci`, typecheck, lint, build: pass.
+  - Tests: 640/640, three times.
+  - `demo:e2e`: three times, all 8 gates PASS each time.
+  - `demo:visibility`: all 9 gates PASS (V1–V4, including the secret scan and zero payment side effects).
+  - `npm audit`: 0 vulnerabilities. `git diff --check`: clean.
+  - No leftover processes or temporary directories.
+  - The first `demo:e2e` attempt in the script exited 2 only because older transcript files existed in its output directory; it was rerun with a fresh directory.
+- Exemption check: `READ_ONLY_EXEMPT` is defined exactly once (`testnet-signer.test.ts`).
+- Payment core and GuardedSigner diff: 0.
+- Next: Phase 1B, the local dashboard. The design and plan are in Draft PR #29; implementation needs a separate review. Gate E1 is not authorized.
