@@ -356,7 +356,11 @@ export async function runIntegrationCheck() {
     assert.equal(resources.ok, true);
     assert.ok(JSON.stringify(resources.data).includes(cfg.resourceId));
     // payg:up runs the agent-paced holds (people and agents confirm before paying).
-    assert.match(JSON.stringify(resources.data), new RegExp(`"holdSec":${AGENT_HOLDS.compositeSec["media-campaign"]}\\b`), "agent-paced hold");
+    assert.match(
+      JSON.stringify(resources.data),
+      new RegExp(`"holdSec":${AGENT_HOLDS.compositeSec["media-campaign"]}\\b`),
+      "agent-paced hold",
+    );
     const pol = await callT(claude, "get_policy");
     assert.equal(pol.ok, true);
     const r = await callT(claude, "reserve_resource", {

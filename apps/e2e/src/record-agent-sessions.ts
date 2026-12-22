@@ -221,7 +221,10 @@ async function main() {
           const link = page.locator('[data-testid="rental-link"]').first();
           if (await link.count()) {
             await link.click();
-            await page.locator('[data-testid="tree"]').waitFor({ timeout: 10_000 }).catch(() => {});
+            await page
+              .locator('[data-testid="tree"]')
+              .waitFor({ timeout: 10_000 })
+              .catch(() => {});
             await page.waitForTimeout(1000);
           }
           turn.screenshot = `${client}-${t.id}.png`;
@@ -287,7 +290,7 @@ async function main() {
         "",
         ...scrub(t.answer)
           .split("\n")
-          .map((l) => `> ${l}`),
+          .map((l) => (l ? `> ${l}` : ">")),
         "",
         ...(t.screenshot ? [`![dashboard after ${t.id}](${t.screenshot})`, ""] : []),
       ]),
