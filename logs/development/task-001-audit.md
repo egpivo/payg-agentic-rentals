@@ -892,3 +892,31 @@ Owner approved the Phase 1C plan (PR #33) and C-D1–C-D4. Implemented in one Dr
     - holds expired;
     - Codex refused write tools under `approval_policy=never`.
 - **Payment core, GuardedSigner and policy:** diff 0. MOCK only; no TestNet/MainNet, keys, signing or deployment. Gate E1 not authorized.
+
+## 2026-12-22 — Task 011 Phase 1C final review fixes (PR #34)
+
+Owner review of PR #34 asked for four things: Codex factual accuracy, re-recording with the final skill, a check of the reservation holds, and a full regression.
+
+- **Factual accuracy.**
+  - The skill gains "Describing a composition accurately": read `kind`, never assume it; quote PAYG's counts; use the operation paths that `get_resource` lists.
+  - The shared read model's `summarize()` (rental-domain) now returns `providers: {total, composite, primitive, unidentified}`. It is part of `get_composition`'s output schema (`server.ts`) and is shown on the dashboard as "6 providers · 2 composite · 4 independent". Agents quote it instead of counting.
+  - A recording with only the skill fix still had Codex say "five provider IDs" while listing six. That is why the counts moved into PAYG.
+  - New unit test `packages/rental-domain/test/read-model-summary.test.ts`. Gate C3 asserts that both clients and the dashboard return 6/2/4/0.
+- **Recorder checks.** `demo:agent` checks every turn and exits non-zero on any problem:
+  - dashboard consistency: the agent's last `get_composition` against the dashboard read right after the turn, per node: kind, acquisition, status, freshness, completeness;
+  - provider counts in the answer, recounted from the nodes, and `summary.providers` against the nodes;
+  - `operate_device` paths are authorized and succeed;
+  - MOCK is named whenever money is mentioned.
+  - Raw tool results are used only for the checks and are not saved.
+- **Re-recorded** Claude Code and Codex, five turns each, with the final skill. All checks pass (`problems: []`). Read in full. Two wording slips remain:
+  - Claude Code turn 4 says "release policy" for the refund policy;
+  - Codex turn 5 attributes `DOWNSTREAM_UNAVAILABLE` to the provider (it is PAYG's reason).
+  - The earlier recordings were replaced.
+- **Holds.**
+  - New test: `agentTopology()` copies differ from the originals only in `holdSec`. The topology is otherwise identical. The originals keep 25 s. The holds nest: 300 > 260 > 120.
+  - `npm run demo:holds` evidence (`docs/demo/agent/p1c-holds-run.json`): reserve without paying.
+    - Nesting is confirmed live.
+    - All six levels are EXPIRED about 121 s later, with every release obligation done.
+    - 0 signatures, settlements and provider payments.
+    - The resource can be reserved again.
+- Payment core and GuardedSigner diff 0. MOCK only. Gate E1 not authorized.

@@ -25,6 +25,7 @@
     "mcp:journal": "node --no-warnings=ExperimentalWarning --import tsx apps/rental-mcp/src/cli/journal-inspect.ts",
     "demo:up": "node --no-warnings=ExperimentalWarning --import tsx apps/e2e/src/demo-up.ts",
     "payg:up": "node --no-warnings=ExperimentalWarning --import tsx apps/e2e/src/payg-up.ts",
+    "demo:holds": "node --no-warnings=ExperimentalWarning --import tsx apps/e2e/src/hold-check.ts",
     "demo:agent": "node --no-warnings=ExperimentalWarning --import tsx apps/e2e/src/record-agent-sessions.ts",
     "dashboard": "node --no-warnings=ExperimentalWarning --import tsx apps/rental-mcp/src/dashboard/main.ts",
     "demo:e2e": "node --no-warnings=ExperimentalWarning --import tsx apps/e2e/src/demo-e2e.ts",

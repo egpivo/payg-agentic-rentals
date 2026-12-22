@@ -218,5 +218,20 @@ export function summarize(root: CompositionNode) {
   walk(root);
   const active = leaves.filter((l) => l.rentalStatus === "ACTIVE" && l.freshness === "LIVE").length;
   const unknown = leaves.filter((l) => l.freshness !== "LIVE" || l.acquisition !== "ACQUIRED").length;
-  return { leaves: leaves.length, activeLive: active, notConfirmed: unknown };
+  // Task 011 Phase 1C: provider counts computed here, so no interface (agent or dashboard) counts on its own.
+  const all: CompositionNode[] = [];
+  const every = (n: CompositionNode) => {
+    all.push(n);
+    n.children.forEach(every);
+  };
+  every(root);
+  const ids = (kind?: CompositionNode["kind"]) =>
+    new Set(all.filter((n) => n.providerId !== null && (kind === undefined || n.kind === kind)).map((n) => n.providerId)).size;
+  const providers = {
+    total: ids(),
+    composite: ids("composite"),
+    primitive: ids("primitive"),
+    unidentified: all.filter((n) => n.providerId === null).length,
+  };
+  return { leaves: leaves.length, activeLive: active, notConfirmed: unknown, providers };
 }

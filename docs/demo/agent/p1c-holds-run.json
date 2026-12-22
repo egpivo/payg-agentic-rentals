@@ -1,0 +1,108 @@
+{
+  "notice": "MOCK, 127.0.0.1 only. payg:up agent-paced holds: reserve without paying, wait for expiry.",
+  "configuredHoldsSec": {
+    "primitiveSec": 300,
+    "compositeSec": {
+      "event-production": 260,
+      "media-campaign": 120
+    }
+  },
+  "reservedAt": "2026-12-22T14:04:28.000Z",
+  "holdsAtReservation": [
+    {
+      "path": "(root)",
+      "kind": "composite",
+      "status": "HELD",
+      "holdUntil": 1797948388,
+      "secondsLeft": 120
+    },
+    {
+      "path": "event",
+      "kind": "composite",
+      "status": "HELD",
+      "holdUntil": 1797948528,
+      "secondsLeft": 260
+    },
+    {
+      "path": "event/venue",
+      "kind": "primitive",
+      "status": "HELD",
+      "holdUntil": 1797948568,
+      "secondsLeft": 300
+    },
+    {
+      "path": "event/av",
+      "kind": "primitive",
+      "status": "HELD",
+      "holdUntil": 1797948568,
+      "secondsLeft": 300
+    },
+    {
+      "path": "event/livestream",
+      "kind": "primitive",
+      "status": "HELD",
+      "holdUntil": 1797948568,
+      "secondsLeft": 300
+    },
+    {
+      "path": "ads",
+      "kind": "primitive",
+      "status": "HELD",
+      "holdUntil": 1797948568,
+      "secondsLeft": 300
+    }
+  ],
+  "nesting": [
+    "event (260s) > (root) (120s)",
+    "ads (300s) > (root) (120s)",
+    "event/venue (300s) > event (260s)",
+    "event/av (300s) > event (260s)",
+    "event/livestream (300s) > event (260s)"
+  ],
+  "expiredAt": "2026-12-22T14:06:29.665Z",
+  "afterExpiry": [
+    {
+      "path": "(root)",
+      "status": "EXPIRED",
+      "obligations": [
+        "event:done",
+        "ads:done"
+      ]
+    },
+    {
+      "path": "event",
+      "status": "EXPIRED",
+      "obligations": [
+        "venue:done",
+        "av:done",
+        "livestream:done"
+      ]
+    },
+    {
+      "path": "event/venue",
+      "status": "EXPIRED",
+      "obligations": []
+    },
+    {
+      "path": "event/av",
+      "status": "EXPIRED",
+      "obligations": []
+    },
+    {
+      "path": "event/livestream",
+      "status": "EXPIRED",
+      "obligations": []
+    },
+    {
+      "path": "ads",
+      "status": "EXPIRED",
+      "obligations": []
+    }
+  ],
+  "payments": {
+    "signatures": 0,
+    "settlements": 0,
+    "providerPayments": 0
+  },
+  "reservableAgain": true
+}

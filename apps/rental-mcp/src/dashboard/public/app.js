@@ -238,6 +238,13 @@ function renderRental(id, d) {
       stateBadge(root),
       freshnessBadge(root.freshness, "root-freshness"),
       badge(`${c.summary.activeLive}/${c.summary.leaves} resources active now`, "neutral", "summary-active"),
+      c.summary.providers
+        ? badge(
+            `${c.summary.providers.total} providers · ${c.summary.providers.composite} composite · ${c.summary.providers.primitive} independent`,
+            "neutral",
+            "summary-providers",
+          )
+        : null,
       c.summary.notConfirmed ? badge(`${c.summary.notConfirmed} not confirmed`, "unknown", "summary-unconfirmed") : null,
     ),
     root.completeness === "PARTIAL"

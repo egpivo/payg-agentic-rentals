@@ -73,11 +73,29 @@ Only `mock` counts as settled. A payment intent, a signed payment or a submitted
 
 **Release obligations** (per component): `none` nothing to release yet · `open` must be released, not started · `pending` release started, not confirmed · `done` released (say whether `evidenceRecorded` is true). After a release, check every level, not only the top.
 
+## Describing a composition accurately
+
+Take every fact from the latest `get_composition` result. Never describe a tree from memory, from an example or from a resource title, because packages differ.
+
+- **Each node** has `path` (empty for your own rental), `role`, `kind` and `providerId`.
+- **`kind: "composite"`** is a package service: a provider that rents other providers' resources and bundles them. Its children are listed under it.
+- **`kind: "primitive"`** is an independent provider's own resource (a room, a device, an ad slot). It has no children.
+- **Never call a node composite or primitive without reading its `kind`.** For example, in the demo `ads` is primitive and `event` is composite.
+- **Provider counts come from PAYG, not from you.** `get_composition` returns `summary.providers`, the same counts the dashboard shows:
+  - `total`: distinct providers in the tree, your own rental's root included;
+  - `composite`: package providers;
+  - `primitive`: independent providers;
+  - `unidentified`: nodes whose provider is not known. If it is above 0, say so.
+
+  Quote these numbers exactly, for example "6 providers: 2 composite packages (the campaign itself and the event package) and 4 independent primitive providers (venue, AV, livestream, ads)". "Independent provider" always means a primitive one. Do not count nodes yourself.
+- **Count resources** (leaves) with `summary.leaves`, separately from providers. Say how many are acquired, using `acquisition`, and how many are active now, using `summary.activeLive`.
+- **Before sending an answer with numbers,** check that each number is one of the `summary` values, and that the names you list match it.
+
 ## Workflows
 
 1. **"What can I rent?"** → `list_resources` → name, provider, price per period (MOCK).
 2. **"What am I renting?"** → `list_rentals` → group by category: active, pending, ended, refund, refused, unknown.
-3. **"What is inside my rental?"** → `get_composition` → describe the tree level by level: each component, its provider, whether it is acquired, its state and freshness. Mention `PARTIAL`.
+3. **"What is inside my rental?"** → `get_composition` → describe the tree level by level: each component's path, `kind` (composite or primitive), whether it is acquired, its state and freshness. Count providers as above. Mention `PARTIAL`.
 4. **"Rent X for N minutes."**
    1. `list_resources` to find X.
    2. `reserve_resource` with a new `requestId` (reuse the same `requestId` only to retry the same request).
@@ -86,7 +104,10 @@ Only `mock` counts as settled. A payment intent, a signed payment or a submitted
    5. Only after a yes: `activate_rental`.
    6. `get_composition` to show what was acquired.
 5. **"Have I paid? Is it confirmed?"** → `get_payment_evidence` → amount, evidence label in plain words, refund stage.
-6. **"Use it."** → `operate_device` with the full component path from the root, `<role>/<role>/<operation>`, for example `event/livestream/start_stream` or `ads/publish` (a bare `start_stream` is refused). `get_resource` lists the operations; the roles come from `get_composition`.
+6. **"Use it."**
+   1. Call `get_resource` for the rented resource. Its operations are the only authorized operation paths, already written from the root, for example `event/livestream/start_stream` or `ads/publish`.
+   2. Call `operate_device` with exactly one of those paths. A bare `start_stream`, or a path that is not listed, is refused (`UNSUPPORTED_OPERATION`); do not guess.
+   3. If the operation fails, say so and quote the code.
 7. **"Provider X is down. What is affected?"** → `get_composition` → the nodes that are `UNKNOWN` or `STALE`, everything under them, and that the tree is `PARTIAL`. Do not guess the state of those nodes.
 8. **"Do I have refunds?"** → `list_rentals` with category `refund`, then `get_payment_evidence` per rental.
 9. **"I'm done."** → confirm with the user (releasing ends the rental early, with no refund) → `release_rental` → `get_composition` → confirm every level is `ENDED` and every release obligation is `done`; name any that are not.

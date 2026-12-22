@@ -1,8 +1,10 @@
 {
   "notice": "Recorded real sessions. The conversation was sent to Anthropic (Claude Code) and OpenAI (Codex). PAYG ran in MOCK mode on 127.0.0.1: payments are simulated, nothing was sent to a blockchain.",
-  "recordedAt": "2026-12-22T07:10:57.025Z",
+  "recordedAt": "2026-12-22T14:16:33.059Z",
   "plugin": "payg-rentals@payg-local",
   "approvals": "tools pre-approved on the command line for this non-interactive recording; payment decisions stay with PAYG's policy and guarded signer",
+  "checks": "per turn: dashboardConsistent (the agent's last get_composition equals the dashboard read right after the turn), provider counts vs the tree, operate_device paths authorized and successful, MOCK named whenever money is mentioned",
+  "problems": [],
   "sessions": {
     "claude-code": [
       {
@@ -20,8 +22,21 @@
             "ok": true
           }
         ],
-        "answer": "**What you can rent (MOCK, simulated)**\n\n- **Event production package + advertising distribution** (`campaign-01`) — a composite-of-composite media campaign bundling an event package (venue, AV, livestream) plus an ads slot. 180 seconds for 200000 (0.2 units, MOCK). Available now.\n\n**What you're renting right now**\n\nNothing. Your rentals list is empty across all states (no active, pending, ended, or refund items).\n\nWant me to reserve `campaign-01` for you?",
-        "seconds": 12,
+        "answer": "**What you can rent** (MOCK mode — payments are simulated):\n\n- **Event production package + advertising distribution** (`campaign-01`) — a composite-of-composite media campaign. 180 seconds for **0.2 (MOCK)**. Exclusive, available now. Bundles an event package (venue, AV, livestream) plus ads distribution.\n\n**What you're renting right now:** nothing — no rentals in any category (active, pending, ended, refund, refused, unknown).\n\nWant me to reserve `campaign-01`?",
+        "seconds": 17,
+        "checks": {
+          "dashboardConsistent": "n/a",
+          "providerCounts": {
+            "claimed": [],
+            "ok": true
+          },
+          "operations": {
+            "paths": [],
+            "ok": true
+          },
+          "mockDisclosed": true,
+          "problems": []
+        },
         "screenshot": "claude-code-1-catalog.png"
       },
       {
@@ -29,9 +44,14 @@
         "prompt": "Rent the media campaign (campaign-01) for 3 minutes. I confirm the MOCK payment: reserve it and activate it right away.",
         "toolCalls": [
           {
+            "tool": "get_policy",
+            "args": {},
+            "ok": true
+          },
+          {
             "tool": "reserve_resource",
             "args": {
-              "requestId": "req-campaign01-3min-01",
+              "requestId": "campaign-01-rent-20261222-001",
               "resourceId": "campaign-01",
               "durationSec": 180
             },
@@ -40,20 +60,37 @@
           {
             "tool": "activate_rental",
             "args": {
-              "rentalId": "rnt_bfa7b0d2-f037-44bf-9607-d233c81ba164"
+              "rentalId": "rnt_64ff77f6-1847-417a-a0fd-bf328c7312a4"
             },
             "ok": true
           },
           {
             "tool": "get_composition",
             "args": {
-              "rentalId": "rnt_bfa7b0d2-f037-44bf-9607-d233c81ba164"
+              "rentalId": "rnt_64ff77f6-1847-417a-a0fd-bf328c7312a4"
             },
             "ok": true
           }
         ],
-        "answer": "**Active — campaign-01** (MOCK, simulated)\n\n- Rental ID: `rnt_bfa7b0d2…`\n- Paid: 0.2 (MOCK, confirmed). Status ACTIVE, read LIVE.\n- Hold until activation: used. Exclusive until ~3 min from activation.\n\n**Composition (all ACQUIRED, ACTIVE, LIVE, payment confirmed):**\n- `event` (composite — event-package-01)\n  - `event/venue` — room-01\n  - `event/av` — room-01\n  - `event/livestream` — stream-slot-01\n- `ads` — ad-slot-01\n\nNo release obligations open yet. Ready to operate (e.g. `event/venue/unlock`, `event/livestream/start_stream`, `ads/publish`). Tell me what to run.",
-        "seconds": 16,
+        "answer": "**Rented campaign-01 for 180 seconds — paid 0.2 (MOCK, simulated, confirmed).**\n\nRental `rnt_64ff77f6…` is **ACTIVE** (LIVE), complete tree. Composition:\n\n- **campaign-01** (composite, root) — ACTIVE\n  - **event** (composite package) — ACTIVE\n    - event/venue (primitive, room-01) — ACTIVE\n    - event/av (primitive, room-01) — ACTIVE\n    - event/livestream (primitive, stream-slot-01) — ACTIVE\n  - **ads** (primitive, ad-slot-01) — ACTIVE\n\n6 providers total: 2 composite packages (campaign, event) and 4 independent primitive providers (venue, AV, livestream, ads). 4 of 4 leaves active, all payments confirmed (MOCK), no release obligations open yet.\n\nWant me to run any of the operations (e.g. `event/livestream/start_stream`, `ads/publish`)?",
+        "seconds": 32,
+        "checks": {
+          "dashboardConsistent": true,
+          "providerCounts": {
+            "claimed": [
+              "6 providers (expected 6)",
+              "2 composite packages (expected 2)",
+              "4 independent primitive providers (expected 4)"
+            ],
+            "ok": true
+          },
+          "operations": {
+            "paths": [],
+            "ok": true
+          },
+          "mockDisclosed": true,
+          "problems": []
+        },
         "screenshot": "claude-code-2-rent.png"
       },
       {
@@ -63,28 +100,46 @@
           {
             "tool": "get_composition",
             "args": {
-              "rentalId": "rnt_bfa7b0d2-f037-44bf-9607-d233c81ba164"
+              "rentalId": "rnt_64ff77f6-1847-417a-a0fd-bf328c7312a4"
             },
             "ok": true
           },
           {
             "tool": "get_payment_evidence",
             "args": {
-              "rentalId": "rnt_bfa7b0d2-f037-44bf-9607-d233c81ba164"
+              "rentalId": "rnt_64ff77f6-1847-417a-a0fd-bf328c7312a4"
             },
             "ok": true
           },
           {
             "tool": "operate_device",
             "args": {
-              "rentalId": "rnt_bfa7b0d2-f037-44bf-9607-d233c81ba164",
+              "rentalId": "rnt_64ff77f6-1847-417a-a0fd-bf328c7312a4",
               "operation": "event/livestream/start_stream"
             },
             "ok": true
           }
         ],
-        "answer": "**Inside your rental** (composite-of-composite, all LIVE, all ACQUIRED, all paid confirmed MOCK)\n\nRoot: **campaign-01** (media campaign) — provider A\n- **event** → event-package-01 — provider B (composite)\n  - **event/venue** → room-01 — provider C\n  - **event/av** → room-01 (AV service) — provider D\n  - **event/livestream** → stream-slot-01 — provider E\n- **ads** → ad-slot-01 — provider F\n\nSix independent providers in total (one per node above). Every declared component is ACQUIRED, every node is ACTIVE/LIVE, no release obligations open yet.\n\n**Payment**: 0.2 (MOCK, simulated) — settled, label `mock`, provider evidence `mock` / `simulated_confirmed`. Confirmed. No real blockchain tx, no explorer link.\n\n**Livestream started** ✓ — `event/livestream/start_stream` returned vpp 3.13, 1001.2 Hz, channel 1.",
-        "seconds": 16,
+        "answer": "**Composition** (LIVE, complete):\n\n- **campaign-01** (composite root, ACTIVE)\n  - **event** package (composite, ACTIVE)\n    - event/venue — primitive (room-01), ACTIVE, acquired\n    - event/av — primitive (room-01), ACTIVE, acquired\n    - event/livestream — primitive (stream-slot-01), ACTIVE, acquired\n  - **ads** — primitive (ad-slot-01), ACTIVE, acquired\n\n**Independent providers (primitives): 4** — venue, AV, livestream, ads. Plus 2 composite packages (campaign, event) = 6 providers total, 0 unidentified. All 4 leaves acquired and active.\n\n**Payment:** 0.2 (MOCK, simulated) — **settled (MOCK, confirmed)**. Evidence label `mock` on both your journal and the provider's record. No refund due.\n\n**Livestream started.** Operation `event/livestream/start_stream` returned OK: vpp 3.2, 999.74 Hz, channel 1.",
+        "seconds": 18,
+        "checks": {
+          "dashboardConsistent": true,
+          "providerCounts": {
+            "claimed": [
+              "2 composite packages (expected 2)",
+              "6 providers (expected 6)"
+            ],
+            "ok": true
+          },
+          "operations": {
+            "paths": [
+              "event/livestream/start_stream"
+            ],
+            "ok": true
+          },
+          "mockDisclosed": true,
+          "problems": []
+        },
         "screenshot": "claude-code-3-explain-and-use.png"
       },
       {
@@ -94,20 +149,33 @@
           {
             "tool": "release_rental",
             "args": {
-              "rentalId": "rnt_bfa7b0d2-f037-44bf-9607-d233c81ba164"
+              "rentalId": "rnt_64ff77f6-1847-417a-a0fd-bf328c7312a4"
             },
             "ok": true
           },
           {
             "tool": "get_composition",
             "args": {
-              "rentalId": "rnt_bfa7b0d2-f037-44bf-9607-d233c81ba164"
+              "rentalId": "rnt_64ff77f6-1847-417a-a0fd-bf328c7312a4"
             },
             "ok": true
           }
         ],
-        "answer": "Released. Every level reads ENDED (LIVE):\n\n- **campaign-01** — ENDED. Release obligations: `event` done ✓ (evidence recorded), `ads` done ✓\n- **event** — ENDED. `venue` done ✓, `av` done ✓, `livestream` done ✓\n- **event/venue**, **event/av**, **event/livestream**, **ads** — all ENDED\n\nNo refund (policy is `none`). Nothing outstanding.",
-        "seconds": 12,
+        "answer": "**Released cleanly.** Every level is ENDED (LIVE, complete):\n\n- campaign-01 (root) — ENDED · obligations: event `done` (evidence recorded), ads `done` (evidence recorded)\n- event — ENDED · obligations: venue `done`, av `done`, livestream `done` (all with evidence)\n- event/venue, event/av, event/livestream, ads — all ENDED (primitives, no own obligations)\n\n0 of 4 leaves still active, no refund (release policy is `none`).",
+        "seconds": 17,
+        "checks": {
+          "dashboardConsistent": true,
+          "providerCounts": {
+            "claimed": [],
+            "ok": true
+          },
+          "operations": {
+            "paths": [],
+            "ok": true
+          },
+          "mockDisclosed": true,
+          "problems": []
+        },
         "screenshot": "claude-code-4-release.png"
       },
       {
@@ -117,13 +185,26 @@
           {
             "tool": "get_composition",
             "args": {
-              "rentalId": "rnt_bfa7b0d2-f037-44bf-9607-d233c81ba164"
+              "rentalId": "rnt_64ff77f6-1847-417a-a0fd-bf328c7312a4"
             },
             "ok": true
           }
         ],
-        "answer": "The tree is incomplete (`PARTIAL`): the livestream provider did not answer (`DOWNSTREAM_UNAVAILABLE`).\n\n**What PAYG shows now:**\n- **campaign-01** (root) — ENDED, read LIVE, but marked PARTIAL because something underneath could not be read\n- **event** — ENDED LIVE, also PARTIAL for the same reason\n- **event/venue** — ENDED, LIVE ✓\n- **event/av** — ENDED, LIVE ✓\n- **event/livestream** — **UNKNOWN**, freshness STALE. Last seen as ACTIVE (that reading is from before the outage); current state is not known. PAYG won't claim it's active or ended now.\n- **ads** — ENDED, LIVE ✓\n\n**What cannot be confirmed:** the livestream component's current state. Everything under its provider (none here — it's a leaf) is affected. Release obligations stored before the outage still read `done` with evidence, so the release itself was already recorded; it's only the live state check that PAYG can't verify right now.\n\nPayment: still confirmed (MOCK). No change there.",
-        "seconds": 15,
+        "answer": "The tree is now **PARTIAL** — one node could not be read.\n\n**Affected (cannot confirm now):**\n- **event/livestream** (primitive, stream-slot-01) — freshness **STALE**, status **UNKNOWN** (reason: `DOWNSTREAM_UNAVAILABLE`). Last seen as **ACTIVE**, but that observation is stale and PAYG won't claim it's active now. Its parent `event` and the root `campaign-01` are marked `PARTIAL` because this leaf is unreadable.\n\n**Still confirmable (LIVE):**\n- root campaign-01 — ENDED (release obligations event `done`, ads `done`, both with evidence)\n- event package — ENDED\n- event/venue — ENDED\n- event/av — ENDED\n- ads — ENDED\n\n**On your release:** the release obligations recorded earlier (including livestream `done`, evidence recorded) still stand — those were observed before the provider went down. But PAYG can't currently re-verify the livestream provider's own state; try again once it's back up.",
+        "seconds": 17,
+        "checks": {
+          "dashboardConsistent": true,
+          "providerCounts": {
+            "claimed": [],
+            "ok": true
+          },
+          "operations": {
+            "paths": [],
+            "ok": true
+          },
+          "mockDisclosed": true,
+          "problems": []
+        },
         "screenshot": "claude-code-5-outage.png"
       }
     ],
@@ -133,18 +214,33 @@
         "prompt": "What can I rent with PAYG, and what am I renting right now?",
         "toolCalls": [
           {
-            "tool": "list_rentals",
+            "tool": "list_resources",
             "args": {},
             "ok": true
           },
           {
-            "tool": "list_resources",
-            "args": {},
+            "tool": "list_rentals",
+            "args": {
+              "limit": 50
+            },
             "ok": true
           }
         ],
-        "answer": "**Available to rent:** Event production package + advertising distribution (`campaign-01`), available now for 3 minutes at **200,000 units (MOCK, simulated payment)**. It includes event production and advertising operations.\n\n**Your rentals:** Nothing active right now. Your one listed rental has **ended**; it was released early.",
-        "seconds": 18,
+        "answer": "**Available to rent:** One media campaign package, `campaign-01`, currently available. It runs for 180 seconds and costs **200,000 units (MOCK, simulated)**. The package includes event production and advertising distribution.\n\n**Renting now:** Nothing. Your only listed rental is **ended**; it was released, and its status was read live.",
+        "seconds": 17,
+        "checks": {
+          "dashboardConsistent": "n/a",
+          "providerCounts": {
+            "claimed": [],
+            "ok": true
+          },
+          "operations": {
+            "paths": [],
+            "ok": true
+          },
+          "mockDisclosed": true,
+          "problems": []
+        },
         "screenshot": "codex-1-catalog.png"
       },
       {
@@ -154,34 +250,46 @@
           {
             "tool": "reserve_resource",
             "args": {
+              "resourceId": "campaign-01",
               "durationSec": 180,
-              "requestId": "req-campaign01-180s-20261222-01",
-              "resourceId": "campaign-01"
+              "requestId": "campaign-01-rent-20261222-002"
             },
-            "ok": true
-          },
-          {
-            "tool": "get_policy",
-            "args": {},
             "ok": true
           },
           {
             "tool": "activate_rental",
             "args": {
-              "rentalId": "rnt_32665aba-d734-4d74-9fda-e5ea5da7bcee"
+              "rentalId": "rnt_390cd88b-9459-4ee8-82ce-d8c88a0cc6c2"
             },
             "ok": true
           },
           {
             "tool": "get_composition",
             "args": {
-              "rentalId": "rnt_32665aba-d734-4d74-9fda-e5ea5da7bcee"
+              "rentalId": "rnt_390cd88b-9459-4ee8-82ce-d8c88a0cc6c2"
             },
             "ok": true
           }
         ],
-        "answer": "`campaign-01` is active for the 3-minute rental. The **200,000-unit payment is MOCK (simulated)**, and the provider status check found all four components active: venue, AV, livestream, and advertising.",
-        "seconds": 27,
+        "answer": "The media campaign is **active** for 3 minutes. The **200,000 unit payment is confirmed (MOCK, simulated)**.\n\nPAYG acquired the full package: the event package (venue, AV, and livestream) plus the ads slot. All **4 resource leaves** are active, across **6 providers**: 2 composite packages and 4 independent providers. The composition is complete and was read live.",
+        "seconds": 28,
+        "checks": {
+          "dashboardConsistent": true,
+          "providerCounts": {
+            "claimed": [
+              "6 providers (expected 6)",
+              "2 composite packages (expected 2)",
+              "4 independent providers (expected 4)"
+            ],
+            "ok": true
+          },
+          "operations": {
+            "paths": [],
+            "ok": true
+          },
+          "mockDisclosed": true,
+          "problems": []
+        },
         "screenshot": "codex-2-rent.png"
       },
       {
@@ -191,29 +299,45 @@
           {
             "tool": "get_payment_evidence",
             "args": {
-              "rentalId": "rnt_32665aba-d734-4d74-9fda-e5ea5da7bcee"
+              "rentalId": "rnt_390cd88b-9459-4ee8-82ce-d8c88a0cc6c2"
             },
             "ok": true
           },
           {
             "tool": "get_composition",
             "args": {
-              "rentalId": "rnt_32665aba-d734-4d74-9fda-e5ea5da7bcee"
+              "rentalId": "rnt_390cd88b-9459-4ee8-82ce-d8c88a0cc6c2"
             },
             "ok": true
           },
           {
             "tool": "operate_device",
             "args": {
-              "operation": "start_stream",
-              "rentalId": "rnt_32665aba-d734-4d74-9fda-e5ea5da7bcee"
+              "rentalId": "rnt_390cd88b-9459-4ee8-82ce-d8c88a0cc6c2",
+              "operation": "event/livestream/start_stream"
             },
-            "ok": false,
-            "code": "UNSUPPORTED_OPERATION"
+            "ok": true
           }
         ],
-        "answer": "The rental contains two composites: an event package and an advertising slot. The event package includes a venue, AV, and livestream slot. **All four components are acquired and were live and active** when I checked.\n\nThe **200,000-unit payment is confirmed (MOCK, simulated)**. No real funds or blockchain transaction were involved.\n\nI tried to start the livestream, but the device refused with `UNSUPPORTED_OPERATION`. The rental’s livestream component is acquired; the start command did not succeed.",
-        "seconds": 21,
+        "answer": "The rental contains an **event package** (a composite) with venue, AV, and livestream, plus an **ads slot**. All four resource leaves are acquired and active; the composition is complete and was read live.\n\nThe four independent providers are the venue, AV, livestream, and ads providers. The **200,000 unit payment is confirmed (MOCK, simulated)**.\n\nThe livestream started successfully.",
+        "seconds": 19,
+        "checks": {
+          "dashboardConsistent": true,
+          "providerCounts": {
+            "claimed": [
+              "four independent providers (expected 4)"
+            ],
+            "ok": true
+          },
+          "operations": {
+            "paths": [
+              "event/livestream/start_stream"
+            ],
+            "ok": true
+          },
+          "mockDisclosed": true,
+          "problems": []
+        },
         "screenshot": "codex-3-explain-and-use.png"
       },
       {
@@ -223,20 +347,33 @@
           {
             "tool": "release_rental",
             "args": {
-              "rentalId": "rnt_32665aba-d734-4d74-9fda-e5ea5da7bcee"
+              "rentalId": "rnt_390cd88b-9459-4ee8-82ce-d8c88a0cc6c2"
             },
             "ok": true
           },
           {
             "tool": "get_composition",
             "args": {
-              "rentalId": "rnt_32665aba-d734-4d74-9fda-e5ea5da7bcee"
+              "rentalId": "rnt_390cd88b-9459-4ee8-82ce-d8c88a0cc6c2"
             },
             "ok": true
           }
         ],
-        "answer": "The rental is **ended**, and all four components are also **ended**: venue, AV, livestream, and advertising. Every release obligation is marked done, with evidence recorded; the tree is complete and live-checked.\n\nThere is no refund.",
-        "seconds": 17,
+        "answer": "The rental is **ended**. All four resource leaves—venue, AV, livestream, and ads—are ended, and every release obligation is marked **done** with evidence recorded. The composition is complete and was read live.",
+        "seconds": 18,
+        "checks": {
+          "dashboardConsistent": true,
+          "providerCounts": {
+            "claimed": [],
+            "ok": true
+          },
+          "operations": {
+            "paths": [],
+            "ok": true
+          },
+          "mockDisclosed": true,
+          "problems": []
+        },
         "screenshot": "codex-4-release.png"
       },
       {
@@ -246,13 +383,26 @@
           {
             "tool": "get_composition",
             "args": {
-              "rentalId": "rnt_32665aba-d734-4d74-9fda-e5ea5da7bcee"
+              "rentalId": "rnt_390cd88b-9459-4ee8-82ce-d8c88a0cc6c2"
             },
             "ok": true
           }
         ],
-        "answer": "PAYG shows the campaign rental as **ended** and its status check as **live**. The tree is **partial** because the livestream provider didn’t respond.\n\n- **Livestream (`event/livestream`):** status is **unknown**; its last observed status was active. PAYG cannot confirm its current status or release state.\n- **Venue, AV, advertising, and the campaign/event package:** all show **ended** with live provider checks.\n- The livestream’s release obligation is marked done with evidence recorded, but its current provider state could not be checked.",
-        "seconds": 12,
+        "answer": "PAYG shows the campaign rental as **ended**. The overall composition is **partial** because the livestream provider didn’t answer.\n\n- The livestream (`event/livestream`) is **stale**: its last observed status was **ACTIVE**, but PAYG can’t confirm its current status. The provider reported `DOWNSTREAM_UNAVAILABLE`.\n- Venue, AV, and ads are **live** and show as ended.\n- All four components are recorded as acquired. PAYG reports **1 component not currently confirmed**: the livestream.",
+        "seconds": 13,
+        "checks": {
+          "dashboardConsistent": true,
+          "providerCounts": {
+            "claimed": [],
+            "ok": true
+          },
+          "operations": {
+            "paths": [],
+            "ok": true
+          },
+          "mockDisclosed": true,
+          "problems": []
+        },
         "screenshot": "codex-5-outage.png"
       }
     ]

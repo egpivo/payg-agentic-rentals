@@ -78,12 +78,15 @@ interface ToolCall {
   args: unknown;
   ok: boolean | null;
   code?: string;
+  /** Raw tool result text; used for the checks, never written to the recording. */
+  raw?: string;
 }
 interface Turn {
   id: string;
   prompt: string;
   toolCalls: ToolCall[];
   answer: string;
+  checks?: TurnChecks;
   seconds?: number;
   screenshot?: string;
 }
@@ -129,7 +132,7 @@ function claudeTurn(cwd: string, prompt: string, session: string | null): { turn
         const c = b.type === "tool_result" ? calls.get(b.tool_use_id) : undefined;
         if (!c) continue;
         const text = Array.isArray(b.content) ? b.content.map((x: any) => x.text ?? "").join("") : String(b.content ?? "");
-        Object.assign(c, summarize(text));
+        Object.assign(c, summarize(text), { raw: text });
       }
     if (m.type === "result") answer = m.result ?? "";
   }
@@ -160,7 +163,7 @@ function codexTurn(cwd: string, prompt: string, thread: string | null): { turn: 
     if (e.type !== "item.completed" || !it) continue;
     if (it.type === "mcp_tool_call" && it.server === "payg-rental") {
       const text = (it.result?.content ?? []).map((x: any) => x.text ?? "").join("");
-      calls.push({ tool: it.tool, args: it.arguments, ...summarize(text) });
+      calls.push({ tool: it.tool, args: it.arguments, ...summarize(text), raw: text });
     }
     if (it.type === "agent_message") answers.push(it.text);
   }
@@ -180,6 +183,122 @@ const scrub = (s: string) =>
     .replaceAll(tmpdir(), "<tmp>")
     .replace(/\/private\/tmp\/[^\s"'`)]+/g, "<tmp-path>")
     .replace(/\/Users\/[^/\s"'`)]+/g, "~");
+
+interface TurnChecks {
+  /** The agent's last get_composition equals the dashboard's composition read right after the turn. */
+  dashboardConsistent: boolean | "n/a";
+  /** Provider counts in the answer match the tree (total, composite, independent/primitive). */
+  providerCounts: { claimed: string[]; ok: boolean };
+  /** Every operate_device call used an authorized path (listed by the resource) and succeeded. */
+  operations: { paths: string[]; ok: boolean };
+  /** Money is only mentioned together with MOCK. */
+  mockDisclosed: boolean;
+  problems: string[];
+}
+
+const parse = (raw?: string) => {
+  try {
+    return raw ? JSON.parse(raw) : null;
+  } catch {
+    return null;
+  }
+};
+const callByTool = (turn: Turn, tool: string) => [...turn.toolCalls].reverse().find((c) => c.tool === tool && c.ok)?.raw;
+/** Every operation path any listed resource authorizes (list_resources items or one get_resource). */
+const operationsOf = (data: any): string[] => {
+  const items = Array.isArray(data)
+    ? data
+    : Array.isArray(data?.items)
+      ? data.items
+      : Array.isArray(data?.resources)
+        ? data.resources
+        : data
+          ? [data]
+          : [];
+  return items.flatMap((r: any) => (Array.isArray(r?.operations) ? r.operations : []));
+};
+/** The catalog as the customer's MCP reports it, read once through the launcher-free provider API. */
+async function resourcesOf(p: Awaited<ReturnType<typeof startPayg>>) {
+  const r = await fetch(`${p.profiles.demo.providerUrl.replace(/\/$/, "")}/resources`);
+  return r.ok ? await r.json() : null;
+}
+const walkTree = (n: any, out: any[] = []) => {
+  out.push(n);
+  for (const c of n.children ?? []) walkTree(c, out);
+  return out;
+};
+/** The fields a person reads on the dashboard and in the answer, per node. */
+const shape = (root: any) =>
+  walkTree(root).map((n) => `${n.path || "(root)"}|${n.kind}|${n.acquisition}|${n.rentalStatus}|${n.freshness}|${n.completeness}`);
+const WORDS: Record<string, number> = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8 };
+
+function checkTurn(turn: Turn, truth: any | null, operations: string[]): TurnChecks {
+  const problems: string[] = [];
+  // Dashboard consistency (same rental, same moment as far as two reads allow).
+  const lastComp = [...turn.toolCalls].reverse().find((c) => c.tool === "get_composition" && c.ok)?.raw;
+  let dashboardConsistent: boolean | "n/a" = "n/a";
+  const agentComp = parse(lastComp)?.data;
+  if (agentComp && truth && agentComp.rentalId === truth.rentalId) {
+    dashboardConsistent = JSON.stringify(shape(agentComp.root)) === JSON.stringify(shape(truth.root));
+    if (!dashboardConsistent) problems.push("agent's composition differs from the dashboard");
+  }
+  // Provider counts.
+  const claimed: string[] = [];
+  if (truth) {
+    const nodes = walkTree(truth.root);
+    const ids = new Set(nodes.map((n) => n.providerId).filter(Boolean));
+    const composite = new Set(
+      nodes
+        .filter((n) => n.kind === "composite")
+        .map((n) => n.providerId)
+        .filter(Boolean),
+    ).size;
+    const primitive = new Set(
+      nodes
+        .filter((n) => n.kind === "primitive")
+        .map((n) => n.providerId)
+        .filter(Boolean),
+    ).size;
+    // summary.providers (which the agent is told to quote) must agree with the nodes, recounted here.
+    const sp = truth.summary?.providers;
+    if (sp && (sp.total !== ids.size || sp.composite !== composite || sp.primitive !== primitive))
+      problems.push("summary.providers disagrees with the tree");
+    const re =
+      /\b(\d+|one|two|three|four|five|six|seven|eight)\s+(?:\*\*)?(distinct\s+|different\s+|independent\s+|primitive\s+|independent primitive\s+|composite\s+)?(?:\*\*)?(providers?|composites?|composite packages?|packages?)\b/gi;
+    for (const m of turn.answer.matchAll(re)) {
+      const n = /\d/.test(m[1]) ? Number(m[1]) : WORDS[m[1].toLowerCase()];
+      const q = (m[2] ?? "").trim().toLowerCase();
+      const noun = m[3].toLowerCase();
+      const expected =
+        noun.startsWith("composite") || noun.startsWith("package") || q === "composite"
+          ? composite
+          : q.includes("independent") || q.includes("primitive")
+            ? primitive
+            : ids.size;
+      claimed.push(`${m[0]} (expected ${expected})`);
+      if (n !== expected) problems.push(`count "${m[0]}" but the tree has ${expected}`);
+    }
+  }
+  // Operations.
+  const ops = turn.toolCalls.filter((c) => c.tool === "operate_device");
+  const paths = ops.map((c) => String((c.args as any)?.operation));
+  const opsOk = ops.every((c, i) => c.ok === true && operations.includes(paths[i]));
+  if (!opsOk) problems.push(`operation not authorized or failed: ${paths.join(", ")}`);
+  // MOCK disclosure.
+  // "No refund" mentions no money; any other payment word, price or amount must come with MOCK.
+  const money = /\b(paid|payment|price|cost|costs|settled|settlement|refund(?:ed)?)\b|\b0\.2\b|200,?000/i.test(
+    turn.answer.replace(/\bno refund\b[^.\n]*/gi, ""),
+  );
+  const mockDisclosed = !money || /MOCK|simulated/i.test(turn.answer);
+  if (!mockDisclosed) problems.push("mentions money without MOCK");
+  return {
+    dashboardConsistent,
+    providerCounts: { claimed, ok: !problems.some((p) => p.startsWith("count")) },
+    operations: { paths, ok: opsOk },
+    mockDisclosed,
+    problems,
+  };
+}
 
 async function main() {
   mkdirSync(OUT, { recursive: true });
@@ -206,6 +325,7 @@ async function main() {
     for (const client of ["claude-code", "codex"] as const) {
       const turns: Turn[] = [];
       let session: string | null = null;
+      let authorizedOps: string[] = operationsOf(await resourcesOf(p));
       for (const t of TURNS) {
         if (t.before === "kill") await p.t.killPrimitive(victim);
         if (t.before === "restore") await p.t.restorePrimitive(victim);
@@ -214,6 +334,14 @@ async function main() {
           client === "claude-code" ? claudeTurn(cwd, t.prompt, session) : codexTurn(cwd, t.prompt, session);
         session = r.session;
         const turn: Turn = { id: t.id, prompt: t.prompt, ...r.turn, seconds: Math.round((Date.now() - started) / 1000) };
+        // Ground truth for the checks: the dashboard's own view of the newest rental, read right now.
+        const dash = p.dashboard.url.replace(/\/$/, "");
+        const list = (await (await fetch(`${dash}/api/rentals`)).json()) as any;
+        const newest = list.ok ? list.data.items[0] : undefined;
+        const truth = newest ? ((await (await fetch(`${dash}/api/rentals/${newest.rentalId}/composition`)).json()) as any).data : null;
+        const res = parse(callByTool(turn, "list_resources") ?? callByTool(turn, "get_resource"));
+        if (res) authorizedOps = operationsOf(res.data);
+        turn.checks = checkTurn(turn, truth, authorizedOps);
         if (t.shot) {
           // Show the newest rental's tree (the list is sorted newest first), as a user would.
           await page.click('[data-testid="refresh"]').catch(() => {});
@@ -257,6 +385,11 @@ async function main() {
     rmSync(cwd, { recursive: true, force: true });
   }
 
+  // Raw tool results were only needed for the checks; the recording keeps ids, states and codes.
+  for (const turns of Object.values(sessions)) for (const t of turns) for (const c of t.toolCalls) delete c.raw;
+  const problems = Object.entries(sessions).flatMap(([client, turns]) =>
+    turns.flatMap((t) => (t.checks?.problems ?? []).map((x) => `${client} ${t.id}: ${x}`)),
+  );
   const record = {
     notice:
       "Recorded real sessions. The conversation was sent to Anthropic (Claude Code) and OpenAI (Codex). " +
@@ -265,6 +398,9 @@ async function main() {
     plugin: "payg-rentals@payg-local",
     approvals:
       "tools pre-approved on the command line for this non-interactive recording; payment decisions stay with PAYG's policy and guarded signer",
+    checks:
+      "per turn: dashboardConsistent (the agent's last get_composition equals the dashboard read right after the turn), provider counts vs the tree, operate_device paths authorized and successful, MOCK named whenever money is mentioned",
+    problems,
     sessions,
   };
   const json = scrub(JSON.stringify(record, null, 2));
@@ -292,13 +428,16 @@ async function main() {
           .split("\n")
           .map((l) => (l ? `> ${l}` : ">")),
         "",
+        `**Checks:** dashboard ${t.checks?.dashboardConsistent === "n/a" ? "n/a (no tree read)" : t.checks?.dashboardConsistent ? "consistent" : "DIFFERENT"} · counts ${t.checks?.providerCounts.claimed.length ? (t.checks.providerCounts.ok ? "correct" : "WRONG") : "none stated"} · operations ${t.checks?.operations.paths.length ? (t.checks.operations.ok ? t.checks.operations.paths.join(", ") : "FAILED") : "none"} · MOCK ${t.checks?.mockDisclosed ? "ok" : "MISSING"}`,
+        "",
         ...(t.screenshot ? [`![dashboard after ${t.id}](${t.screenshot})`, ""] : []),
       ]),
     ]),
   ].join("\n");
   assert.deepEqual(scanArtifact(md), [], "secret scan of the markdown");
   writeFileSync(join(OUT, "README.md"), md);
-  process.stdout.write(`${JSON.stringify({ event: "demo_agent.done", out: scrub(OUT) })}\n`);
+  process.stdout.write(`${JSON.stringify({ event: "demo_agent.done", out: scrub(OUT), problems })}\n`);
+  if (problems.length) process.exitCode = 1;
 }
 
 await main();

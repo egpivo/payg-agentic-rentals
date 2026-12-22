@@ -413,6 +413,9 @@ export async function runIntegrationCheck() {
     const active = await views();
     same(active, "active");
     assert.deepEqual(await counters(), before, "reads through both clients and the dashboard change nothing");
+    // Provider counts are computed by PAYG (summary.providers), identical in both clients and the dashboard.
+    for (const v of [active.claude.comp, active.codex.comp, active.dashboard.comp])
+      assert.deepEqual(v.data.summary.providers, { total: 6, composite: 2, primitive: 4, unidentified: 0 });
     const ev = active.claude.pay.data;
     assert.ok(JSON.stringify(ev).includes('"mock"'), "MOCK evidence label");
     examples.active = { composition: active.claude.comp, payments: active.claude.pay };

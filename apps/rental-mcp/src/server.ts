@@ -177,7 +177,12 @@ export function createMcpServer(
             rentalId: z.string(),
             root: CompositionNodeSchema,
             refund: RefundView.nullable(),
-            summary: z.object({ leaves: z.number(), activeLive: z.number(), notConfirmed: z.number() }),
+            summary: z.object({
+              leaves: z.number(),
+              activeLive: z.number(),
+              notConfirmed: z.number(),
+              providers: z.object({ total: z.number(), composite: z.number(), primitive: z.number(), unidentified: z.number() }),
+            }),
           }),
         ),
         annotations: RO,

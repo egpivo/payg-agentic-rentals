@@ -82,11 +82,15 @@ Codex ───────┘   skill (how to explain states)   │
 - **When PAYG is not running** (or a profile fails a check), the launcher offers a single tool, `get_setup_status`, that tells the agent why and what to do. No rental is touched.
 - **Other MCP clients** can use the same launcher: `node integrations/payg-rentals/bin/payg.mjs mcp` over stdio. Hosted clients (ChatGPT, Grok) need a remote MCP endpoint with authentication; that is a later phase.
 
+## Hold expiry evidence
+
+`npm run demo:holds` reserves the media campaign through the launcher without paying, checks that the holds nest at every level, waits for the 120 s hold to run out, and checks that every level expired and was released, that nothing was paid, signed or settled, and that the resource can be reserved again (`docs/demo/agent/p1c-holds-run.json`).
+
 ## Recorded sessions
 
 `docs/demo/agent/` holds one recorded Claude Code session and one Codex session, with a dashboard screenshot after each step. They were recorded with `PAYG_RECORD_REAL_AGENTS=1 npm run demo:agent`.
 
-**Data notice:** recording sends the conversation (prompts, tool results and answers) to Anthropic and OpenAI. PAYG data is MOCK and stays on 127.0.0.1. The recordings are scrubbed of local paths and scanned for secrets. For the non-interactive recording the PAYG tools are pre-approved on the command line. For Codex, the plugin is installed into your Codex config for the recording and removed afterwards, if it was not already installed.
+**Data notice:** recording sends the conversation (prompts, tool results and answers) to Anthropic and OpenAI. PAYG data is MOCK and stays on 127.0.0.1. The recordings are scrubbed of local paths and scanned for secrets. Every turn is checked automatically, and the run fails on any problem: the agent's tree must match the dashboard read right after the turn, provider counts must match the tree, operations must be authorized paths that succeed, and MOCK must be named whenever money is mentioned. The results are in the transcript. For the non-interactive recording the PAYG tools are pre-approved on the command line. For Codex, the plugin is installed into your Codex config for the recording and removed afterwards, if it was not already installed.
 
 ## Tests
 
