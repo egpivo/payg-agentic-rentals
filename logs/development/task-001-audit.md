@@ -862,3 +862,7 @@ Owner review of PR #31: PASS WITH FIXES. Two findings fixed, nothing else change
 - **Malformed rentalId.** A `URIError` from `decodeURIComponent` is caught and returns 400 `BAD_REQUEST`. Before this fix the error escaped the request handler.
 - **Tests (real HTTP, in `apps/e2e/src/dashboard-check.ts`, gate B3):** HEAD on `/` and on `/api/policy` → 405; raw paths `/api/rentals/%E0%A4%A/composition` and `/api/rentals/%ZZ%/payments` → 400 with code `BAD_REQUEST`; a valid `/api/policy` afterwards → 200, and the dashboard process has not exited.
 - RentalReader, payment core and GuardedSigner untouched; no new dependencies; UI and polling unchanged.
+
+## 2026-12-22 — Task 011 Phase 1B merged (PR #31)
+
+Owner approved PR #31 at head `98dfd5c` with no further changes. Marked ready, merged with a merge commit as `2a19201`; main CI run 50942794657 passed. Roadmap row 011.1B set to MERGED. MOCK only; payment core and GuardedSigner unchanged; Gate E1 remains unauthorized. Next: Phase 1C (Claude Code plugin + Codex integration), to be planned and reviewed before implementation.
