@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>PAYG Rentals — local dashboard (MOCK)</title>
+    <link rel="stylesheet" href="/app.css" />
+    <script src="/app.js" defer></script>
+  </head>
+  <body>
+    <div class="mock-banner" data-testid="mock-banner" role="status">
+      <strong>MOCK</strong> — simulated payments. No blockchain transaction was made; there are no explorer links. Settlement
+      shown here is a local mock settlement, not on-chain evidence.
+    </div>
+    <header class="top">
+      <a class="brand" href="#/">PAYG Rentals</a>
+      <span class="sub">local, read-only dashboard</span>
+      <span class="spacer"></span>
+      <span class="refresh-state" data-testid="refresh-state">loading…</span>
+      <button type="button" data-testid="refresh" id="refresh">Refresh</button>
+    </header>
+    <div class="outdated" data-testid="outdated-banner" hidden></div>
+    <main id="view" data-testid="view"></main>
+    <footer class="foot">
+      Read-only: this page never pays, signs, activates, releases or changes the policy. Data refreshes every 5 s.
+    </footer>
+  </body>
+</html>

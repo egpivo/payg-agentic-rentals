@@ -107,3 +107,40 @@ One named exception is recorded in `testnet-signer.test.ts`: the Gate A2 rule "n
 - The subtree of an unreachable composite child is not expanded. It appears as one UNKNOWN/STALE node. Its declared components exist in the catalogue's nested manifests but are not shown.
 - A primitive root has `providerId: null` in the MCP, because the customer MCP knows the provider URL but no manifest identity.
 - MOCK only. TESTNET and MAINNET values pass through unchanged, but they are not exercised until Gate E1.
+
+## 7. Local dashboard (Task 011 Phase 1B)
+
+Start it with `npm run dashboard`. Use the same environment as the customer MCP (`PAYG_PAYMENT_MODE=mock`, `PAYG_PROVIDER_URL`, `PAYG_MCP_HOME`, plus `PAYG_MCP_CAPABILITY`/`PAYG_DEVICE_URL` as for the MCP), and optionally `PAYG_DASHBOARD_PORT` (default 8790). Open the URL printed in `dashboard.ready`.
+
+- **Data.** `apps/rental-mcp/src/dashboard/server.ts` is a thin layer over the same `RentalReader` that the MCP read tools use, with the same envelope:
+
+  | Dashboard route | MCP read tool |
+  |---|---|
+  | `/api/rentals` | `list_rentals` |
+  | `/api/rentals/:id/composition` | `get_composition` |
+  | `/api/rentals/:id/payments` | `get_payment_evidence` |
+  | `/api/policy` | `get_policy` |
+
+  The E2E check asserts that each route returns the same result as its MCP tool. The page (`public/app.js`) renders those fields as they are and derives no status of its own:
+  - ACTIVE is shown only for a LIVE node.
+  - "Settled" is shown only for the `mock` label.
+  - A STALE node reads "UNKNOWN — last seen X at T".
+  - A node that was declared but never acquired is shown as such.
+- **Refresh.**
+  - It polls every 5 s and never overlaps: while a refresh is running, the next one is queued rather than sent in parallel.
+  - Each refresh has a 4.5 s request timeout.
+  - A manual Refresh button is available.
+  - A failed refresh (network error, timeout, or a retryable error such as the provider being unreachable) keeps the last data and marks it **OUTDATED** in a banner and on every badge. While outdated, nothing is shown as plain LIVE.
+- **Security.**
+  - The dashboard binds to `127.0.0.1` only; any other host is refused at startup.
+  - Only GET is allowed; any other method, HEAD included, returns 405 (`Allow: GET`).
+  - A malformed percent-encoded rentalId returns 400 BAD_REQUEST; the process keeps running.
+  - The Host header must be `127.0.0.1:<port>` or `localhost:<port>`, otherwise 403. This guards against DNS rebinding.
+  - A cross-origin `Origin` returns 403, and no CORS headers are ever sent.
+  - Static files come from a fixed allow-list.
+  - Responses carry a strict CSP (`default-src 'none'`; scripts and styles only from the page itself), plus `no-store`, `nosniff`, no referrer and no framing.
+  - Every response body passes through the redactor.
+  - All page text is inserted with `textContent`; no HTML is ever built from data.
+  - The loopback-only network guard is installed.
+  - The home must already contain the MCP's store. The dashboard creates no files there.
+- **Checks.** `apps/e2e/test/p1b-dashboard.test.ts` and `npm run demo:dashboard` (screenshots in `docs/demo/dashboard/`) cover Gates B1–B4 and B6 on the real topology with headless Chromium. The browser is restricted to 127.0.0.1: any other request is aborted and recorded.

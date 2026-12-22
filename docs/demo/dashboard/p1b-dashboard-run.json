@@ -1,0 +1,475 @@
+{
+  "run": "p1b-dashboard-run",
+  "mode": "MOCK",
+  "gates": {
+    "B2 failure display (offline → UNKNOWN + PARTIAL; refresh failure → OUTDATED, last data kept)": "PASS",
+    "B1 live data (API == MCP tools; page follows activate → release without reload)": "PASS",
+    "B4 zero payment side effects (dashboard session)": "PASS",
+    "B6 rendering (Playwright: list, tree, MOCK banner, panels, expand/collapse, screenshots)": "PASS",
+    "B3 security (127.0.0.1 per OS, Host/Origin 403, GET only, no CORS, CSP, no secrets)": "PASS"
+  },
+  "screenshots": [
+    "./docs/demo/dashboard/1-rentals.png",
+    "./docs/demo/dashboard/2-rental-tree-active.png",
+    "./docs/demo/dashboard/3-provider-offline-partial.png",
+    "./docs/demo/dashboard/4-refresh-failed-outdated.png",
+    "./docs/demo/dashboard/5-after-release.png"
+  ],
+  "steps": [
+    {
+      "scenario": "dashboard",
+      "step": "tool:reserve_resource",
+      "args": {
+        "requestId": "p1b-dash-0001",
+        "resourceId": "campaign-01",
+        "durationSec": 180
+      },
+      "result": {
+        "ok": true,
+        "mode": "MOCK",
+        "data": {
+          "requestId": "p1b-dash-0001",
+          "rentalId": "rnt_a8c93cd8-bfad-4d85-b5da-d83bcf24b7bc",
+          "state": "HELD",
+          "amount": "200000",
+          "payTo": "JVCUISKBINAU2UCBJFDU4RKYIFGUKRCJIFBUCTKQIFEUOTSFLBA2EX5L4Y",
+          "asset": {
+            "network": "algorand:SGO1GKSzyE7IEPItTxCByw9x8FmnrCDe",
+            "asaId": "10458941",
+            "decimals": 6
+          },
+          "holdUntil": 1797862341,
+          "replayed": false
+        }
+      }
+    },
+    {
+      "scenario": "dashboard",
+      "step": "tool:activate_rental",
+      "args": {
+        "rentalId": "rnt_a8c93cd8-bfad-4d85-b5da-d83bcf24b7bc"
+      },
+      "result": {
+        "ok": true,
+        "mode": "MOCK",
+        "data": {
+          "rentalId": "rnt_a8c93cd8-bfad-4d85-b5da-d83bcf24b7bc",
+          "state": "ACTIVE",
+          "paymentId": "act-bc5c6a6062322fe2e91c330fd0fc9b51fe720d43",
+          "txId": "FRX4Q2UNOWEKMMA6HOBJLNIXPCQYKL2AFWSYNQLAUDNJVPNXPI4Q",
+          "accessToken": "stored_locally",
+          "replayed": false
+        }
+      }
+    },
+    {
+      "scenario": "dashboard",
+      "step": "b3.http_checks",
+      "listening": {
+        "method": "lsof",
+        "listening": [
+          "127.0.0.1:65228"
+        ]
+      },
+      "checks": {
+        "post": 405,
+        "put": 405,
+        "del": 405,
+        "foreignHost": 403,
+        "rebindHost": 403,
+        "ownHost": 200,
+        "foreignOrigin": 403,
+        "sameOrigin": 200,
+        "traversal": 404,
+        "badId": 400
+      },
+      "csp": "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+    },
+    {
+      "scenario": "dashboard",
+      "step": "tool:list_rentals",
+      "args": {},
+      "result": {
+        "ok": true,
+        "mode": "MOCK",
+        "data": {
+          "schemaVersion": 1,
+          "items": [
+            {
+              "rentalId": "rnt_a8c93cd8-bfad-4d85-b5da-d83bcf24b7bc",
+              "requestId": "p1b-dash-0001",
+              "resourceId": "campaign-01",
+              "durationSec": 180,
+              "category": "active",
+              "state": "ACTIVE",
+              "compositeState": "ACTIVE",
+              "refund": "none",
+              "reservation": "reserved",
+              "activation": "active",
+              "freshness": "LIVE",
+              "reason": null,
+              "createdAt": "2026-12-21T14:11:56.813Z"
+            }
+          ],
+          "nextCursor": null,
+          "counts": {
+            "active": 1
+          }
+        }
+      }
+    },
+    {
+      "scenario": "dashboard",
+      "step": "tool:get_composition",
+      "args": {
+        "rentalId": "rnt_a8c93cd8-bfad-4d85-b5da-d83bcf24b7bc"
+      },
+      "result": {
+        "ok": true,
+        "mode": "MOCK",
+        "data": {
+          "schemaVersion": 1,
+          "rentalId": "rnt_a8c93cd8-bfad-4d85-b5da-d83bcf24b7bc",
+          "root": {
+            "path": "",
+            "role": null,
+            "resourceId": "campaign-01",
+            "providerId": "http://127.0.0.1:65217#JVCUISKBINAU2UCBJFDU4RKYIFGUKRCJIFBUCTKQIFEUOTSFLBA2EX5L4Y",
+            "kind": "composite",
+            "manifestHash": "dcbb26626da78b48c0acee5c65aee7463e0d723e3c7630cbb8692a440c0dc60d",
+            "declared": true,
+            "acquisition": "ACQUIRED",
+            "rentalStatus": "ACTIVE",
+            "lastObservedStatus": "ACTIVE",
+            "compositeState": "ACTIVE",
+            "paymentStatus": "confirmed",
+            "holdUntil": 1797862341,
+            "activatedAt": 1797862317,
+            "exclusiveUntil": 1797862497,
+            "endedAt": null,
+            "observedAt": 1797862317,
+            "freshness": "LIVE",
+            "reason": null,
+            "completeness": "COMPLETE",
+            "releaseObligations": [
+              {
+                "role": "event",
+                "state": "none",
+                "evidenceRecorded": false
+              },
+              {
+                "role": "ads",
+                "state": "none",
+                "evidenceRecorded": false
+              }
+            ],
+            "children": [
+              {
+                "path": "event",
+                "role": "event",
+                "resourceId": "event-package-01",
+                "providerId": "http://127.0.0.1:65212#IVLEKTSUKBJE6RCFLBAU2UCMIVCVMRKOKRIFET2EIVMECTKQJRCWSTYIRY",
+                "kind": "composite",
+                "manifestHash": "afaae3fd5472e49456b35cc95beb8c530657b4dcaadd49c0378b7bc2bdc8d8a1",
+                "declared": true,
+                "acquisition": "ACQUIRED",
+                "rentalStatus": "ACTIVE",
+                "lastObservedStatus": "ACTIVE",
+                "compositeState": "ACTIVE",
+                "paymentStatus": "confirmed",
+                "holdUntil": 1797862366,
+                "activatedAt": 1797862317,
+                "exclusiveUntil": 1797862557,
+                "endedAt": null,
+                "observedAt": 1797862317,
+                "freshness": "LIVE",
+                "reason": null,
+                "completeness": "COMPLETE",
+                "releaseObligations": [
+                  {
+                    "role": "venue",
+                    "state": "none",
+                    "evidenceRecorded": false
+                  },
+                  {
+                    "role": "av",
+                    "state": "none",
+                    "evidenceRecorded": false
+                  },
+                  {
+                    "role": "livestream",
+                    "state": "none",
+                    "evidenceRecorded": false
+                  }
+                ],
+                "children": [
+                  {
+                    "path": "event/venue",
+                    "role": "venue",
+                    "resourceId": "room-01",
+                    "providerId": "http://127.0.0.1:65196#UGQ2DINBUGQ2DINBUGQ2DINBUGQ2DINBUGQ2DINBUGQ2DINBUGQ2CHYY6Q",
+                    "kind": "primitive",
+                    "manifestHash": null,
+                    "declared": true,
+                    "acquisition": "ACQUIRED",
+                    "rentalStatus": "ACTIVE",
+                    "lastObservedStatus": "ACTIVE",
+                    "compositeState": null,
+                    "paymentStatus": "confirmed",
+                    "holdUntil": 1797862406,
+                    "activatedAt": 1797862317,
+                    "exclusiveUntil": 1797862617,
+                    "endedAt": null,
+                    "observedAt": 1797862317,
+                    "freshness": "LIVE",
+                    "reason": null,
+                    "completeness": "COMPLETE",
+                    "releaseObligations": [],
+                    "children": []
+                  },
+                  {
+                    "path": "event/av",
+                    "role": "av",
+                    "resourceId": "room-01",
+                    "providerId": "http://127.0.0.1:65198#WKZLFMVSWKZLFMVSWKZLFMVSWKZLFMVSWKZLFMVSWKZLFMVSWKZEZ5NO6U",
+                    "kind": "primitive",
+                    "manifestHash": null,
+                    "declared": true,
+                    "acquisition": "ACQUIRED",
+                    "rentalStatus": "ACTIVE",
+                    "lastObservedStatus": "ACTIVE",
+                    "compositeState": null,
+                    "paymentStatus": "confirmed",
+                    "holdUntil": 1797862406,
+                    "activatedAt": 1797862317,
+                    "exclusiveUntil": 1797862617,
+                    "endedAt": null,
+                    "observedAt": 1797862317,
+                    "freshness": "LIVE",
+                    "reason": null,
+                    "completeness": "COMPLETE",
+                    "releaseObligations": [],
+                    "children": []
+                  },
+                  {
+                    "path": "event/livestream",
+                    "role": "livestream",
+                    "resourceId": "stream-slot-01",
+                    "providerId": "http://127.0.0.1:65200#YPB4HQ6DYPB4HQ6DYPB4HQ6DYPB4HQ6DYPB4HQ6DYPB4HQ6DYPBRO3SJLU",
+                    "kind": "primitive",
+                    "manifestHash": null,
+                    "declared": true,
+                    "acquisition": "ACQUIRED",
+                    "rentalStatus": "ACTIVE",
+                    "lastObservedStatus": "ACTIVE",
+                    "compositeState": null,
+                    "paymentStatus": "confirmed",
+                    "holdUntil": 1797862436,
+                    "activatedAt": 1797862317,
+                    "exclusiveUntil": 1797862617,
+                    "endedAt": null,
+                    "observedAt": 1797862317,
+                    "freshness": "LIVE",
+                    "reason": null,
+                    "completeness": "COMPLETE",
+                    "releaseObligations": [],
+                    "children": []
+                  }
+                ]
+              },
+              {
+                "path": "ads",
+                "role": "ads",
+                "resourceId": "ad-slot-01",
+                "providerId": "http://127.0.0.1:65202#IFCEISKTKRJESQSVKREU6TSFLBAUIRCJKNKFESKCKVKEST2OIVMF6V5YUE",
+                "kind": "primitive",
+                "manifestHash": null,
+                "declared": true,
+                "acquisition": "ACQUIRED",
+                "rentalStatus": "ACTIVE",
+                "lastObservedStatus": "ACTIVE",
+                "compositeState": null,
+                "paymentStatus": "confirmed",
+                "holdUntil": 1797862406,
+                "activatedAt": 1797862317,
+                "exclusiveUntil": 1797862617,
+                "endedAt": null,
+                "observedAt": 1797862317,
+                "freshness": "LIVE",
+                "reason": null,
+                "completeness": "COMPLETE",
+                "releaseObligations": [],
+                "children": []
+              }
+            ]
+          },
+          "refund": {
+            "status": "none",
+            "amount": null,
+            "evidenceRecorded": false
+          },
+          "summary": {
+            "leaves": 4,
+            "activeLive": 4,
+            "notConfirmed": 0
+          }
+        }
+      }
+    },
+    {
+      "scenario": "dashboard",
+      "step": "tool:get_payment_evidence",
+      "args": {
+        "rentalId": "rnt_a8c93cd8-bfad-4d85-b5da-d83bcf24b7bc"
+      },
+      "result": {
+        "ok": true,
+        "mode": "MOCK",
+        "data": {
+          "schemaVersion": 1,
+          "rentalId": "rnt_a8c93cd8-bfad-4d85-b5da-d83bcf24b7bc",
+          "customer": [
+            {
+              "paymentId": "act-bc5c6a6062322fe2e91c330fd0fc9b51fe720d43",
+              "purpose": "rental_activation",
+              "state": "confirmed",
+              "settlement": "mock",
+              "amount": "200000",
+              "asaId": "10458941",
+              "network": "algorand:SGO1GKSzyE7IEPItTxCByw9x8FmnrCDe",
+              "txId": "FRX4Q2UNOWEKMMA6HOBJLNIXPCQYKL2AFWSYNQLAUDNJVPNXPI4Q",
+              "reason": "CONFIRMED",
+              "submissionAttempts": 1,
+              "createdAt": 1797862316,
+              "updatedAt": 1797862317,
+              "history": [
+                {
+                  "state": "proposed",
+                  "at": 1797862316
+                },
+                {
+                  "state": "authorized",
+                  "at": 1797862316
+                },
+                {
+                  "state": "signed",
+                  "at": 1797862316
+                },
+                {
+                  "state": "submitted",
+                  "at": 1797862316
+                },
+                {
+                  "state": "confirmed",
+                  "at": 1797862317
+                }
+              ]
+            }
+          ],
+          "provider": {
+            "freshness": "LIVE",
+            "payments": [
+              {
+                "kind": "activation",
+                "txId": "FRX4Q2UNOWEKMMA6HOBJLNIXPCQYKL2AFWSYNQLAUDNJVPNXPI4Q",
+                "status": "confirmed",
+                "amount": "200000",
+                "asaId": "10458941",
+                "evidenceSource": "mock",
+                "confirmation": "simulated_confirmed",
+                "settledAt": 1797862317,
+                "confirmedRound": null,
+                "explorerUrl": null
+              }
+            ]
+          },
+          "refund": {
+            "status": "none",
+            "compositeState": "ACTIVE",
+            "stage": null
+          },
+          "note": "MOCK: txIds are mock settlement ids; nothing was sent to a blockchain. Only a 'mock' label means a confirmed mock settlement."
+        }
+      }
+    },
+    {
+      "scenario": "dashboard",
+      "step": "tool:get_policy",
+      "args": {},
+      "result": {
+        "ok": true,
+        "mode": "MOCK",
+        "data": {
+          "schemaVersion": 1,
+          "policy": "configured",
+          "paymentsAllowed": true,
+          "reasons": [],
+          "capability": "reserve",
+          "limits": {
+            "maxPerTx": "200000",
+            "maxPerSession": "1000000",
+            "maxPerDay": "1000000"
+          },
+          "allows": {
+            "thisProvider": true,
+            "providers": 1,
+            "recipients": 1,
+            "assets": 1,
+            "networks": 1,
+            "assetOptIn": false
+          },
+          "note": "Read-only summary. The policy is edited only by the owner (policy.json in the MCP home); no tool can change it."
+        }
+      }
+    },
+    {
+      "scenario": "dashboard",
+      "step": "b1.api_equals_mcp",
+      "routes": [
+        "/api/rentals == list_rentals",
+        "/api/rentals/rnt_a8c93cd8-bfad-4d85-b5da-d83bcf24b7bc/composition == get_composition",
+        "/api/rentals/rnt_a8c93cd8-bfad-4d85-b5da-d83bcf24b7bc/payments == get_payment_evidence",
+        "/api/policy == get_policy"
+      ]
+    },
+    {
+      "scenario": "dashboard",
+      "step": "b4.zero_side_effects",
+      "counters": {
+        "customerSignatures": 1,
+        "customerJournal": [
+          [
+            "act-bc5c6a6062322fe2e91c330fd0fc9b51fe720d43:confirmed"
+          ]
+        ],
+        "rentals": 6,
+        "providerPayments": 6,
+        "accessTokens": 6,
+        "releases": 0,
+        "facilitatorSettlements": 6,
+        "facilitatorSettleCalls": 6,
+        "refundIntents": 0,
+        "refundEvents": 0,
+        "tokenRotations": 0
+      }
+    },
+    {
+      "scenario": "dashboard",
+      "step": "tool:release_rental",
+      "args": {
+        "rentalId": "rnt_a8c93cd8-bfad-4d85-b5da-d83bcf24b7bc"
+      },
+      "result": {
+        "ok": true,
+        "mode": "MOCK",
+        "data": {
+          "rentalId": "rnt_a8c93cd8-bfad-4d85-b5da-d83bcf24b7bc",
+          "state": "ENDED",
+          "endReason": "released",
+          "endedAt": 1797862353,
+          "replayed": false
+        }
+      }
+    }
+  ]
+}

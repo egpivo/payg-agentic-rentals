@@ -842,3 +842,23 @@ Scope limited to four blockers on PR #4 (owner master plan, Track A).
 - Exemption check: `READ_ONLY_EXEMPT` is defined exactly once (`testnet-signer.test.ts`).
 - Payment core and GuardedSigner diff: 0.
 - Next: Phase 1B, the local dashboard. The design and plan are in Draft PR #29; implementation needs a separate review. Gate E1 is not authorized.
+
+## Task 011 Phase 1B — local dashboard (2026-12-21)
+
+- Owner approved the Phase 1B plan (Draft PR #29) and decisions:
+  - B-D1: separate `npm run dashboard` process;
+  - B-D2: 5 s polling with manual refresh;
+  - B-D3: Playwright.
+- Implementation and security rules: `docs/architecture/rental-visibility.md` §7. The server reuses `RentalReader`; the page derives no status.
+- New dev dependency: `playwright` 1.66.1, pinned. Its Chromium is downloaded at setup: locally with `npx playwright install chromium`, and in CI with a new step `npx playwright install --with-deps chromium`. At runtime the test browser may contact only 127.0.0.1.
+- Finding while testing: Node's `fetch` silently ignores a custom `Host` header, so the Host/Origin checks use raw `node:http` requests.
+- Payment core and GuardedSigner: diff 0. Nothing new can pay, sign, activate, release or change the policy.
+
+## 2026-12-22 — Task 011 Phase 1B review fixes (PR #31)
+
+Owner review of PR #31: PASS WITH FIXES. Two findings fixed, nothing else changed.
+
+- **GET only.** `apps/rental-mcp/src/dashboard/server.ts` now answers HEAD with 405 and `Allow: GET`, like every other non-GET method. Host/Origin checks, CSP and the absence of CORS headers are unchanged.
+- **Malformed rentalId.** A `URIError` from `decodeURIComponent` is caught and returns 400 `BAD_REQUEST`. Before this fix the error escaped the request handler.
+- **Tests (real HTTP, in `apps/e2e/src/dashboard-check.ts`, gate B3):** HEAD on `/` and on `/api/policy` → 405; raw paths `/api/rentals/%E0%A4%A/composition` and `/api/rentals/%ZZ%/payments` → 400 with code `BAD_REQUEST`; a valid `/api/policy` afterwards → 200, and the dashboard process has not exited.
+- RentalReader, payment core and GuardedSigner untouched; no new dependencies; UI and polling unchanged.
