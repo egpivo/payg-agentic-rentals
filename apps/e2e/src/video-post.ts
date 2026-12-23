@@ -1,7 +1,7 @@
 // `npm run demo:video:post <dir>` (Task 013): turn a demo:video recording into the review cut.
 // Adds a title card and a closing card around the UNCUT live recording, and writes English captions
-// (SRT) timed from the recorded events. The narration lines are the script for a human voice-over;
-// no AI voice is generated. Inputs and outputs stay in <dir>.
+// (SRT) timed from the recorded events. The narration lines are the voice-over script (the owner chose an
+// AI voice, MiniMax, disclosed on the closing card). Inputs and outputs stay in <dir>.
 import { execFileSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -12,8 +12,8 @@ if (!dir) throw new Error("usage: video-post.ts <recording dir>");
 const run = JSON.parse(readFileSync(join(dir, "payg-demo-run.json"), "utf8"));
 if (run.problems.length) throw new Error(`recording has problems: ${run.problems.join("; ")}`);
 
-const TITLE_SEC = 9;
-const CLOSE_SEC = 12;
+const TITLE_SEC = 14;
+const CLOSE_SEC = 16;
 // Narration: explains why each step matters; the screen already shows what happens.
 export const NARRATION: Record<string, string[]> = {
   title: [
@@ -61,7 +61,7 @@ const TITLE = card(`<div style="font-size:40px;color:#8b949e">PAYG Agentic Renta
 const CLOSE = card(`<div style="font-size:64px;font-weight:800;margin-bottom:30px">Verify it yourself</div>
 <div style="font-size:34px;line-height:1.7;font-family:ui-monospace,Menlo,monospace;color:#79c0ff">npm ci &amp;&amp; npm run payg:up<br>npm run demo:e2e · npm run demo:visibility · npm test</div>
 <div style="font-size:32px;line-height:1.6;margin-top:30px;color:#c9d1d9">Evidence index: <span style="font-family:ui-monospace,Menlo,monospace">docs/demo/EVIDENCE.md</span></div>
-<div style="font-size:30px;line-height:1.6;margin-top:30px;color:#8b949e">The agent's thinking time is shortened; nothing is reordered (edit list in the repo).<br>Not shown, not claimed: on-chain settlement of a rental (TestNet / MainNet),<br>renewal by agents, refund settlement, real third-party providers.</div>`);
+<div style="font-size:30px;line-height:1.6;margin-top:30px;color:#8b949e">The agent's thinking time is shortened; nothing is reordered (edit list in the repo). Voice: AI-generated (MiniMax).<br>Not shown, not claimed: on-chain settlement of a rental (TestNet / MainNet),<br>renewal by agents, refund settlement, real third-party providers.</div>`);
 
 const browser = await chromium.launch({ headless: true });
 const page = await browser.newPage({ viewport: { width: 1920, height: 1080 } });

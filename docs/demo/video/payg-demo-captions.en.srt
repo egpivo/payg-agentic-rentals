@@ -1,71 +1,71 @@
 1
-00:00:00,300 --> 00:00:04,450
+00:00:00,300 --> 00:00:06,950
 What happens when an AI agent needs to rent something, pay for it, use it, and give it back?
 
 2
-00:00:04,650 --> 00:00:08,800
+00:00:07,150 --> 00:00:13,800
 Even when something goes wrong? This is PAYG. Every payment in this video is simulated.
 
 3
-00:00:09,100 --> 00:00:20,900
+00:00:14,100 --> 00:00:25,900
 Agents can already pay per request.
 
 4
-00:00:21,100 --> 00:00:32,900
+00:00:26,100 --> 00:00:37,900
 But a livestream slot, a venue or a device isn't a request. It's something you hold, use and return.
 
 5
-00:00:33,100 --> 00:00:44,350
+00:00:38,100 --> 00:00:49,350
 The agent reserves first, and pays only against that reservation, inside a spending policy it cannot change.
 
 6
-00:00:44,550 --> 00:00:55,800
+00:00:49,550 --> 00:01:00,800
 This one campaign is six providers: two packages and four independent providers, each renting from the next.
 
 7
-00:00:56,000 --> 00:01:04,250
+00:01:01,000 --> 00:01:09,250
 Every step leaves evidence you can inspect.
 
 8
-00:01:04,450 --> 00:01:12,700
+00:01:09,450 --> 00:01:17,700
 Here it is labelled mock: no blockchain, no explorer link. Simulated settlement is never shown as on-chain.
 
 9
-00:01:12,900 --> 00:01:20,350
+00:01:17,900 --> 00:01:25,350
 Paying isn't the goal. Using the resource is.
 
 10
-00:01:20,550 --> 00:01:28,000
+00:01:25,550 --> 00:01:33,000
 The agent starts the livestream through the exact operation the package exposes.
 
 11
-00:01:28,200 --> 00:01:35,900
+00:01:33,200 --> 00:01:40,900
 Now we take the livestream provider down.
 
 12
-00:01:36,100 --> 00:01:43,800
+00:01:41,100 --> 00:01:48,800
 PAYG doesn't pretend: the livestream is unknown, and the whole package is marked partial.
 
 13
-00:01:44,000 --> 00:01:52,500
+00:01:49,000 --> 00:01:57,500
 When the provider comes back,
 
 14
-00:01:52,700 --> 00:02:01,200
+00:01:57,700 --> 00:02:06,200
 PAYG checks every layer again before it calls the rental live and complete.
 
 15
-00:02:01,400 --> 00:02:17,583
+00:02:06,400 --> 00:02:22,583
 Finally, release. It travels down every layer,
 
 16
-00:02:17,783 --> 00:02:33,966
+00:02:22,783 --> 00:02:38,966
 and every provider confirms it ended. Every release obligation is done.
 
 17
-00:02:34,466 --> 00:02:40,116
+00:02:39,466 --> 00:02:47,116
 An agent doesn't just pay for a service. It acquires access, manages the rental,
 
 18
-00:02:40,316 --> 00:02:45,966
+00:02:47,316 --> 00:02:54,966
 and makes sure everything is released when the job is done. Run it yourself: npm run payg:up.

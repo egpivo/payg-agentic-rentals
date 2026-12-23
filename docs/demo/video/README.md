@@ -21,6 +21,13 @@ The video shows a real Claude Code session using the `payg-rentals` plugin. The 
 - `npm run demo:video:post <dir>` (`apps/e2e/src/video-post.ts`) adds a title card and a closing card, and writes the English captions. It shortens **only the agent's thinking time**: inside a scene, any gap longer than 5 s between two visible changes (prompt, tool call, answer) is cut down to 4 s. Nothing is reordered, added or taken from another run.
 - The cuts are listed in [payg-demo-edits.json](payg-demo-edits.json): 8 cuts removing 41.9 s from the 187 s live recording. The 7 s reading pause after each answer is never cut.
 
+## Voice-over and captions (final cut)
+- **Voice: AI-generated (MiniMax)**, by owner decision on 2026-12-23. This replaces the earlier plan for a human voice-over. The voice is MiniMax `speech-02-hd`, `English_Trustworthy_Man`. Only the narration text below was sent to MiniMax.
+- Each caption line was voiced separately and placed at its caption's start time. The last line is sped up 1.08× to fit; no other line needed it.
+- The title card is 14 s and the closing card 16 s, so the narration fits. Total length is **2:55**. The closing card says the voice is AI-generated.
+- Captions are burned in, in a band below the picture: the recording is scaled to 90% so captions never cover the agent's answers or the dashboard. The same captions are in the SRT for YouTube.
+- The narration and caption-burn steps were run as local one-off scripts (MiniMax TTS → ffmpeg mix). They are not part of the repository tooling.
+
 ## Files
 - [payg-demo-run.json](payg-demo-run.json): the recorded run. It contains events with timestamps, every tool call and answer, and the dashboard state after each scene. `problems: []`.
 - [payg-demo-captions.en.srt](payg-demo-captions.en.srt): English captions, timed from the recorded events and mapped through the edit list.

@@ -994,3 +994,5 @@ Owner decisions: D1 real Claude Code session alongside the dashboard; D2 make th
 - No product, payment core or GuardedSigner changes. Nothing uploaded or published. MOCK only.
 
 - 2026-12-23: the owner approved Take 5, including the thinking-time cuts. Nothing uploaded or published; repository visibility unchanged; PR #37 not merged.
+
+- 2026-12-23: final cut. The owner chose an AI voice (MiniMax, China region API; voice English_Trustworthy_Man), disclosed on the closing card. Captions burned into a band below a 90%-scaled picture. Title card 14 s, closing card 16 s. Total 2:55. Only narration text was sent to MiniMax; the key was read from a 0600 file and not logged. Nothing uploaded or published.
