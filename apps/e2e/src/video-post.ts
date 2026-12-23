@@ -57,11 +57,11 @@ ${body}<div style="position:absolute;top:40px;right:60px;background:#9e6a03;colo
 const TITLE = card(`<div style="font-size:40px;color:#8b949e">PAYG Agentic Rentals</div>
 <div style="font-size:84px;font-weight:800;margin:18px 0 30px">Renting is a lifecycle,<br>not a payment.</div>
 <div style="font-size:38px;color:#c9d1d9;line-height:1.4">An AI agent rents a bundle of six providers, pays, uses it,<br>survives a provider outage, and gives everything back.</div>
-<div style="font-size:30px;color:#8b949e;margin-top:40px">Real Claude Code session · real local providers · simulated (MOCK) payments</div>`);
+<div style="font-size:30px;color:#8b949e;margin-top:40px">Real Claude Code session · real local provider processes · simulated (MOCK) payments</div>`);
 const CLOSE = card(`<div style="font-size:64px;font-weight:800;margin-bottom:30px">Verify it yourself</div>
 <div style="font-size:34px;line-height:1.7;font-family:ui-monospace,Menlo,monospace;color:#79c0ff">npm ci &amp;&amp; npm run payg:up<br>npm run demo:e2e · npm run demo:visibility · npm test</div>
 <div style="font-size:32px;line-height:1.6;margin-top:30px;color:#c9d1d9">Evidence index: <span style="font-family:ui-monospace,Menlo,monospace">docs/demo/EVIDENCE.md</span></div>
-<div style="font-size:30px;line-height:1.6;margin-top:30px;color:#8b949e">Not shown, not claimed: on-chain settlement of a rental (TestNet / MainNet),<br>renewal by agents, refund settlement, real third-party providers.</div>`);
+<div style="font-size:30px;line-height:1.6;margin-top:30px;color:#8b949e">The agent's thinking time is shortened; nothing is reordered (edit list in the repo).<br>Not shown, not claimed: on-chain settlement of a rental (TestNet / MainNet),<br>renewal by agents, refund settlement, real third-party providers.</div>`);
 
 const browser = await chromium.launch({ headless: true });
 const page = await browser.newPage({ viewport: { width: 1920, height: 1080 } });
@@ -79,17 +79,60 @@ const still = (png: string, sec: number, out: string) =>
   ff(["-loop", "1", "-t", String(sec), "-i", png, "-vf", "fps=30,format=yuv420p", "-c:v", "libx264", "-crf", "18", out]);
 still(join(dir, "title.png"), TITLE_SEC, join(dir, "title.mp4"));
 still(join(dir, "closing.png"), CLOSE_SEC, join(dir, "closing.mp4"));
-writeFileSync(join(dir, "concat.txt"), ["title.mp4", "payg-demo-raw.mp4", "closing.mp4"].map((f) => `file '${f}'`).join("\n"));
-const final = join(dir, "payg-demo-review.mp4");
-ff(["-f", "concat", "-safe", "0", "-i", join(dir, "concat.txt"), "-c", "copy", final]);
-const rawSec = Number(
+const rawFull = Number(
   execFileSync("ffprobe", ["-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", join(dir, "payg-demo-raw.mp4")]).toString(),
 );
+// Edit list: only the agent's thinking time is shortened. Inside each scene, any gap longer than
+// MAX_GAP between two visible changes (prompt, tool call, answer) is cut down to MAX_GAP, with half
+// kept after the earlier change and half before the later one. Nothing is reordered or added.
+const MAX_GAP = 4;
+const cuts: [number, number][] = [];
+for (const scene of new Set(run.events.filter((e: any) => e.scene).map((e: any) => e.scene as string))) {
+  const marks = run.events
+    .filter((e: any) => e.scene === scene && ["prompt", "tool", "answer"].includes(e.kind))
+    .map((e: any) => e.t as number)
+    .sort((a: number, b: number) => a - b);
+  for (let i = 1; i < marks.length; i++)
+    if (marks[i] - marks[i - 1] > MAX_GAP + 1) cuts.push([marks[i - 1] + MAX_GAP / 2, marks[i] - MAX_GAP / 2]);
+}
+cuts.sort((a, b) => a[0] - b[0]);
+const keep: [number, number][] = [];
+let from = 0;
+for (const [a, b] of cuts) {
+  keep.push([from, a]);
+  from = b;
+}
+keep.push([from, rawFull]);
+/** Raw-recording time → edited-recording time. */
+const mapT = (t: number) => t - cuts.reduce((acc, [a, b]) => acc + (t >= b ? b - a : t > a ? t - a : 0), 0);
+const rawSec = mapT(rawFull);
+const parts = keep.map(([a, b], i) => `[0:v]trim=start=${a.toFixed(3)}:end=${b.toFixed(3)},setpts=PTS-STARTPTS[k${i}]`);
+const live = join(dir, "payg-demo-live-edited.mp4");
+ff([
+  "-i",
+  join(dir, "payg-demo-raw.mp4"),
+  "-filter_complex",
+  `${parts.join(";")};${keep.map((_, i) => `[k${i}]`).join("")}concat=n=${keep.length}:v=1:a=0,fps=30,format=yuv420p[v]`,
+  "-map",
+  "[v]",
+  "-c:v",
+  "libx264",
+  "-crf",
+  "18",
+  live,
+]);
+writeFileSync(
+  join(dir, "payg-demo-edits.json"),
+  `${JSON.stringify({ rule: `gaps > ${MAX_GAP + 1}s between prompt/tool/answer inside a scene shortened to ${MAX_GAP}s`, rawSeconds: rawFull, editedSeconds: rawSec, removedSeconds: rawFull - rawSec, cuts }, null, 2)}\n`,
+);
+writeFileSync(join(dir, "concat.txt"), ["title.mp4", "payg-demo-live-edited.mp4", "closing.mp4"].map((f) => `file '${f}'`).join("\n"));
+const final = join(dir, "payg-demo-review.mp4");
+ff(["-f", "concat", "-safe", "0", "-i", join(dir, "concat.txt"), "-c", "copy", final]);
 
 // Captions: each scene's lines run from its prompt (or operator action) to the next scene.
 const startOf = (scene: string) => {
   const e = run.events.find((x: any) => x.scene === scene && (x.kind === "op" || x.kind === "prompt"));
-  return TITLE_SEC + e.t;
+  return TITLE_SEC + mapT(e.t);
 };
 const scenes = Object.keys(NARRATION).filter((k) => k !== "title" && k !== "closing");
 const blocks: [number, number, string][] = [];

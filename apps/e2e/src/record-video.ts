@@ -50,7 +50,7 @@ const SCENES: { id: string; op?: Op; prompt: string }[] = [
   { id: "1-discover", prompt: `What can I rent with PAYG?${SHORT}` },
   {
     id: "2-rent",
-    prompt: `Rent the media campaign (campaign-01). I confirm the MOCK payment: reserve it and activate it now, then tell me what I got.${SHORT}`,
+    prompt: `Rent the media campaign (campaign-01). I confirm the MOCK payment: reserve it and activate it now, then tell me what I got and how many providers are involved.${SHORT}`,
   },
   { id: "3-evidence", prompt: `Show me the payment evidence for this rental.${SHORT}` },
   { id: "4-livestream", prompt: `Start the livestream.${SHORT}` },
@@ -85,7 +85,7 @@ header .t{font-size:26px;font-weight:700}header .s{color:#8b949e;font-size:18px}
 .op{background:#3d1d00;color:#ffa657;padding:8px 12px;border-radius:6px;margin:12px 0;font-weight:700}
 .op.ok{background:#0f2d16;color:#3fb950}.w{color:#8b949e;font-style:italic}
 </style></head><body><header><div class="t">Claude Code × PAYG <span class="mock">MOCK settlement · no blockchain</span></div>
-<div class="s">Renting is a lifecycle, not a payment. Real agent, real local providers, simulated payments.</div></header><div id="log"></div></body></html>`;
+<div class="s">Renting is a lifecycle, not a payment. Real agent, real local provider processes, simulated payments.</div></header><div id="log"></div></body></html>`;
 
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 const md = (s: string) =>
@@ -258,6 +258,9 @@ async function main() {
       const fail = (m: string) => problems.push(`${s.id}: ${m}`);
       const money = /\b\d+(\.\d+)?\s*(USDC|units?)\b|\bpaid\b|\bsettle/i.test(r.answer);
       if (money && !/MOCK|simulated/i.test(r.answer)) fail("money mentioned without MOCK");
+      // Amounts must be converted from base units (0.2 USDC), never shown raw or as "ASA units".
+      if (/ASA units|\b200000\b|0\.200000/i.test(r.answer)) fail("amount shown in base units or as 'ASA units'");
+      if (/\b0\.2\b/.test(r.answer) && !/0\.2 USDC/.test(r.answer)) fail("amount without its verified denomination (USDC)");
       if (s.id === "2-rent") {
         activatedAt = Date.now();
         if (!(nodes.length === 6 && nodes.every((n) => n.rentalStatus === "ACTIVE"))) fail(`not all ACTIVE: ${st}`);

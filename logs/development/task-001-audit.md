@@ -978,3 +978,17 @@ Owner decisions: D1 real Claude Code session alongside the dashboard; D2 make th
 - **New documents:** `docs/demo/EVIDENCE.md`, `docs/demo/video/README.md` (narration and take log), `docs/product/hackathon-submission.md`. README links to them.
 - **Links checked.** dapp.ing returned 200. The Lora TestNet page returned 200; the transactions themselves were not queried, because no indexer access is allowed. DoraHacks returned 405 to automated requests and needs a manual check.
 - **Checks.** Full tests 646/646, typecheck and lint pass. No product, payment core or GuardedSigner changes. MOCK only. Gate E1 not authorized.
+
+## 2026-12-23 — Task 013 Take 3–5 (owner wording review)
+
+- **Price wording.**
+  - The catalog asset is Algorand TestNet USDC (ASA 10458941, 6 decimals), so `200000` = 0.2 USDC.
+  - The shared skill (`integrations/payg-rentals/skills/payg-rentals/SKILL.md`) now converts base units and names that asset. It never writes "ASA units" or raw integers.
+  - The recorder fails a run on raw base units, on "ASA units", or on 0.2 without "USDC".
+- **Process wording.** "real local providers" → "real local provider processes" in the recorder header and on the title card.
+- **Takes.**
+  - Take 3 passed but ran 3:30, because the model was slower.
+  - Take 4 failed (provider count not stated) and was discarded. The scene 2 prompt now asks for the provider count.
+  - Take 5 passed (`problems: []`).
+- **Post-production.** `demo:video:post` now shortens only thinking gaps longer than 5 s, down to 4 s, inside a scene. The edit list is `docs/demo/video/payg-demo-edits.json`: 8 cuts, 41.9 s. The captions are re-timed through it. The final cut is 2:46. The closing card states that thinking time is shortened.
+- No product, payment core or GuardedSigner changes. Nothing uploaded or published. MOCK only.

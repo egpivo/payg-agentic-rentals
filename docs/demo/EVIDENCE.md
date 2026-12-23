@@ -9,6 +9,7 @@ Each product claim, with how to reproduce it and the recorded artifact. **All re
 | 3-minute demo (real Claude Code session + live dashboard, MOCK) | YouTube link: *to be added after owner review* |
 | Machine-checked record of the recorded run: prompts, tool calls, answers, and the dashboard state after each scene | [video/payg-demo-run.json](video/payg-demo-run.json) |
 | How the video was made, the narration script and the take log | [video/README.md](video/README.md) |
+| Edit list (only thinking time removed) | [video/payg-demo-edits.json](video/payg-demo-edits.json) |
 | Re-record it | `PAYG_RECORD_REAL_AGENTS=1 npm run demo:video`, then `npm run demo:video:post <dir>`. The conversation is sent to Anthropic. |
 
 ## Claims

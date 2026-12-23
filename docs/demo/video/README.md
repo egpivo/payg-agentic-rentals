@@ -2,7 +2,7 @@
 
 **MOCK settlement: nothing is sent to a blockchain.**
 
-The video shows a real Claude Code session using the `payg-rentals` plugin. The PAYG dashboard runs beside it on real local processes (127.0.0.1). Both panels are recorded live in one run and placed side by side at 1920×1080, 30 fps.
+The video shows a real Claude Code session using the `payg-rentals` plugin. The PAYG dashboard runs beside it on real local provider processes (127.0.0.1). Both panels are recorded live in one run and placed side by side at 1920×1080, 30 fps.
 
 ## How it was made
 - `PAYG_RECORD_REAL_AGENTS=1 npm run demo:video` (`apps/e2e/src/record-video.ts`):
@@ -18,12 +18,13 @@ The video shows a real Claude Code session using the `payg-rentals` plugin. The 
   - every layer LIVE, COMPLETE and ACTIVE after restore;
   - every layer ENDED, every release obligation done, after release, inside the 180 s rental.
 - It also checks that any money mentioned in an answer is labelled MOCK. The record is secret-scanned, and local paths are scrubbed.
-- `npm run demo:video:post <dir>` (`apps/e2e/src/video-post.ts`) adds a title card and a closing card around the **uncut** live recording, and writes the English captions.
-- **No cuts inside the live part.** Waiting time is real. The pause after each answer is a fixed 7 s reading pause in the run itself.
+- `npm run demo:video:post <dir>` (`apps/e2e/src/video-post.ts`) adds a title card and a closing card, and writes the English captions. It shortens **only the agent's thinking time**: inside a scene, any gap longer than 5 s between two visible changes (prompt, tool call, answer) is cut down to 4 s. Nothing is reordered, added or taken from another run.
+- The cuts are listed in [payg-demo-edits.json](payg-demo-edits.json): 8 cuts removing 41.9 s from the 187 s live recording. The 7 s reading pause after each answer is never cut.
 
 ## Files
 - [payg-demo-run.json](payg-demo-run.json): the recorded run. It contains events with timestamps, every tool call and answer, and the dashboard state after each scene. `problems: []`.
-- [payg-demo-captions.en.srt](payg-demo-captions.en.srt): English captions, timed from the recorded events.
+- [payg-demo-captions.en.srt](payg-demo-captions.en.srt): English captions, timed from the recorded events and mapped through the edit list.
+- [payg-demo-edits.json](payg-demo-edits.json): the edit list (raw-recording time ranges removed).
 - [title-card.png](title-card.png), [closing-card.png](closing-card.png).
 - The MP4 is not stored in the repository. It is published on YouTube, after owner review.
 
@@ -33,7 +34,11 @@ The video shows a real Claude Code session using the `payg-rentals` plugin. The 
 | Rehearsal 1 | pass | A ✓ was shown for tool results that could not be parsed. The display was fixed so a ✓ appears only on a confirmed `ok: true`. |
 | Rehearsal 2 | pass | Answers stayed on screen too briefly, so a 7 s reading pause was added. |
 | Take 1 | **fail (discarded)** | In scene 2 the PAYG MCP server inside Claude Code disconnected. The agent correctly said it could not act, and the checks failed the run. Likely cause: the previous turn's MCP process was still exiting and holding the profile's store lock. PAYG fails closed on a stale lock by design. The recorder now waits for the previous MCP process to exit before each turn. |
-| **Take 2** | **pass: used for review** | 2:57 including cards |
+| Take 2 | pass, superseded | 2:57 uncut. On owner review, two wording issues were found: the price was shown as "0.200000 ASA units", and "real local providers" could suggest production providers. |
+| Fix | — | The shared skill now converts base units with `decimals` and names ASA 10458941 as USDC (catalog: Algorand TestNet USDC, 6 decimals), giving "0.2 USDC (MOCK)". The recorder fails a run on raw base units, on "ASA units", or on 0.2 without "USDC". The header and title card now say "real local provider processes". |
+| Take 3 | pass, not used | The wording was correct, but model responses were slower, so it ran 3:30 uncut. |
+| Take 4 | **fail (discarded)** | The agent did not state the provider count in scene 2. The scene 2 prompt now also asks how many providers are involved. |
+| **Take 5** | **pass: used for review** | Every check passes (`problems: []`). Live recording 187 s; thinking time shortened by 41.9 s (8 cuts); **2:46** including cards. |
 
 ## Narration script (human voice-over; the same text is in the captions)
 | Scene | Narration |
@@ -48,6 +53,5 @@ The video shows a real Claude Code session using the `payg-rentals` plugin. The 
 | 7 Release | Finally, release. It travels down every layer, and every provider confirms it ended. Every release obligation is done. |
 | Closing | An agent doesn't just pay for a service. It acquires access, manages the rental, and makes sure everything is released when the job is done. Run it yourself: npm run payg:up. |
 
-## Known wording in the recorded answers
-- Scene 1 says "0.200000 ASA units". The amount is 0.2 of the demo asset (USDC in the design), and it is MOCK.
-- The agent's text is kept verbatim.
+## Wording check (Take 5)
+Every answer was read in full. Prices are "0.2 USDC (MOCK)". There are 6 providers: 2 composite packages and 4 independent. The livestream is UNKNOWN / PARTIAL during the outage and LIVE / COMPLETE after the restore. Every layer is ENDED, with release obligations done, after the release. No factual errors were found.

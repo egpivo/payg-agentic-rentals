@@ -18,7 +18,7 @@ x402 lets agents pay for a single HTTP request. Much of what an agent needs is *
 - **Verifiable lifecycle.** Every step has a state you can check. When something cannot be confirmed, PAYG says UNKNOWN, STALE or PARTIAL, never ACTIVE.
 
 ## What the video shows
-A real Claude Code session and the live dashboard, recorded in one uncut run:
+A real Claude Code session and the live dashboard, recorded in one continuous run. Only the agent's thinking time is shortened, and the edit list is in `docs/demo/video/payg-demo-edits.json`:
 1. Discover the package.
 2. Reserve and activate it.
 3. Show the MOCK payment evidence.
