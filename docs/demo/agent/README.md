@@ -94,6 +94,8 @@
 >
 > 0 of 4 leaves still active, no refund (release policy is `none`).
 
+*Reviewer note (2026-12-23): `none` here is the **refund** policy, not a release policy. Release obligations are tracked separately and all show done. The agent text above is kept verbatim.*
+
 **Checks:** dashboard consistent · counts none stated · operations none · MOCK ok
 
 ![dashboard after 4-release](claude-code-4-release.png)
@@ -201,6 +203,8 @@
 > PAYG shows the campaign rental as **ended**. The overall composition is **partial** because the livestream provider didn’t answer.
 >
 > - The livestream (`event/livestream`) is **stale**: its last observed status was **ACTIVE**, but PAYG can’t confirm its current status. The provider reported `DOWNSTREAM_UNAVAILABLE`.
+
+*Reviewer note (2026-12-23): `DOWNSTREAM_UNAVAILABLE` is PAYG's own determination that the livestream provider did not answer; the provider reported nothing. The agent text above is kept verbatim.*
 > - Venue, AV, and ads are **live** and show as ended.
 > - All four components are recorded as acquired. PAYG reports **1 component not currently confirmed**: the livestream.
 
