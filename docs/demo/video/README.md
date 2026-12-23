@@ -38,7 +38,7 @@ The video shows a real Claude Code session using the `payg-rentals` plugin. The 
 | Fix | — | The shared skill now converts base units with `decimals` and names ASA 10458941 as USDC (catalog: Algorand TestNet USDC, 6 decimals), giving "0.2 USDC (MOCK)". The recorder fails a run on raw base units, on "ASA units", or on 0.2 without "USDC". The header and title card now say "real local provider processes". |
 | Take 3 | pass, not used | The wording was correct, but model responses were slower, so it ran 3:30 uncut. |
 | Take 4 | **fail (discarded)** | The agent did not state the provider count in scene 2. The scene 2 prompt now also asks how many providers are involved. |
-| **Take 5** | **pass: used for review** | Every check passes (`problems: []`). Live recording 187 s; thinking time shortened by 41.9 s (8 cuts); **2:46** including cards. |
+| **Take 5** | **pass: approved by the owner (2026-12-23), including the thinking-time cuts** | Every check passes (`problems: []`). Live recording 187 s; thinking time shortened by 41.9 s (8 cuts); **2:46** including cards. |
 
 ## Narration script (human voice-over; the same text is in the captions)
 | Scene | Narration |

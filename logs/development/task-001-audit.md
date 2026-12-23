@@ -992,3 +992,5 @@ Owner decisions: D1 real Claude Code session alongside the dashboard; D2 make th
   - Take 5 passed (`problems: []`).
 - **Post-production.** `demo:video:post` now shortens only thinking gaps longer than 5 s, down to 4 s, inside a scene. The edit list is `docs/demo/video/payg-demo-edits.json`: 8 cuts, 41.9 s. The captions are re-timed through it. The final cut is 2:46. The closing card states that thinking time is shortened.
 - No product, payment core or GuardedSigner changes. Nothing uploaded or published. MOCK only.
+
+- 2026-12-23: the owner approved Take 5, including the thinking-time cuts. Nothing uploaded or published; repository visibility unchanged; PR #37 not merged.
