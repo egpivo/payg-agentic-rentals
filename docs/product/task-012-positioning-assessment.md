@@ -22,7 +22,7 @@ Read-only assessment, 2026-12-23, reviewed by the owner. No source, demo or infr
 
 PAYG has a real, well-tested **local** system. An AI agent can find a resource, reserve it, pay for it through a policy-guarded signer, activate it, use it, and release it, all through one MCP interface.
 
-- The same lifecycle composes recursively: a composite provider rents from other providers, including another composite. Each level has holds, refunds, and release obligations.
+- The same lifecycle composes recursively: a composite provider rents from other providers, including another composite. Each level has its own holds and release obligations, and records any refund it owes. Refund **settlement** is not implemented in the MOCK runtime (see section 9).
 - Recovery after crashes, idempotent retries, and honest UNKNOWN and PARTIAL states are tested, not just claimed.
 - Claude Code and Codex both drive it end to end. A read-only dashboard shows the same state.
 
@@ -73,7 +73,7 @@ The DoraHacks build listing named other entries: ComputeX (pay-per-job GPU), Tru
 |---|---|---|---|---|
 | Generic x402 (Coinbase spec; Algorand through GoPlausible and `@x402/avm`) | Pay for one HTTP request without an account | 402, then a signed payment, then facilitator verify and settle; live on MainNet | One payment per request; no hold, activation, release, or refund state in the scheme as I read it | Anything that persists past one call is left to the application |
 | API pay-per-use (e.g. Stripe metered billing) | Bill for usage | Provider meters, then invoices later | Billing only | Needs a human signup and a card; the agent sees no rental object |
-| Subscription or resource rental (cloud VMs, SaaS seats) | Hold a resource for a period | Provision, use, deprovision | Full lifecycle, but different for each provider and separate from payment | Needs an account; release is manual and idle cost is common |
+| Subscription or resource rental (cloud VMs, SaaS seats) | Hold a resource for a period | Provision, use, deprovision | A full lifecycle, defined by each provider's own API and billed separately from the rental (general knowledge, not a survey) | Needs an account; release is typically an explicit user action |
 | **PAYG** | An agent needs a time-bound resource, possibly a bundle of resources from several providers | reserve, then pay (x402, policy-guarded), then activate, use, release or expire | One state machine across payment and resource, recursive, with refund and release obligations | MOCK settlement; simulated providers; no renewal for agents |
 
 Sources: algorand.co/blog/agentic-commerce-x402-hackathon-berlin-recap, algorand.co/global-x402-challenge, dev.algorand.co/resources/x402-on-algorand, docs.x402.org/core-concepts/facilitator. The pay-per-use and rental rows rest on general knowledge.
@@ -88,13 +88,13 @@ This sentence is accurate for the current implementation, with MOCK settlement.
 - **Concrete problem:** x402 lets an agent pay for a single request, but renting is a lifecycle.
   - The agent must hold a resource before paying.
   - It needs confirmation of what it actually received.
-  - It must give the resource back, and get a refund when part of a bundle fails.
+  - It must give the resource back, and know what refund it is owed when part of a bundle fails.
   - It must not pay twice after a crash.
-  - Today each of these is custom code for each provider.
+  - x402 covers the payment step only. In the services reviewed here, the rest is left to each provider's application logic. This is not a market-wide survey.
 
 **Three strongest differentiators:**
 1. **One lifecycle tying payment to the resource.** A payment is only made against a held reservation. Release or expiry closes the obligation.
-2. **Recursive composition with honest partial states.** A bundle is just another provider. Components are acquired, refunded, and released independently. UNKNOWN, STALE, and PARTIAL are never reported as ACTIVE.
+2. **Recursive composition with honest partial states.** A bundle is just another provider. Components are acquired and released independently, and a refund owed is recorded as an obligation. UNKNOWN, STALE, and PARTIAL are never reported as ACTIVE.
 3. **Payment safety that agents cannot bypass.** Policy and `GuardedSigner` decide; the agent's prompt does not. A crash after signing resubmits the exact same bytes, so there is no double payment.
 
 | Genuinely innovative | Ordinary engineering |
@@ -146,6 +146,7 @@ This sentence is accurate for the current implementation, with MOCK settlement.
 | Released | ENDED with `end_reason=released` (`service.ts`), or EXPIRED; release obligations none, open, pending, done (`read-model.ts:43`) |
 | Unknown | rental state UNKNOWN; `Freshness` UNKNOWN; acquisition UNKNOWN |
 | Partial | `completeness` PARTIAL (`read-model.ts:108`); composite DEGRADED, REFUND_DUE, RECOVERY_REQUIRED |
+| Refund recorded / submitted / confirmed | Refund status `owed`, `submitted` or `refunded` (`composition.ts`); `evidenceRecorded` only when `refunded`. **The MOCK runtime uses `ManualRefundSettlement` (`apps/composite-provider/src/settlement.ts:93`), which never submits.** In demos, refunds are only ever *recorded* (owed). *Submitted* and *confirmed* are reached only in tests with a mock refund backend (`refund-evidence-011.test.ts`) |
 
 **Rule for all materials:** "signed" and "confirmed" in this project always mean MOCK unless a TestNet txid is shown.
 
@@ -182,7 +183,7 @@ Claude Code / Codex ──MCP──► PAYG MCP server ──► Policy + Guarde
 9. Development and tests
 
 **Submission narrative (draft):**
-- **The problem.** Agents can now pay per HTTP request with x402. But much of what an agent needs — a device, a venue slot, a livestream, a bundle of all three — is *rented*. It must be held, paid for, activated, used, and returned. A failure halfway must be refunded, not lost.
+- **The problem.** Agents can now pay per HTTP request with x402. But much of what an agent needs — a device, a venue slot, a livestream, a bundle of all three — is *rented*. It must be held, paid for, activated, used, and returned. A failure halfway must leave a recorded refund obligation, not a silent loss. (In this prototype refunds are recorded, not paid.)
 - **What PAYG does.** It gives agents one MCP interface for that whole lifecycle. It composes recursively: a campaign bundle rents an event bundle that rents four independent providers, through the same protocol.
 - **Payment safety.** Payments go only through a policy-checked signer. A crash after signing recovers the exact same payment instead of paying twice. Uncertain states are reported as UNKNOWN or PARTIAL, never as ACTIVE.
 - **What we built and tested.** Claude Code and Codex drive the full flow, and a dashboard shows the same state.
@@ -202,6 +203,8 @@ Claude Code / Codex ──MCP──► PAYG MCP server ──► Policy + Guarde
 ## 9. Limitations and unsupported claims
 
 **Do not claim:**
+- That refunds are paid, submitted or confirmed (in the MOCK runtime they are recorded as owed only)
+- That all five PAYG rental models are implemented (only exclusive time-bound slots and bundles of them are demonstrated)
 - An on-chain or TestNet rental lifecycle
 - Renewal by agents
 - RentalBase, AccessLib, or SplitLib in this codebase

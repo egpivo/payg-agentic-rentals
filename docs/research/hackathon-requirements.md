@@ -47,7 +47,7 @@ Legend: **[V]** verified on a source page · **[O]** owner-provided, not indepen
 | Technical merit | Reservation-first lifecycle; replay/duplicate protection; reconciliation of unknown outcomes; invariant tests | P0/P1 |
 | Presentation & demo | *Revised (Task 012):* a Claude Code or Codex agent rents a recursive package (campaign → event → venue, AV, livestream, plus ads), uses it, sees a provider outage as PARTIAL, and releases everything (MOCK). See `docs/demo/demo-storyboard.md`. | P0 |
 | Innovation | PAYG rental semantics for agents (reservation-bound payment, expiry, recursive packages), not another pay-per-API-call gateway. *Renewal is not available to agents.* | P1 |
-| Potential impact | The same protocol covers the five PAYG rental models (space, equipment, digital, subscription, bundle) | narrative |
+| Potential impact | *Revised (Task 012):* demonstrated with exclusive time-bound slots (simulated equipment and venue, AV, livestream and ads slots) and bundles of them. Space, digital access and subscription models are future application areas, **not implemented**. | narrative |
 | Learning & collaboration | Public audit trail: `docs/research`, ADRs, `logs/development` | free |
 
 ## Status update — 2026-12-23 (Task 012)

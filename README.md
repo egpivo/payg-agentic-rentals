@@ -19,7 +19,7 @@ Paying for one request is solved. Many things an agent needs are *rented* for a 
 - **Did I give it back?** When the job ends, or the agent stops, every underlying resource has to be released, and any refund owed has to be tracked.
 - **Did I pay twice?** A crash in the middle of a payment must not lead to a second payment.
 
-Today every provider answers these questions differently, in custom code.
+x402 covers paying for a single request. In the services we looked at, holding, releasing and refunding a rental is left to each provider's own application logic. We have not surveyed the whole market.
 
 ## 3. How PAYG works
 
@@ -30,7 +30,7 @@ reserve ──► pay ──► activate ──► use ──► release
 ```
 
 - **Reservation-bound payments.** An agent first holds the resource. It pays only against that hold, and only within an owner-set spending policy. A second agent is told "occupied" before any payment is requested.
-- **Recursive rentals.** A provider can sell a package that it builds by renting from other providers, including other packages. The demo package *media campaign* rents an *event production* package, and the event package rents a venue, AV and a livestream slot. The campaign also rents an ads slot directly: 6 providers in total, 2 packages and 4 independent providers. Each layer holds, pays, refunds and releases on its own.
+- **Recursive rentals.** A provider can sell a package that it builds by renting from other providers, including other packages. The demo package *media campaign* rents an *event production* package, and the event package rents a venue, AV and a livestream slot. The campaign also rents an ads slot directly: 6 providers in total, 2 packages and 4 independent providers. Each layer holds, pays and releases on its own. If a layer owes the customer a refund, it records that obligation; it does not pay it (see [limitations](#9-current-limitations)).
 - **Verifiable lifecycle.** Every step leaves a state you can check: held, paid, active, released or expired. When PAYG cannot confirm something, it reports it as unconfirmed rather than as working: *UNKNOWN*, *STALE* or *PARTIAL*, never *ACTIVE*.
 
 ## 4. Three-minute demo
@@ -42,8 +42,11 @@ Recorded with real Claude Code and Codex sessions against the local PAYG system.
 | 1 | "What can I rent?" | The agent lists the catalog | Prices marked *(MOCK)* |
 | 2 | "Rent the media campaign and activate it." | Reserve → policy check → pay → activate. Every layer of the package acquires its parts. | "6 providers: 2 composite packages and 4 independent providers. 4 of 4 resources active. Paid 0.2 (MOCK, confirmed)." |
 | 3 | "Start the livestream." | The agent uses the exact operation the package offers | The stream starts |
-| 4 | A provider goes offline. "What's my status?" | PAYG reads every layer | Livestream **STALE / UNKNOWN**, package **PARTIAL**, "1 component not currently confirmed". It is not reported as active. |
-| 5 | "Release everything." | Release travels down the whole tree | Every layer **ENDED**, all release obligations **done** |
+| 4 | A provider goes offline. "What's my status?" | PAYG reads every layer | Livestream **STALE / UNKNOWN**, package **PARTIAL**. It is not reported as active. |
+| 5 | The provider comes back. "Check again." | PAYG reads every layer again | Every layer **LIVE**, **COMPLETE** and **ACTIVE** |
+| 6 | "Release everything." | Release travels down the whole tree | Every layer **ENDED**, all release obligations **done** |
+
+This exact order (outage, then restore, then release on the same rental) was verified with real local provider processes: [t012-outage-restore-release-run.json](docs/demo/agent/t012-outage-restore-release-run.json). In the recorded agent sessions the order differs: release (turn 4) comes before the outage (turn 5, on a new rental). PAYG does not claim to release a provider that is offline. In this demo the release happens only after the provider is back.
 
 The dashboard shows the same state the agent sees:
 
@@ -63,9 +66,10 @@ Each claim below is backed by a test or a recorded run that you can re-run yours
 
 | Claim | How to check | Recorded result |
 |---|---|---|
-| Full rental lifecycle through the agent interface, including three failure drills | `npm run demo:e2e` | [docs/demo/d2-run-1.json](docs/demo/d2-run-1.json) (×3) |
+| Full rental lifecycle through the agent interface, including three failure drills (the refund drill ends with the refund *recorded as owed*, not paid) | `npm run demo:e2e` | [docs/demo/d2-run-1.json](docs/demo/d2-run-1.json) (×3) |
 | A crash right after signing recovers the *same* payment; there is no second payment | `npm run demo:e2e`, drill B; `apps/rental-mcp/test/payments-restart.test.ts` | d2-run files |
 | Unconfirmed parts are never shown as active | `npm run demo:visibility` | [p1a-visibility-run.json](docs/demo/p1a-visibility-run.json) |
+| A provider outage shows as PARTIAL; after the provider is restored, the same rental releases cleanly at every layer | scripted run against real local provider processes (Task 012) | [t012-outage-restore-release-run.json](docs/demo/agent/t012-outage-restore-release-run.json) |
 | Holds nest across layers and expire with nothing paid | `npm run demo:holds` (about 2 min) | [p1c-holds-run.json](docs/demo/agent/p1c-holds-run.json) |
 | A payment denied by policy produces 0 signatures | `apps/e2e/test/p1c-integration.test.ts`, gate C5 | — |
 | Real Claude Code and Codex sessions, checked against the dashboard on every turn | `PAYG_RECORD_REAL_AGENTS=1 npm run demo:agent` (sends prompts to Anthropic/OpenAI) | [docs/demo/agent/](docs/demo/agent/README.md) |
@@ -121,6 +125,8 @@ One `payg-rentals` plugin works in both clients. They share one guide that tells
 
 - **Settlement is simulated.** No rental lifecycle has run on TestNet or MainNet, and nothing is deployed. Live mode is refused (`LIVE_MODE_NOT_AUTHORIZED`).
 - **Providers are simulated:** a simulated device, venue, AV, livestream and ads slot. No real third-party provider is connected.
+- **Refunds are recorded, not paid, in the MOCK runtime.** When a package fails after the customer has paid, PAYG records a refund obligation (*REFUND_DUE*). Refund settlement is not implemented in the MOCK runtime: the running package uses a manual refund backend that never submits a refund. So no refund is ever *submitted* or *confirmed with evidence* in the demos. Those two states exist in the data model, and only tests with a mock refund backend reach them (`apps/composite-provider/test/refund-evidence-011.test.ts`).
+- **Only some rental types are demonstrated.** The demos rent exclusive, time-bound slots (a simulated device, venue, AV, livestream and ads slot) and a package built from them. The other PAYG rental models (space, digital access, subscription) are possible application areas. They are not implemented as distinct models.
 - **Renewal is not available to agents.** The provider API has a renewal endpoint, but there is no agent tool for it, and packages do not support renewal.
 - Everything runs on one machine, bound to loopback.
 - Package nesting has been tested to depth two.

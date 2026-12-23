@@ -948,3 +948,17 @@ Owner approved PR #34 at `70f04e5`.
 - Correction recorded: the draft assessment cited the Global x402 Challenge's MainNet endpoint rule. That rule belongs to a different competition from AlgoBharat.
 - Harvo and Crowd Tax are marked pending verification, because no public sources were found.
 - No code, demo, payment-core or infrastructure changes. MOCK only.
+
+## 2026-12-23 — PR #36 final documentation corrections
+
+- **Refund wording.**
+  - The MOCK runtime uses `ManualRefundSettlement` (`apps/composite-provider/src/settlement.ts:93`), which never submits a refund.
+  - In demos, refunds are recorded as owed (REFUND_DUE) only. *Submitted* and *confirmed with evidence* are reached only in tests that use a mock refund backend.
+  - README and the assessment now state that refund settlement is not implemented in the MOCK runtime.
+- **Demo sequence verified.** A temporary script, kept outside the repo, used the existing e2e helpers unchanged against real local provider processes, on one fresh rental: reserve and activate → start the livestream → SIGKILL the livestream server → UNKNOWN/STALE with PARTIAL → restore → LIVE, COMPLETE, ACTIVE → release → every layer ENDED and every release obligation done.
+  - Result: PASS, with 1 customer signature and 6 MOCK settlements.
+  - Evidence file: `docs/demo/agent/t012-outage-restore-release-run.json`.
+  - Storyboard and README now use this order. Both note that the recorded LLM sessions used the other order.
+- **Competitive wording** qualified to what we reviewed. No market-wide claims.
+- **Rental model scope.** Only exclusive time-bound slots and bundles of them are demonstrated. Space, digital access and subscription are future application areas.
+- Documentation and one evidence artifact only. No source changes. MOCK only.

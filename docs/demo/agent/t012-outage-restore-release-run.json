@@ -1,0 +1,316 @@
+{
+  "notice": "MOCK, 127.0.0.1 only. Task 012 sequence check: outage → restore → release on one fresh rental, real provider processes. Nothing was sent to a blockchain.",
+  "result": "PASS",
+  "steps": [
+    {
+      "step": 1,
+      "name": "reserve and activate",
+      "at": "2026-12-23T03:44:01.927Z",
+      "rentalId": "rnt_7f1970db-16dc-48a3-a256-7d58ed729ce7",
+      "tree": [
+        {
+          "path": "(root)",
+          "kind": "composite",
+          "status": "ACTIVE",
+          "lastObserved": "ACTIVE",
+          "freshness": "LIVE",
+          "completeness": "COMPLETE",
+          "obligations": [
+            "event:none",
+            "ads:none"
+          ]
+        },
+        {
+          "path": "event",
+          "kind": "composite",
+          "status": "ACTIVE",
+          "lastObserved": "ACTIVE",
+          "freshness": "LIVE",
+          "completeness": "COMPLETE",
+          "obligations": [
+            "venue:none",
+            "av:none",
+            "livestream:none"
+          ]
+        },
+        {
+          "path": "event/venue",
+          "kind": "primitive",
+          "status": "ACTIVE",
+          "lastObserved": "ACTIVE",
+          "freshness": "LIVE",
+          "completeness": "COMPLETE",
+          "obligations": []
+        },
+        {
+          "path": "event/av",
+          "kind": "primitive",
+          "status": "ACTIVE",
+          "lastObserved": "ACTIVE",
+          "freshness": "LIVE",
+          "completeness": "COMPLETE",
+          "obligations": []
+        },
+        {
+          "path": "event/livestream",
+          "kind": "primitive",
+          "status": "ACTIVE",
+          "lastObserved": "ACTIVE",
+          "freshness": "LIVE",
+          "completeness": "COMPLETE",
+          "obligations": []
+        },
+        {
+          "path": "ads",
+          "kind": "primitive",
+          "status": "ACTIVE",
+          "lastObserved": "ACTIVE",
+          "freshness": "LIVE",
+          "completeness": "COMPLETE",
+          "obligations": []
+        }
+      ],
+      "providers": {
+        "total": 6,
+        "composite": 2,
+        "primitive": 4,
+        "unidentified": 0
+      }
+    },
+    {
+      "step": 2,
+      "name": "use the livestream",
+      "at": "2026-12-23T03:44:01.979Z",
+      "operation": "event/livestream/start_stream",
+      "ok": true
+    },
+    {
+      "step": 3,
+      "name": "stop the livestream provider (SIGKILL of its rental-server)",
+      "at": "2026-12-23T03:44:02.030Z",
+      "provider": "livestream-provider"
+    },
+    {
+      "step": 4,
+      "name": "observe UNKNOWN / PARTIAL",
+      "at": "2026-12-23T03:44:02.046Z",
+      "tree": [
+        {
+          "path": "(root)",
+          "kind": "composite",
+          "status": "ACTIVE",
+          "lastObserved": "ACTIVE",
+          "freshness": "LIVE",
+          "completeness": "PARTIAL",
+          "obligations": [
+            "event:none",
+            "ads:none"
+          ]
+        },
+        {
+          "path": "event",
+          "kind": "composite",
+          "status": "ACTIVE",
+          "lastObserved": "ACTIVE",
+          "freshness": "LIVE",
+          "completeness": "PARTIAL",
+          "obligations": [
+            "venue:none",
+            "av:none",
+            "livestream:none"
+          ]
+        },
+        {
+          "path": "event/venue",
+          "kind": "primitive",
+          "status": "ACTIVE",
+          "lastObserved": "ACTIVE",
+          "freshness": "LIVE",
+          "completeness": "COMPLETE",
+          "obligations": []
+        },
+        {
+          "path": "event/av",
+          "kind": "primitive",
+          "status": "ACTIVE",
+          "lastObserved": "ACTIVE",
+          "freshness": "LIVE",
+          "completeness": "COMPLETE",
+          "obligations": []
+        },
+        {
+          "path": "event/livestream",
+          "kind": "primitive",
+          "status": "UNKNOWN",
+          "lastObserved": "ACTIVE",
+          "freshness": "STALE",
+          "completeness": "PARTIAL",
+          "obligations": []
+        },
+        {
+          "path": "ads",
+          "kind": "primitive",
+          "status": "ACTIVE",
+          "lastObserved": "ACTIVE",
+          "freshness": "LIVE",
+          "completeness": "COMPLETE",
+          "obligations": []
+        }
+      ]
+    },
+    {
+      "step": 5,
+      "name": "restore the provider (same config, DB and secret)",
+      "at": "2026-12-23T03:44:02.429Z",
+      "provider": "livestream-provider"
+    },
+    {
+      "step": 6,
+      "name": "re-query composition",
+      "at": "2026-12-23T03:44:02.450Z",
+      "tree": [
+        {
+          "path": "(root)",
+          "kind": "composite",
+          "status": "ACTIVE",
+          "lastObserved": "ACTIVE",
+          "freshness": "LIVE",
+          "completeness": "COMPLETE",
+          "obligations": [
+            "event:none",
+            "ads:none"
+          ]
+        },
+        {
+          "path": "event",
+          "kind": "composite",
+          "status": "ACTIVE",
+          "lastObserved": "ACTIVE",
+          "freshness": "LIVE",
+          "completeness": "COMPLETE",
+          "obligations": [
+            "venue:none",
+            "av:none",
+            "livestream:none"
+          ]
+        },
+        {
+          "path": "event/venue",
+          "kind": "primitive",
+          "status": "ACTIVE",
+          "lastObserved": "ACTIVE",
+          "freshness": "LIVE",
+          "completeness": "COMPLETE",
+          "obligations": []
+        },
+        {
+          "path": "event/av",
+          "kind": "primitive",
+          "status": "ACTIVE",
+          "lastObserved": "ACTIVE",
+          "freshness": "LIVE",
+          "completeness": "COMPLETE",
+          "obligations": []
+        },
+        {
+          "path": "event/livestream",
+          "kind": "primitive",
+          "status": "ACTIVE",
+          "lastObserved": "ACTIVE",
+          "freshness": "LIVE",
+          "completeness": "COMPLETE",
+          "obligations": []
+        },
+        {
+          "path": "ads",
+          "kind": "primitive",
+          "status": "ACTIVE",
+          "lastObserved": "ACTIVE",
+          "freshness": "LIVE",
+          "completeness": "COMPLETE",
+          "obligations": []
+        }
+      ]
+    },
+    {
+      "step": 7,
+      "name": "release the rental",
+      "at": "2026-12-23T03:44:02.486Z",
+      "ok": true
+    },
+    {
+      "step": 8,
+      "name": "verify release obligations and provider state",
+      "at": "2026-12-23T03:44:02.737Z",
+      "tree": [
+        {
+          "path": "(root)",
+          "kind": "composite",
+          "status": "ENDED",
+          "lastObserved": "ENDED",
+          "freshness": "LIVE",
+          "completeness": "COMPLETE",
+          "obligations": [
+            "event:done",
+            "ads:done"
+          ]
+        },
+        {
+          "path": "event",
+          "kind": "composite",
+          "status": "ENDED",
+          "lastObserved": "ENDED",
+          "freshness": "LIVE",
+          "completeness": "COMPLETE",
+          "obligations": [
+            "venue:done",
+            "av:done",
+            "livestream:done"
+          ]
+        },
+        {
+          "path": "event/venue",
+          "kind": "primitive",
+          "status": "ENDED",
+          "lastObserved": "ENDED",
+          "freshness": "LIVE",
+          "completeness": "COMPLETE",
+          "obligations": []
+        },
+        {
+          "path": "event/av",
+          "kind": "primitive",
+          "status": "ENDED",
+          "lastObserved": "ENDED",
+          "freshness": "LIVE",
+          "completeness": "COMPLETE",
+          "obligations": []
+        },
+        {
+          "path": "event/livestream",
+          "kind": "primitive",
+          "status": "ENDED",
+          "lastObserved": "ENDED",
+          "freshness": "LIVE",
+          "completeness": "COMPLETE",
+          "obligations": []
+        },
+        {
+          "path": "ads",
+          "kind": "primitive",
+          "status": "ENDED",
+          "lastObserved": "ENDED",
+          "freshness": "LIVE",
+          "completeness": "COMPLETE",
+          "obligations": []
+        }
+      ],
+      "completeness": "COMPLETE",
+      "payments": {
+        "customerSignatures": 1,
+        "facilitatorSettlements": 6,
+        "providerPayments": 6
+      }
+    }
+  ]
+}

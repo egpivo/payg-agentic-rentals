@@ -19,10 +19,23 @@ Target length: 3 minutes. **Settlement: simulated (MOCK). Nothing is sent to a b
 | 0:50–1:30 | "Rent the media campaign and activate it." | `reserve_resource`, `activate_rental`, `get_composition` | "6 providers total: 2 composite packages (campaign, event) and 4 independent primitive providers (venue, AV, livestream, ads). 4 of 4 leaves active, all payments confirmed (MOCK)" | Tree goes from HELD to ACTIVE; badge "6 providers · 2 composite · 4 independent" | Reservation-bound payment; recursive rental |
 | 1:30–1:55 | "Start the livestream." | `get_resource`, then `operate_device("event/livestream/start_stream")` | The stream starts | — | Use of what was rented |
 | 1:55–2:15 | "Show me the payment evidence." | `get_payment_evidence` | "0.2 (MOCK, simulated) — settled (MOCK, confirmed). Evidence label `mock`" with `explorerUrl: null` | Evidence panel | Verifiable lifecycle, honestly labelled |
-| 2:15–2:40 | **Failure:** stop the livestream provider. "What's my status?" | `get_composition` | "The tree is now **PARTIAL** … event/livestream … freshness **STALE**, status **UNKNOWN** … PAYG won't claim it's active now" | Node turns amber; PARTIAL badge | Uncertainty is never reported as success |
-| 2:40–3:00 | "Release everything." | `release_rental` | "Every level is ENDED … obligations `done` (evidence recorded)" | Tree goes to ENDED | Resources are given back |
+| 2:15–2:35 | **Failure:** stop the livestream provider. "What's my status?" | `get_composition` | "The tree is now **PARTIAL** … event/livestream … freshness **STALE**, status **UNKNOWN** … PAYG won't claim it's active now" | Node turns amber; PARTIAL badge | Uncertainty is never reported as success |
+| 2:35–2:45 | Restore the livestream provider. "Check again." | `get_composition` | Every layer LIVE, COMPLETE, ACTIVE | Tree back to green | Recovery is observed, not assumed |
+| 2:45–3:00 | "Release everything." | `release_rental` | "Every level is ENDED … obligations `done` (evidence recorded)" | Tree goes to ENDED | Resources are given back |
 
-Recorded sources: Claude Code turns 1–5 and Codex turns 1–5 in [agent/README.md](agent/README.md); screenshots in [dashboard/](dashboard/) and [agent/](agent/). Turn 5 of the recordings kills the livestream on a new rental. For the video, the failure scene may be shot before the release scene.
+Recorded sources: Claude Code turns 1–5 and Codex turns 1–5 in [agent/README.md](agent/README.md); screenshots in [dashboard/](dashboard/) and [agent/](agent/). **Order verification.** The sequence above was run on one fresh rental with real local provider processes, and it passed:
+1. reserve and activate;
+2. start the livestream;
+3. stop the livestream provider (SIGKILL);
+4. observe livestream UNKNOWN / STALE with event and campaign PARTIAL;
+5. restore the provider;
+6. re-query, and every layer is LIVE, COMPLETE and ACTIVE;
+7. release;
+8. every layer is ENDED, LIVE and COMPLETE, and every release obligation is `done`.
+
+It made 1 customer signature and 6 MOCK settlements, one for each paid layer. Evidence: [agent/t012-outage-restore-release-run.json](agent/t012-outage-restore-release-run.json).
+
+That run was scripted through the MCP tools, not an LLM session. The *recorded* agent sessions used a different order: release in turn 4, outage in turn 5 on a new rental. A video that follows this storyboard must be recorded fresh, rather than cut from the existing recordings. Never show a release while a provider is offline: PAYG cannot confirm such a release, and this demo does not claim it.
 
 ## Optional closing lines (backed by tests, not shown live)
 - **Policy denial:** a profile with a 1-unit per-transaction cap gets `PAYMENT_REJECTED` with **0 signatures** (`apps/e2e/test/p1c-integration.test.ts`, gate C5).
