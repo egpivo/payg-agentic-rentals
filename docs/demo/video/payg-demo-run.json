@@ -1,0 +1,384 @@
+{
+  "notice": "MOCK settlement, 127.0.0.1 only. Real Claude Code session (sent to Anthropic); real local PAYG processes. Nothing was sent to a blockchain.",
+  "recordedAt": "2026-12-23T07:40:29.374Z",
+  "problems": [],
+  "events": [
+    {
+      "t": 0.2,
+      "kind": "start"
+    },
+    {
+      "t": 0.2,
+      "scene": "1-discover",
+      "kind": "prompt"
+    },
+    {
+      "t": 7.2,
+      "scene": "1-discover",
+      "kind": "tool",
+      "detail": "list_resources"
+    },
+    {
+      "t": 11.7,
+      "scene": "1-discover",
+      "kind": "answer",
+      "detail": "302"
+    },
+    {
+      "t": 20.6,
+      "scene": "1-discover",
+      "kind": "verified"
+    },
+    {
+      "t": 27.6,
+      "scene": "2-rent",
+      "kind": "prompt"
+    },
+    {
+      "t": 33,
+      "scene": "2-rent",
+      "kind": "tool",
+      "detail": "reserve_resource"
+    },
+    {
+      "t": 35.8,
+      "scene": "2-rent",
+      "kind": "tool",
+      "detail": "activate_rental"
+    },
+    {
+      "t": 38.2,
+      "scene": "2-rent",
+      "kind": "tool",
+      "detail": "get_composition"
+    },
+    {
+      "t": 42.5,
+      "scene": "2-rent",
+      "kind": "answer",
+      "detail": "318"
+    },
+    {
+      "t": 43.4,
+      "scene": "2-rent",
+      "kind": "verified"
+    },
+    {
+      "t": 50.4,
+      "scene": "3-evidence",
+      "kind": "prompt"
+    },
+    {
+      "t": 56,
+      "scene": "3-evidence",
+      "kind": "tool",
+      "detail": "get_payment_evidence"
+    },
+    {
+      "t": 60.5,
+      "scene": "3-evidence",
+      "kind": "answer",
+      "detail": "338"
+    },
+    {
+      "t": 61.4,
+      "scene": "3-evidence",
+      "kind": "verified"
+    },
+    {
+      "t": 68.5,
+      "scene": "4-livestream",
+      "kind": "prompt"
+    },
+    {
+      "t": 74,
+      "scene": "4-livestream",
+      "kind": "tool",
+      "detail": "operate_device(event/livestream/start_stream)"
+    },
+    {
+      "t": 77.3,
+      "scene": "4-livestream",
+      "kind": "answer",
+      "detail": "147"
+    },
+    {
+      "t": 78.1,
+      "scene": "4-livestream",
+      "kind": "verified"
+    },
+    {
+      "t": 85.1,
+      "scene": "5-outage",
+      "kind": "op",
+      "detail": "kill"
+    },
+    {
+      "t": 85.2,
+      "scene": "5-outage",
+      "kind": "prompt"
+    },
+    {
+      "t": 90.3,
+      "scene": "5-outage",
+      "kind": "tool",
+      "detail": "get_composition"
+    },
+    {
+      "t": 94.8,
+      "scene": "5-outage",
+      "kind": "answer",
+      "detail": "365"
+    },
+    {
+      "t": 95.7,
+      "scene": "5-outage",
+      "kind": "verified"
+    },
+    {
+      "t": 102.7,
+      "scene": "6-recovered",
+      "kind": "op",
+      "detail": "restore"
+    },
+    {
+      "t": 103.3,
+      "scene": "6-recovered",
+      "kind": "prompt"
+    },
+    {
+      "t": 109.3,
+      "scene": "6-recovered",
+      "kind": "tool",
+      "detail": "get_composition"
+    },
+    {
+      "t": 113.1,
+      "scene": "6-recovered",
+      "kind": "answer",
+      "detail": "229"
+    },
+    {
+      "t": 114,
+      "scene": "6-recovered",
+      "kind": "verified"
+    },
+    {
+      "t": 121,
+      "scene": "7-release",
+      "kind": "prompt"
+    },
+    {
+      "t": 127.6,
+      "scene": "7-release",
+      "kind": "tool",
+      "detail": "release_rental"
+    },
+    {
+      "t": 131,
+      "scene": "7-release",
+      "kind": "tool",
+      "detail": "get_composition"
+    },
+    {
+      "t": 134.4,
+      "scene": "7-release",
+      "kind": "answer",
+      "detail": "239"
+    },
+    {
+      "t": 136.1,
+      "scene": "7-release",
+      "kind": "verified"
+    },
+    {
+      "t": 147.1,
+      "kind": "end"
+    }
+  ],
+  "scenes": [
+    {
+      "id": "1-discover",
+      "op": null,
+      "prompt": "What can I rent with PAYG? Answer in at most 6 short lines.",
+      "toolCalls": [
+        {
+          "tool": "list_resources",
+          "args": {},
+          "ok": true
+        }
+      ],
+      "answer": "One resource is available (MOCK):\n\n- **campaign-01** — Media campaign (composite of composite): event production package (venue, AV, livestream) + ads distribution.\n- Price: 0.200000 ASA units per 180 s (MOCK, simulated).\n- Exclusive, currently available; 120 s hold on reserve.\n\nWant me to reserve it?",
+      "dashboardState": [],
+      "completeness": null
+    },
+    {
+      "id": "2-rent",
+      "op": null,
+      "prompt": "Rent the media campaign (campaign-01). I confirm the MOCK payment: reserve it and activate it now, then tell me what I got. Answer in at most 6 short lines.",
+      "toolCalls": [
+        {
+          "tool": "reserve_resource",
+          "args": {
+            "requestId": "req-campaign-01-rental-a1",
+            "resourceId": "campaign-01",
+            "durationSec": 180
+          },
+          "ok": true
+        },
+        {
+          "tool": "activate_rental",
+          "args": {
+            "rentalId": "rnt_c92a25b1-6052-423f-8ca5-b3debdf8a814"
+          },
+          "ok": true
+        },
+        {
+          "tool": "get_composition",
+          "args": {
+            "rentalId": "rnt_c92a25b1-6052-423f-8ca5-b3debdf8a814"
+          },
+          "ok": true
+        }
+      ],
+      "answer": "Rented and active (MOCK, simulated) — 0.200000 paid for 180 s.\n\n- Composite root: media campaign (campaign-01).\n- Event package → venue, AV, livestream — all ACTIVE (LIVE).\n- Ads slot — ACTIVE (LIVE).\n- 6 providers: 2 composite packages + 4 independent primitives; 4/4 leaves active.\n- No release obligations open yet.",
+      "dashboardState": [
+        "(root):ACTIVE/LIVE",
+        "event:ACTIVE/LIVE",
+        "event/venue:ACTIVE/LIVE",
+        "event/av:ACTIVE/LIVE",
+        "event/livestream:ACTIVE/LIVE",
+        "ads:ACTIVE/LIVE"
+      ],
+      "completeness": "COMPLETE"
+    },
+    {
+      "id": "3-evidence",
+      "op": null,
+      "prompt": "Show me the payment evidence for this rental. Answer in at most 6 short lines.",
+      "toolCalls": [
+        {
+          "tool": "get_payment_evidence",
+          "args": {
+            "rentalId": "rnt_c92a25b1-6052-423f-8ca5-b3debdf8a814"
+          },
+          "ok": true
+        }
+      ],
+      "answer": "Payment evidence (MOCK, simulated):\n\n- Activation payment: 0.200000 — settled (MOCK), label `mock` = confirmed.\n- Customer journal: proposed → authorized → signed → submitted → confirmed.\n- Provider record: confirmed (LIVE), evidenceSource `mock`.\n- No blockchain round or explorer link exists (MOCK).\n- Refund: none; rental still ACTIVE.",
+      "dashboardState": [
+        "(root):ACTIVE/LIVE",
+        "event:ACTIVE/LIVE",
+        "event/venue:ACTIVE/LIVE",
+        "event/av:ACTIVE/LIVE",
+        "event/livestream:ACTIVE/LIVE",
+        "ads:ACTIVE/LIVE"
+      ],
+      "completeness": "COMPLETE"
+    },
+    {
+      "id": "4-livestream",
+      "op": null,
+      "prompt": "Start the livestream. Answer in at most 6 short lines.",
+      "toolCalls": [
+        {
+          "tool": "operate_device",
+          "args": {
+            "rentalId": "rnt_c92a25b1-6052-423f-8ca5-b3debdf8a814",
+            "operation": "event/livestream/start_stream"
+          },
+          "ok": true
+        }
+      ],
+      "answer": "Livestream started (MOCK).\n\n- Operation: `event/livestream/start_stream` → 200 OK.\n- Signal: 3.08 Vpp, 998.94 Hz, channel 1.\n- Rental still ACTIVE.",
+      "dashboardState": [
+        "(root):ACTIVE/LIVE",
+        "event:ACTIVE/LIVE",
+        "event/venue:ACTIVE/LIVE",
+        "event/av:ACTIVE/LIVE",
+        "event/livestream:ACTIVE/LIVE",
+        "ads:ACTIVE/LIVE"
+      ],
+      "completeness": "COMPLETE"
+    },
+    {
+      "id": "5-outage",
+      "op": "kill",
+      "prompt": "Something seems wrong with the livestream. What's my status, and which parts can PAYG not confirm? Answer in at most 6 short lines.",
+      "toolCalls": [
+        {
+          "tool": "get_composition",
+          "args": {
+            "rentalId": "rnt_c92a25b1-6052-423f-8ca5-b3debdf8a814"
+          },
+          "ok": true
+        }
+      ],
+      "answer": "Tree is PARTIAL (incomplete).\n\n- **event/livestream**: freshness UNKNOWN, reason `DOWNSTREAM_UNAVAILABLE` — current state not known; do not assume active.\n- Venue, AV, ads: ACTIVE (LIVE).\n- Root campaign and event package: last seen ACTIVE, but completeness PARTIAL because of livestream.\n- Summary: 3/4 leaves active, 1 unconfirmed. Payment still confirmed (MOCK).",
+      "dashboardState": [
+        "(root):ACTIVE/LIVE",
+        "event:ACTIVE/LIVE",
+        "event/venue:ACTIVE/LIVE",
+        "event/av:ACTIVE/LIVE",
+        "event/livestream:UNKNOWN/UNKNOWN",
+        "ads:ACTIVE/LIVE"
+      ],
+      "completeness": "PARTIAL"
+    },
+    {
+      "id": "6-recovered",
+      "op": "restore",
+      "prompt": "The livestream provider is back. Check again: is every part live and complete? Answer in at most 6 short lines.",
+      "toolCalls": [
+        {
+          "tool": "get_composition",
+          "args": {
+            "rentalId": "rnt_c92a25b1-6052-423f-8ca5-b3debdf8a814"
+          },
+          "ok": true
+        }
+      ],
+      "answer": "All green (MOCK):\n\n- Tree is COMPLETE at every level, freshness LIVE.\n- Venue, AV, livestream, ads — all ACTIVE.\n- Root campaign + event package: ACTIVE.\n- Summary: 4/4 leaves active, 0 unconfirmed.\n- No release obligations open.",
+      "dashboardState": [
+        "(root):ACTIVE/LIVE",
+        "event:ACTIVE/LIVE",
+        "event/venue:ACTIVE/LIVE",
+        "event/av:ACTIVE/LIVE",
+        "event/livestream:ACTIVE/LIVE",
+        "ads:ACTIVE/LIVE"
+      ],
+      "completeness": "COMPLETE"
+    },
+    {
+      "id": "7-release",
+      "op": null,
+      "prompt": "I'm done. Release everything and confirm that every provider underneath released. Answer in at most 6 short lines.",
+      "toolCalls": [
+        {
+          "tool": "release_rental",
+          "args": {
+            "rentalId": "rnt_c92a25b1-6052-423f-8ca5-b3debdf8a814"
+          },
+          "ok": true
+        },
+        {
+          "tool": "get_composition",
+          "args": {
+            "rentalId": "rnt_c92a25b1-6052-423f-8ca5-b3debdf8a814"
+          },
+          "ok": true
+        }
+      ],
+      "answer": "All released (MOCK, no refund):\n\n- Root campaign: ENDED (LIVE, COMPLETE).\n- Event package: ENDED; venue, AV, livestream: ENDED.\n- Ads: ENDED.\n- Release obligations at every level: `done`, evidence recorded.\n- 0/4 leaves active. Clean exit.",
+      "dashboardState": [
+        "(root):ENDED/LIVE",
+        "event:ENDED/LIVE",
+        "event/venue:ENDED/LIVE",
+        "event/av:ENDED/LIVE",
+        "event/livestream:ENDED/LIVE",
+        "ads:ENDED/LIVE"
+      ],
+      "completeness": "COMPLETE"
+    }
+  ]
+}

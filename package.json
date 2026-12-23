@@ -30,7 +30,9 @@
     "dashboard": "node --no-warnings=ExperimentalWarning --import tsx apps/rental-mcp/src/dashboard/main.ts",
     "demo:e2e": "node --no-warnings=ExperimentalWarning --import tsx apps/e2e/src/demo-e2e.ts",
     "demo:dashboard": "node --no-warnings=ExperimentalWarning --import tsx apps/e2e/src/demo-dashboard.ts",
-    "demo:visibility": "node --no-warnings=ExperimentalWarning --import tsx apps/e2e/src/demo-visibility.ts"
+    "demo:visibility": "node --no-warnings=ExperimentalWarning --import tsx apps/e2e/src/demo-visibility.ts",
+    "demo:video": "node --no-warnings=ExperimentalWarning --import tsx apps/e2e/src/record-video.ts",
+    "demo:video:post": "node --no-warnings=ExperimentalWarning --import tsx apps/e2e/src/video-post.ts"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.11",

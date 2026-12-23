@@ -962,3 +962,19 @@ Owner approved PR #34 at `70f04e5`.
 - **Competitive wording** qualified to what we reviewed. No market-wide claims.
 - **Rental model scope.** Only exclusive time-bound slots and bundles of them are demonstrated. Space, digital access and subscription are future application areas.
 - Documentation and one evidence artifact only. No source changes. MOCK only.
+
+## 2026-12-23 — Task 013 demo video and submission package (Draft PR)
+
+Owner decisions: D1 real Claude Code session alongside the dashboard; D2 make the repo public after a secrets scan; D3 YouTube, unlisted for review; D4 human English voice-over plus English captions.
+
+- **Pre-publication scan** (read-only, all 150 commits):
+  - gitleaks found 39 hits, all false positives: a deliberately invalid test renter key and SHA-256 fingerprints of mock tokens in the d2 transcripts.
+  - None of the following appear anywhere in history: local paths, private email, API keys, PEM keys or mnemonics.
+  - One public TestNet address appears in Phase 0 notes.
+  - Visibility is **not changed** and waits for the owner.
+- **Recorder.** New `npm run demo:video` (`apps/e2e/src/record-video.ts`): a real Claude Code session plus the live dashboard, both recorded live and placed side by side at 1080p. Each scene is checked against the dashboard API.
+- **Post-production.** New `npm run demo:video:post`: title and closing cards around the uncut recording, plus SRT captions.
+- **Takes.** Two rehearsals passed. Take 1 failed: the MCP server disconnected, the run was discarded, and the recorder now waits for the previous MCP process to exit. Take 2 passed with `problems: []` and runs 2:57.
+- **New documents:** `docs/demo/EVIDENCE.md`, `docs/demo/video/README.md` (narration and take log), `docs/product/hackathon-submission.md`. README links to them.
+- **Links checked.** dapp.ing returned 200. The Lora TestNet page returned 200; the transactions themselves were not queried, because no indexer access is allowed. DoraHacks returned 405 to automated requests and needs a manual check.
+- **Checks.** Full tests 646/646, typecheck and lint pass. No product, payment core or GuardedSigner changes. MOCK only. Gate E1 not authorized.
