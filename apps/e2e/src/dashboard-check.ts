@@ -285,6 +285,24 @@ export async function runDashboardCheck(opts: { baseDir?: string; label: string;
       ["mock"],
       "the run has one confirmed MOCK settlement",
     );
+    // Scope: one global metric (every rental of this agent), the rest for the selected rental.
+    assert.deepEqual(
+      await page
+        .getByTestId("kpis")
+        .locator("[data-scope]")
+        .evaluateAll((ns) => ns.map((n) => [n.getAttribute("data-testid"), n.getAttribute("data-scope")])),
+      [
+        ["kpi-active", "global"],
+        ["kpi-nodes", "selected"],
+        ["kpi-composite", "selected"],
+        ["kpi-independent", "selected"],
+        ["kpi-availability", "selected"],
+        ["kpi-release", "selected"],
+        ["kpi-payment", "selected"],
+      ],
+    );
+    assert.match((await page.getByTestId("kpi-active").textContent()) ?? "", /Global · all agent rentals.*Agent active rentals/);
+    assert.match((await page.getByTestId("kpi-nodes").textContent()) ?? "", /^Selected rental/);
 
     // ---- D2 recursive explorer: nested rentals, expand / collapse, selection
     await page.getByTestId("rental-link").first().click();

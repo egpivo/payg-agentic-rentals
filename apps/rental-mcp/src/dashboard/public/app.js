@@ -194,7 +194,14 @@ function kpiStrip() {
     ms.map((m) =>
       el(
         "div",
-        { class: `kpi t-${outdated() && m.tone === "ok" ? "outdated" : m.tone}`, testid: `kpi-${m.key}`, "data-value": m.value, title: `Source: ${m.source}` },
+        {
+          class: `kpi t-${outdated() && m.tone === "ok" ? "outdated" : m.tone} scope-${m.scope}`,
+          testid: `kpi-${m.key}`,
+          "data-value": m.value,
+          "data-scope": m.scope,
+          title: `Source: ${m.source}`,
+        },
+        el("div", { class: "kpi-scope", testid: "kpi-scope" }, m.scope === "global" ? "Global · all agent rentals" : "Selected rental"),
         el("div", { class: "kpi-label" }, m.label),
         el("div", { class: "kpi-value" }, m.value),
         el("div", { class: "kpi-sub" }, m.sub),
@@ -286,7 +293,12 @@ function renderOverview(category) {
       "div",
       { class: "context" },
       focus
-        ? ["Metrics below are for rental ", mono(S.focus), ` (${focus.root.resourceId}). `, el("a", { href: `#/rental/${S.focus}`, testid: "open-focus" }, "Open in Rentals →")]
+        ? [
+            "Agent active rentals counts every rental this agent holds. All other metrics are for the selected rental ",
+            mono(S.focus),
+            ` (${focus.root.resourceId}). `,
+            el("a", { href: `#/rental/${S.focus}`, testid: "open-focus" }, "Open in Rentals →"),
+          ]
         : "No rental yet. Reserve one through the agent (MCP tools); it appears here.",
     ),
     kpiStrip(),

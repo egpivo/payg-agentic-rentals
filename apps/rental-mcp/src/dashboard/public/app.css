@@ -331,6 +331,21 @@ main {
   border-top: 2px solid transparent;
   min-width: 0;
 }
+.kpi-scope {
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--faint);
+  margin-bottom: 2px;
+  white-space: nowrap;
+}
+.kpi.scope-global .kpi-scope {
+  color: var(--accent);
+}
+.kpi.scope-global {
+  background: #10161e;
+}
 .kpi-label {
   color: var(--muted);
   font-size: 11px;

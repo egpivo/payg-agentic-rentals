@@ -157,7 +157,8 @@ export function refundView(stage, refund) {
 
 // ------------------------------------------------------------------ overview metrics
 /**
- * Metrics for the overview strip. Each one names its source; a metric whose source is unavailable is "—".
+ * Metrics for the overview strip. Each one names its source and its scope: "global" (every rental this
+ * agent holds) or "selected" (the rental in focus). A metric whose source is unavailable is "—".
  * `list`, `comp`, `pay`: the `data` of list_rentals, get_composition, get_payment_evidence (or null).
  */
 export function metrics({ list, comp, pay }) {
@@ -165,11 +166,11 @@ export function metrics({ list, comp, pay }) {
   const m = [];
   m.push({
     key: "active",
-    label: "Active rentals",
+    label: "Agent active rentals",
     value: list ? String(list.counts.active ?? 0) : "—",
     sub: list ? `of ${list.items.length} listed` : "unavailable",
     tone: "neutral",
-    source: "list_rentals: rentals whose category is 'active'",
+    source: "list_rentals: rentals whose category is 'active' (all rentals of this agent)",
   });
   m.push({
     key: "nodes",
@@ -227,7 +228,7 @@ export function metrics({ list, comp, pay }) {
     tone: rv ? rv.tone : sv ? sv.tone : "neutral",
     source: "get_payment_evidence: latest journal record's settlement label; refund stage",
   });
-  return m;
+  return m.map((x) => ({ ...x, scope: x.key === "active" ? "global" : "selected" }));
 }
 
 /** One line of overall status for the top bar. */

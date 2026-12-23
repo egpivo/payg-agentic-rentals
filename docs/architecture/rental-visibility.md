@@ -159,8 +159,8 @@ The same dashboard process, API and security controls, with a reorganised page. 
 
 | Panel | Field shown | Source (read model) |
 |---|---|---|
-| Active rentals | rentals with category `active` | `list_rentals` `counts.active` |
-| Resource nodes | nodes in the tree | `get_composition` `root` (count) |
+| Agent active rentals (**Global**: every rental of this agent) | rentals with category `active` | `list_rentals` `counts.active` |
+| Resource nodes (this and every metric below: **Selected rental**) | nodes in the tree | `get_composition` `root` (count) |
 | Composite / independent providers | distinct providerIds by kind | `get_composition` `summary.providers` |
 | Provider availability | nodes LIVE / all nodes | `get_composition` node `freshness` |
 | Release obligations pending | obligations `open` or `pending`; `done`/total | `get_composition` node `releaseObligations` |

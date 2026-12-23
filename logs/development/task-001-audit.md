@@ -976,3 +976,9 @@ Owner approved PR #34 at `70f04e5`.
 - **Screenshots.** The Phase 1B screenshots were replaced by nine 1920×1080 screenshots of the console. README and the Task 012 assessment now point at `2-rental-explorer.png`.
 - **Not displayed (not recorded by the runtime):** payer/payee addresses, outage and recovery times, release request time. Documented in `rental-visibility.md` §7.1.
 - MOCK only. No TestNet, MainNet, wallet, key, signing, transaction or deployment. Gate E1 not authorized. Not merged.
+- **PR #38 review follow-up (metric scope).**
+  - "Active rentals" is renamed "Agent active rentals" and tagged **Global** (from `list_rentals` `counts.active`).
+  - Every other metric is tagged **Selected rental**.
+  - The overview context line states the split.
+  - New unit test with three rentals (two active, one ended, the ended one selected): the global count stays 2 while the selected-rental metrics show the ended rental. The Playwright check asserts the scope of every tile.
+  - No API, RentalReader, payment-core or GuardedSigner change.

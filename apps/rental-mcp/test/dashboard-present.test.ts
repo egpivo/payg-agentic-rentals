@@ -124,6 +124,48 @@ describe("Task 014 console presentation", () => {
     for (const k of ["nodes", "composite", "independent", "availability", "release", "payment"]) assert.equal(kpi(none, k).value, "—", k);
   });
 
+  test("Scope: agent active rentals is global; every other metric describes the selected rental only", () => {
+    // Three rentals of this agent: two active, one ended. The selected one is the ENDED rental.
+    const multi = {
+      schemaVersion: 1,
+      items: [
+        { rentalId: "rnt_a", category: "active", freshness: "LIVE" },
+        { rentalId: "rnt_b", category: "active", freshness: "LIVE" },
+        { rentalId: "rnt_c", category: "ended", freshness: "LIVE" },
+      ],
+      nextCursor: null,
+      counts: { active: 2, ended: 1 },
+    };
+    const ended = tree();
+    for (const { node } of P.walk(ended)) {
+      node.rentalStatus = "ENDED";
+      node.lastObservedStatus = "ENDED";
+      node.releaseObligations = node.releaseObligations.map((o: any) => ({ ...o, state: "done", evidenceRecorded: true }));
+    }
+    const sel = comp(CompositionNodeSchema.parse(ended));
+    assert.equal(sel.summary.activeLive, 0, "the selected rental has nothing active");
+    const ms = P.metrics({ list: multi, comp: sel, pay: pay([]) });
+    assert.equal(kpi(ms, "active").label, "Agent active rentals");
+    assert.equal(kpi(ms, "active").scope, "global");
+    assert.equal(kpi(ms, "active").value, "2", "global count comes from list_rentals, not from the selected rental");
+    assert.equal(kpi(ms, "active").sub, "of 3 listed");
+    for (const k of ["nodes", "composite", "independent", "availability", "release", "payment"])
+      assert.equal(kpi(ms, k).scope, "selected", k);
+    assert.equal(kpi(ms, "nodes").value, "6");
+    assert.equal(kpi(ms, "release").value, "0");
+    assert.equal(kpi(ms, "release").sub, "5/5 released");
+    assert.equal(kpi(ms, "payment").value, "No payment", "the selected rental's own payments, not another rental's");
+    // Same agent, different selection (an active rental with a payment): the global count does not move.
+    const ms2 = P.metrics({
+      list: multi,
+      comp: comp(tree()),
+      pay: pay([payment("confirmed", "mock", ["proposed", "authorized", "signed", "submitted", "confirmed"])]),
+    });
+    assert.equal(kpi(ms2, "active").value, "2");
+    assert.equal(kpi(ms2, "payment").value, "Settled (MOCK, simulated)");
+    assert.equal(kpi(ms2, "release").sub, "release not requested (5)");
+  });
+
   test("Provider identities are shortened for display only", () => {
     assert.equal(P.providerLabel("http://127.0.0.1:64510#YPB4HQ6DYPB4HQ6DYPBRO3SJLU"), "127.0.0.1:64510 · YPB4…SJLU");
     assert.equal(P.providerLabel("media-campaign"), "media-campaign");
