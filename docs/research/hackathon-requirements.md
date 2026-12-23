@@ -32,7 +32,7 @@ Legend: **[V]** verified on a source page · **[O]** owner-provided, not indepen
 - Tracks: Agentic Commerce (x402 & Agentic Payments) · Future of Finance (DeFi & Payments) · Open Innovation. **We submit to Agentic Commerce.**
 - Rewards shown: "Global Builder Recognition" (+1 more); no cash amount seen.
 - Competing builds named (from listing descriptions only; implementations not reviewed): API/agent marketplaces (AgentPay, AIHUB, Agent-Market, Algogent, modu, AlgoPe); spending-control (MandateGuard, Agent Spend Policy Engine, Sachet); **ComputeX (#48065), a pay-per-job GPU marketplace on Algorand x402, which overlaps a GPU demo**; TrustMesh (#48061), which claims atomic multi-payment groups; KRAVEN, Facet, VeriPass, Shadow.
-- Implication: plain x402 payments, marketplaces and spending limits are crowded. The **rental lifecycle (exclusive hold → use → renew → release/expiry)** is the visible gap in the listing, though the listing was only partly reviewed.
+- Implication: plain x402 payments, marketplaces and spending limits are crowded. The **rental lifecycle (exclusive hold → use → release/expiry)** is the visible gap in the listing, though the listing was only partly reviewed.
 
 ## Unverified or missing [U]
 - Submission timezone and exact cutoff. **Plan for Dec 30 local time.**
@@ -55,4 +55,4 @@ This section is appended. The research above is kept as recorded.
 - **Evidence category:** the full rental lifecycle is verified locally with **MOCK settlement** only. No rental has run on TestNet or MainNet, and nothing is deployed. Gate E1 is **not authorized** by the owner.
 - **Proof of transactions** (a judging criterion here, not an eligibility rule on the verified source): not met for a rental. The submission must say so plainly.
 - **Not the Global x402 Challenge:** that competition's MainNet paid-endpoint rule does not appear in the verified AlgoBharat source. Check the DoraHacks rules page manually before submitting.
-- **Renewal** is in the provider HTTP API only, with no agent tool. The "rental lifecycle … renew" gap noted above is therefore claimed without renewal.
+- **Renewal is not supported by the agent interface.** It exists only in the provider HTTP API, and no MCP tool exposes it. Task 012 removed renewal from the lifecycle gap described above (the original 2026-12-16 note had "exclusive hold → use → renew → release/expiry").

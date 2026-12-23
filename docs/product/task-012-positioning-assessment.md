@@ -52,7 +52,7 @@ Five statuses:
 | Algorand USDC settlement | S1 with mock facilitator. **S3 for bare transfers only** (2 spike txids). Lifecycle on TestNet: **none** | Live keystore, txn builder, and facilitator adapters exist but have only been tested offline or against mocked HTTP |
 | Resource activation | S1, S2 | `activate_rental`: HTTP 402, then pay, then ACTIVE |
 | Resource usage | S1, S2 | `operate_device` against a **simulated** device (device-sim) |
-| Renewal | Provider HTTP API: S1 (mock), **not exposed to agents**. Agent, MCP, and composite level: **S4** | Do not demo or claim agent renewal. `demo-storyboard.md:37` describes a `renew_rental` tool that does not exist |
+| Renewal | Provider HTTP API: S1 (mock), **not exposed to agents**. Agent, MCP, and composite level: **S4** | Do not demo or claim agent renewal. The earlier storyboard (scene 8) described a `renew_rental` tool that does not exist. Task 012 removed that unsupported claim, and the current `docs/demo/demo-storyboard.md` has no renewal step |
 | Return and release | S1, S2 | `release_rental`; independent release per component; hold expiry to EXPIRED with 0 signatures (`p1c-holds-run.json`) |
 | Idempotency and retries | S1, S2 | Replay, CONFLICT on altered parameters, concurrent retries, never re-sign an unknown payment |
 | Recovery after interruption | S1, S2 | MCP killed with SIGKILL after signing recovers the byte-identical payment (d2 drill B); composite crash and write-ahead intents |
