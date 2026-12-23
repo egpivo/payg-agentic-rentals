@@ -1,0 +1,23 @@
+{
+  "name": "payg-rentals",
+  "version": "0.1.0",
+  "description": "PAYG Agentic Rentals (MOCK): rent, inspect and release composite rentals (rentals of rentals) through the local payg-rental MCP server. Payments are simulated.",
+  "author": { "name": "PAYG Agentic Rentals" },
+  "license": "UNLICENSED",
+  "keywords": ["rentals", "mcp", "payments", "mock"],
+  "skills": "./skills/",
+  "mcpServers": "./.codex-mcp.json",
+  "interface": {
+    "displayName": "PAYG Rentals (MOCK)",
+    "shortDescription": "Rent and inspect composite rentals; simulated payments",
+    "longDescription": "Use PAYG Agentic Rentals from Codex: list what you can rent, rent a composite package, see every underlying rental, payment evidence and release obligations. MOCK mode: payments are simulated, no blockchain, no real funds.",
+    "developerName": "PAYG Agentic Rentals",
+    "category": "Productivity",
+    "capabilities": ["Instructions", "MCP"],
+    "defaultPrompt": [
+      "What am I renting right now?",
+      "What is inside my rental, and is every part acquired?",
+      "Have I paid, and is it confirmed?"
+    ]
+  }
+}

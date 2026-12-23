@@ -1,0 +1,12 @@
+{
+  "name": "payg-local",
+  "interface": { "displayName": "PAYG (local)" },
+  "plugins": [
+    {
+      "name": "payg-rentals",
+      "source": { "source": "local", "path": "./integrations/payg-rentals" },
+      "policy": { "installation": "AVAILABLE", "authentication": "ON_INSTALL" },
+      "category": "Productivity"
+    }
+  ]
+}

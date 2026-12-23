@@ -23,6 +23,9 @@ Agent (Claude Code / Codex)
 - **Key custody:** the payer key stays on the agent side; the provider only sees signed transfers.
 - **Evidence:** payments are on-chain and checked by the agent; rental state is provider-attested (no on-chain rental registry in the MVP).
 
+## Try it with your AI agent (MOCK)
+`npm ci && npm run payg:up`, then install the `payg-rentals` plugin in Claude Code or Codex and ask "What can I rent?". Payments are simulated. See [Use PAYG from your AI agent](docs/integrations/README.md).
+
 ## Docs
 - Product: [overview](docs/product/product-overview.md) · [narrative](docs/product/product-narrative.md) · [positioning](docs/product/competition-positioning.md)
 - Architecture: [system](docs/architecture/system-architecture.md) · [agent↔provider + tools](docs/architecture/agent-provider-interaction.md) · [domain model](docs/architecture/rental-domain-model.md)

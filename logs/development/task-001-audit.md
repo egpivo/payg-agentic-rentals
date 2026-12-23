@@ -866,3 +866,57 @@ Owner review of PR #31: PASS WITH FIXES. Two findings fixed, nothing else change
 ## 2026-12-22 — Task 011 Phase 1B merged (PR #31)
 
 Owner approved PR #31 at head `98dfd5c` with no further changes. Marked ready, merged with a merge commit as `2a19201`; main CI run 50942794657 passed. Roadmap row 011.1B set to MERGED. MOCK only; payment core and GuardedSigner unchanged; Gate E1 remains unauthorized. Next: Phase 1C (Claude Code plugin + Codex integration), to be planned and reviewed before implementation.
+
+## 2026-12-22 — Task 011 Phase 1C: Claude Code + Codex integration (Draft PR)
+
+Owner approved the Phase 1C plan (PR #33) and C-D1–C-D4. Implemented in one Draft PR; nothing merged.
+
+- **One plugin for both clients.** Codex now has a plugin format, so `integrations/payg-rentals/` carries both manifests (`.claude-plugin/`, `.codex-plugin/`), one skill and one launcher. This replaces the plan's separate `integrations/claude-code/` and `integrations/codex/` folders and the generated `AGENTS.md`. Local marketplaces: `.claude-plugin/marketplace.json`, `.agents/plugins/marketplace.json`. Not published.
+- **Launcher** `bin/payg.mjs` (no dependencies; runs from each client's plugin cache). It reads `~/.payg/profiles/<PAYG_PROFILE|demo>.json` and refuses (starts nothing) unless: the profile and its folder are owned by the user and private; mode is `mock`; URLs are loopback; repoRoot holds the MCP; the network-guard setting points into the repo; and `payg:up` is alive. It passes only PATH, HOME and the profile values to the MCP. When it refuses, a stand-in server offers one read-only tool, `get_setup_status`. This deviates from the plan, which had every tool return the error.
+- **`npm run payg:up`** starts the topology and the dashboard, and writes the `demo` (reserve) and `readonly` profiles. Each profile has its own MCP home and renter identity. The profiles are removed on SIGINT/SIGTERM.
+- **Agent-paced holds** (not in the plan; found while recording):
+  - The demo topology's customer hold is 25 s. A real Codex turn takes 35 s, because each write tool goes through Codex's approval reviewer, so Codex lost the hold.
+  - payg:up now starts the same topology from adjusted copies: provider holds 300 s, event package 260 s, media campaign 120 s. Holds must nest.
+  - Prices, durations and policy are unchanged. The scripted gates and demos keep the 25 s topology.
+- **Server instructions** (`apps/rental-mcp/src/server.ts`, outside the payment core): one added sentence. In MOCK mode, the server now tells the agent to say MOCK when it mentions money and to explain states in plain words. The first real session had quoted a price without saying MOCK.
+- **Gates:** `apps/e2e/test/p1c-integration.test.ts`.
+  - C1–C5: the launcher is started exactly as each client config says, with an empty HOME.
+  - C6a: the real `claude` and `codex` CLIs install the plugin into an empty HOME, and PAYG runs from the installed copies. Skipped when the CLIs are absent, as in CI.
+- **C6b recorded sessions** (`npm run demo:agent`, `PAYG_RECORD_REAL_AGENTS=1`, owner C-D1):
+  - One Claude Code session and one Codex session, each 5 turns: catalog, rent and activate, explain and use, release, outage.
+  - The conversation was sent to Anthropic and OpenAI. The PAYG data is MOCK. The recordings are scrubbed of paths and scanned for secrets.
+  - Claude Code loaded the plugin with `--plugin-dir`. Codex had the plugin installed in the user's Codex config for the recording and removed afterwards.
+  - Tools were pre-approved for the non-interactive run. Codex used its automatic reviewer (`approvals_reviewer="auto_review"`).
+  - Earlier attempts failed and were discarded:
+    - an unrelated broken Codex marketplace made a check fail; orphaned processes were stopped;
+    - holds expired;
+    - Codex refused write tools under `approval_policy=never`.
+- **Payment core, GuardedSigner and policy:** diff 0. MOCK only; no TestNet/MainNet, keys, signing or deployment. Gate E1 not authorized.
+
+## 2026-12-22 — Task 011 Phase 1C final review fixes (PR #34)
+
+Owner review of PR #34 asked for four things: Codex factual accuracy, re-recording with the final skill, a check of the reservation holds, and a full regression.
+
+- **Factual accuracy.**
+  - The skill gains "Describing a composition accurately": read `kind`, never assume it; quote PAYG's counts; use the operation paths that `get_resource` lists.
+  - The shared read model's `summarize()` (rental-domain) now returns `providers: {total, composite, primitive, unidentified}`. It is part of `get_composition`'s output schema (`server.ts`) and is shown on the dashboard as "6 providers · 2 composite · 4 independent". Agents quote it instead of counting.
+  - A recording with only the skill fix still had Codex say "five provider IDs" while listing six. That is why the counts moved into PAYG.
+  - New unit test `packages/rental-domain/test/read-model-summary.test.ts`. Gate C3 asserts that both clients and the dashboard return 6/2/4/0.
+- **Recorder checks.** `demo:agent` checks every turn and exits non-zero on any problem:
+  - dashboard consistency: the agent's last `get_composition` against the dashboard read right after the turn, per node: kind, acquisition, status, freshness, completeness;
+  - provider counts in the answer, recounted from the nodes, and `summary.providers` against the nodes;
+  - `operate_device` paths are authorized and succeed;
+  - MOCK is named whenever money is mentioned.
+  - Raw tool results are used only for the checks and are not saved.
+- **Re-recorded** Claude Code and Codex, five turns each, with the final skill. All checks pass (`problems: []`). Read in full. Two wording slips remain:
+  - Claude Code turn 4 says "release policy" for the refund policy;
+  - Codex turn 5 attributes `DOWNSTREAM_UNAVAILABLE` to the provider (it is PAYG's reason).
+  - The earlier recordings were replaced.
+- **Holds.**
+  - New test: `agentTopology()` copies differ from the originals only in `holdSec`. The topology is otherwise identical. The originals keep 25 s. The holds nest: 300 > 260 > 120.
+  - `npm run demo:holds` evidence (`docs/demo/agent/p1c-holds-run.json`): reserve without paying.
+    - Nesting is confirmed live.
+    - All six levels are EXPIRED about 121 s later, with every release obligation done.
+    - 0 signatures, settlements and provider payments.
+    - The resource can be reserved again.
+- Payment core and GuardedSigner diff 0. MOCK only. Gate E1 not authorized.

@@ -1,0 +1,14 @@
+{
+  "$schema": "https://anthropic.com/claude-code/marketplace.schema.json",
+  "name": "payg-local",
+  "description": "Local marketplace for the PAYG Agentic Rentals plugin (this repository only; not published).",
+  "owner": { "name": "PAYG Agentic Rentals" },
+  "plugins": [
+    {
+      "name": "payg-rentals",
+      "description": "PAYG Agentic Rentals (MOCK): composite rentals through the local payg-rental MCP server.",
+      "source": "./integrations/payg-rentals",
+      "category": "productivity"
+    }
+  ]
+}

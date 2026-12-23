@@ -34,7 +34,9 @@ export const serverInstructions = (mode: string) =>
       "local mock facilitator, and no transaction is sent to any blockchain. Evidence in results (txId, payments) is a " +
       'mock settlement record, not on-chain proof; every result carries "mode":"MOCK". Payments are gated by the ' +
       "owner's local spending policy (policy.json in the MCP home); a denial names the policy reason (e.g. POLICY_MISSING), " +
-      "and only the owner can change the policy."
+      "and only the owner can change the policy. When you tell the user about a price, payment, settlement, evidence or " +
+      'refund, say it is MOCK (simulated), e.g. "0.2 (MOCK)"; never present it as a real or on-chain payment. Explain ' +
+      "states in plain words (the payg-rentals skill has the vocabulary) instead of pasting raw JSON."
     : `PAYG rental MCP in ${mode} mode. Every result carries "mode":"${mode}".`;
 
 // Task 011.0: errors the MCP SDK produces itself (input validation before the handler runs, unknown
@@ -175,7 +177,12 @@ export function createMcpServer(
             rentalId: z.string(),
             root: CompositionNodeSchema,
             refund: RefundView.nullable(),
-            summary: z.object({ leaves: z.number(), activeLive: z.number(), notConfirmed: z.number() }),
+            summary: z.object({
+              leaves: z.number(),
+              activeLive: z.number(),
+              notConfirmed: z.number(),
+              providers: z.object({ total: z.number(), composite: z.number(), primitive: z.number(), unidentified: z.number() }),
+            }),
           }),
         ),
         annotations: RO,

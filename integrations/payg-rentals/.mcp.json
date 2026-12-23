@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "payg-rental": {
+      "command": "node",
+      "args": ["${CLAUDE_PLUGIN_ROOT}/bin/payg.mjs", "mcp"]
+    }
+  }
+}
