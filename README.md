@@ -1,98 +1,135 @@
 # PAYG Agentic Rentals
 
-**AI agents can already pay per API call. PAYG Agentic Rentals lets them *rent*: reserve an exclusive resource, pay in USDC over x402 on Algorand, use it, renew it, and release it, without ever paying for something another agent already holds.**
+> **Status: local prototype, simulated (MOCK) settlement.** Every payment in the demos below is simulated. No PAYG rental has been settled on a blockchain yet. See [Current limitations](#9-current-limitations).
 
-Built for the **AlgoBharat Regional Hackathons**, Agentic Commerce (x402 & Agentic Payments) track. Submissions close on 2026-12-31 (18:29 UTC per the DoraHacks countdown). Details: [hackathon requirements](docs/research/hackathon-requirements.md).
+## 1. What is PAYG?
 
-## Why
-Pay-per-request breaks down for exclusive resources, such as test equipment, lab devices or licensed seats. Only one agent may hold the resource, access has a start and an end, renewal must extend paid time, and the loser of a race must not end up paying. The rental rules come from the author's earlier PAYG Solidity protocol (`RentalBase`, `AccessLib`); see [original PAYG architecture](docs/research/original-payg-architecture.md).
+**Renting is a lifecycle, not a payment.**
 
-## How it works
+PAYG lets an AI agent rent a resource, pay for it, use it, and give it back. All of that is one managed lifecycle, even when the resource is a bundle made of other rentals.
+
+An agent doesn't just pay for a service. It acquires access, manages the rental, and makes sure the resources are released when the job is done.
+
+## 2. The problem: agents can pay, but who manages what they rent?
+
+Paying for one request is solved. Many things an agent needs are *rented* for a period of time, though: a device, a venue slot, a livestream slot, or a package of all of them. Renting raises questions a payment alone does not answer:
+
+- **Is it mine before I pay?** Only one renter can hold an exclusive resource. An agent that loses the race must not be charged.
+- **What did I actually get?** A package may rely on several providers. If one of them fails, the agent needs to know exactly which part is affected.
+- **Did I give it back?** When the job ends, or the agent stops, every underlying resource has to be released, and any refund owed has to be tracked.
+- **Did I pay twice?** A crash in the middle of a payment must not lead to a second payment.
+
+Today every provider answers these questions differently, in custom code.
+
+## 3. How PAYG works
+
 ```
-Agent (Claude Code / Codex)
-  └─ local Rental MCP  ── policy check → signs USDC axfer with its own Algorand session key
-        │  HTTP + x402
-        ▼
-  Rental server  ── reserve (hold) → verify/settle via facilitator → activate / renew / release
-        │                                          │
-        ▼ introspect                               ▼
-  Device control API (exclusive)          Algorand TestNet (payment evidence)
+reserve ──► pay ──► activate ──► use ──► release
+   │                                       ▲
+   └──── hold expires, nothing paid ───────┘
 ```
-- **Lifecycle:** reserve → activate (pay) → use → renew (pay, extends) → release or expire.
-- **Losers never pay:** a second agent gets `OCCUPIED` before any payment is requested.
-- **Key custody:** the payer key stays on the agent side; the provider only sees signed transfers.
-- **Evidence:** payments are on-chain and checked by the agent; rental state is provider-attested (no on-chain rental registry in the MVP).
 
-## Try it with your AI agent (MOCK)
-`npm ci && npm run payg:up`, then install the `payg-rentals` plugin in Claude Code or Codex and ask "What can I rent?". Payments are simulated. See [Use PAYG from your AI agent](docs/integrations/README.md).
+- **Reservation-bound payments.** An agent first holds the resource. It pays only against that hold, and only within an owner-set spending policy. A second agent is told "occupied" before any payment is requested.
+- **Recursive rentals.** A provider can sell a package that it builds by renting from other providers, including other packages. The demo package *media campaign* rents an *event production* package, and the event package rents a venue, AV and a livestream slot. The campaign also rents an ads slot directly: 6 providers in total, 2 packages and 4 independent providers. Each layer holds, pays, refunds and releases on its own.
+- **Verifiable lifecycle.** Every step leaves a state you can check: held, paid, active, released or expired. When PAYG cannot confirm something, it reports it as unconfirmed rather than as working: *UNKNOWN*, *STALE* or *PARTIAL*, never *ACTIVE*.
 
-## Docs
-- Product: [overview](docs/product/product-overview.md) · [narrative](docs/product/product-narrative.md) · [positioning](docs/product/competition-positioning.md)
-- Architecture: [system](docs/architecture/system-architecture.md) · [agent↔provider + tools](docs/architecture/agent-provider-interaction.md) · [domain model](docs/architecture/rental-domain-model.md)
-- Demo: [storyboard](docs/demo/demo-storyboard.md)
-- Decisions: [consolidated ADRs](docs/decisions/product-architecture-decisions.md)
-- Research history: `docs/research/`, `logs/development/`
+## 4. Three-minute demo
 
-## Development (Phase 1: provider side)
-Requires Node ≥ 22.13 (uses the built-in `node:sqlite`).
+Recorded with real Claude Code and Codex sessions against the local PAYG system. Payment is simulated (MOCK). Full transcripts are in [docs/demo/agent/](docs/demo/agent/README.md).
+
+| Step | You ask | What happens | What you see |
+|---|---|---|---|
+| 1 | "What can I rent?" | The agent lists the catalog | Prices marked *(MOCK)* |
+| 2 | "Rent the media campaign and activate it." | Reserve → policy check → pay → activate. Every layer of the package acquires its parts. | "6 providers: 2 composite packages and 4 independent providers. 4 of 4 resources active. Paid 0.2 (MOCK, confirmed)." |
+| 3 | "Start the livestream." | The agent uses the exact operation the package offers | The stream starts |
+| 4 | A provider goes offline. "What's my status?" | PAYG reads every layer | Livestream **STALE / UNKNOWN**, package **PARTIAL**, "1 component not currently confirmed". It is not reported as active. |
+| 5 | "Release everything." | Release travels down the whole tree | Every layer **ENDED**, all release obligations **done** |
+
+The dashboard shows the same state the agent sees:
+
+![Rental tree while active](docs/demo/dashboard/2-rental-tree-active.png)
+
+Try it yourself (about 2 minutes to set up, local only):
+
 ```
-npm install
-npm run typecheck && npm run lint && npm run build && npm test
+npm ci && npm run payg:up
 ```
-Run locally (mock payments, loopback only; Task 010.1). No secrets in the repo, no TestNet:
-```
-MOCK_FACILITATOR_PORT=8410 npm run start:mock-facilitator                                         # 127.0.0.1:8410
-PROVIDER_ADDRESS=<any valid Algorand address> INTROSPECT_SECRET=<≥16 chars> \
-  FACILITATOR_URL=http://127.0.0.1:8410 ALGOD_URL=http://127.0.0.1:8410 INDEXER_URL=http://127.0.0.1:8410 \
-  npm run start:server                                                                            # :8402
-INTROSPECT_SECRET=<same> npm run start:device                                                     # :8403
-```
-`FACILITATOR_URL`, `ALGOD_URL` and `INDEXER_URL` are required and must be loopback URLs; there is no live default. `PROVIDER_LIVE_SETTLEMENT` is refused (`LIVE_MODE_NOT_AUTHORIZED`) until Gate E1. rental-server, device-sim and the composite listen on `127.0.0.1` (`BIND_HOST` may name another loopback address; anything else, such as `0.0.0.0`, is refused with `BIND_HOST_NOT_LOOPBACK`).
-- `packages/rental-domain` — entities and pure rules.
-- `apps/rental-server` — HTTP API, SQLite, manual x402 facilitator settlement, reconciler.
-- `apps/device-sim` — simulated `dev-scope-01`; live introspection on every operation.
 
-Local recursive E2E (Task 010.2, Gate D2; mock payments, 127.0.0.1 only): `npm run demo:up` starts the mock facilitator, four primitive providers, Composite B and Composite A as separate processes. `npm run demo:e2e` runs the real MCP binary as the customer through the storyline and three fault drills, and writes a transcript to `docs/demo/`. See [ror-demo.md §C](docs/operations/ror-demo.md).
+Then install the `payg-rentals` plugin in Claude Code or Codex ([guide](docs/integrations/README.md)) and ask "What can I rent?".
 
-### Agent-side MCP (Task 010.1: mock payment runtime)
-`apps/rental-mcp` is a local stdio MCP server. Read tools: `list_resources`, `get_resource`, `get_rental`. With `PAYG_MCP_CAPABILITY=reserve` it also offers `reserve_resource`, `activate_rental`, `operate_device` and `release_rental`. `PAYG_PAYMENT_MODE` is required: `mock` is the only runnable mode, and `live` is refused until Gate E1.
-```
-PAYG_PAYMENT_MODE=mock PAYG_PROVIDER_URL=http://127.0.0.1:8402 npm run start:mcp                 # read-only
-PAYG_PAYMENT_MODE=mock PAYG_PROVIDER_URL=http://127.0.0.1:8402 PAYG_DEVICE_URL=http://127.0.0.1:8403 \
-  PAYG_MCP_CAPABILITY=reserve PAYG_MCP_HOME=$HOME/.payg-mcp-mock npm run start:mcp                # full lifecycle, mock payments
-PAYG_MCP_HOME=$HOME/.payg-mcp-mock PAYG_PROVIDER_URL=http://127.0.0.1:8402 npm run mcp:journal   # inspect recorded payments
-```
-Payments need an owner-written spending policy at `$PAYG_MCP_HOME/policy.json` (mode 0600, directory 0700). Without it, every payment is denied, and `activate_rental` says why (`details.policyViolations: ["POLICY_MISSING"]`). `npm run demo:up` creates a customer home with a DEMO/MOCK policy and prints it as `PAYG_MCP_HOME`. See `docs/architecture/payment-authorization.md` §4 and §6h.
+## 5. Evidence and verification
 
-**MOCK means simulated.** Every MCP tool result carries `"mode": "MOCK"`. In MOCK mode a payment's evidence is a mock settlement record (`evidenceSource: "mock"`, `explorerUrl: null`, `confirmedRound: null`, `mock: {settlementId, signing: "simulated", confirmation}`), never an explorer link or on-chain proof. TESTNET and MAINNET are reserved and refused until Gate E1 (§6h.1).
+Each claim below is backed by a test or a recorded run that you can re-run yourself. All of it is **MOCK settlement**.
 
-| Variable | Default | Meaning |
+| Claim | How to check | Recorded result |
 |---|---|---|
-| `PAYG_PAYMENT_MODE` | (required) | `mock`; `live` → exit 4 `LIVE_MODE_NOT_AUTHORIZED`; missing/invalid → exit 2 |
-| `PAYG_PROVIDER_URL` | (required) | provider base URL; must be loopback in mock mode |
-| `PAYG_MCP_CAPABILITY` | `readonly` | `reserve` enables reservation and the lifecycle tools |
-| `PAYG_DEVICE_URL` | — | device endpoint, required for `reserve`, loopback |
-| `PAYG_MCP_HOME` | `PAYG_RENTAL_HOME`, else `~/.payg-rental` | secrets, payment journal and policy (0700; files 0600) |
-| `PAYG_HTTP_TIMEOUT_MS` | `10000` | per-request timeout |
-| `PAYG_RECOVER_ON_START` | `true` | resend pending reservations and recover open payments at startup (never re-signs) |
+| Full rental lifecycle through the agent interface, including three failure drills | `npm run demo:e2e` | [docs/demo/d2-run-1.json](docs/demo/d2-run-1.json) (×3) |
+| A crash right after signing recovers the *same* payment; there is no second payment | `npm run demo:e2e`, drill B; `apps/rental-mcp/test/payments-restart.test.ts` | d2-run files |
+| Unconfirmed parts are never shown as active | `npm run demo:visibility` | [p1a-visibility-run.json](docs/demo/p1a-visibility-run.json) |
+| Holds nest across layers and expire with nothing paid | `npm run demo:holds` (about 2 min) | [p1c-holds-run.json](docs/demo/agent/p1c-holds-run.json) |
+| A payment denied by policy produces 0 signatures | `apps/e2e/test/p1c-integration.test.ts`, gate C5 | — |
+| Real Claude Code and Codex sessions, checked against the dashboard on every turn | `PAYG_RECORD_REAL_AGENTS=1 npm run demo:agent` (sends prompts to Anthropic/OpenAI) | [docs/demo/agent/](docs/demo/agent/README.md) |
+| The dashboard shows the same state as the agent | `npm run demo:dashboard` | [docs/demo/dashboard/](docs/demo/dashboard/) |
 
-In mock mode the payer is an ephemeral in-memory key created per process, so `PAYG_PAYER_ADDRESS` is refused. Only loopback connections are possible: a process-wide guard refuses every other destination.
+**MOCK, TestNet and MainNet:**
 
-Automated tests use a mock facilitator, a mock chain and a local mock algod; they send no transactions. CI (`.github/workflows/ci.yml`) runs `npm ci`, typecheck, lint, build, tests, `npm audit --audit-level=high` and `git diff --check`.
+| | Status |
+|---|---|
+| Local full rental lifecycle, MOCK settlement | **Verified** (above) |
+| Bare USDC payment over x402 on Algorand TestNet | Two transfers in the Phase 0 spike. The spike code is outside this repo and the transfers were not part of a rental: [phase0-results.md](docs/research/phase0-results.md) |
+| Full rental lifecycle on TestNet | **Not demonstrated.** The live signing path is built and tested offline only. |
+| MainNet paid service | **Not deployed** |
 
-Known limitations (Phase 1):
-- Only exclusive resources are in the demo catalog. Non-exclusive resources never block each other, but there is no capacity limit for them.
-- The concurrency and restart tests run two service instances in one process sharing one SQLite file; they do not start separate OS processes.
-- While a renewal payment is unresolved past the old expiry, the resource stays occupied but the device is denied access until the renewal is confirmed.
-- Absence of a transaction is judged from a single indexer response (`/v2/transactions?txid=` with its own `current-round`), so a lagging backend cannot make a confirmed payment look absent. The network identity check (genesis hash) is still a separate request; an indexer behind a load balancer could answer it from a different backend. The check reduces, but cannot exclude, that risk.
-- No multi-process test: real child-process concurrency and restart tests are deferred.
-- MCP secrets file: permission-restricted, not encrypted. Linux and macOS only. One secrets home per provider (`PAYG_RENTAL_HOME`).
-- **Stale MCP lock:** if a rental MCP crashes while holding the store lock, every MCP using that home fails with `SECRETS_LOCK_STALE`, and there is no automatic takeover. Recovery: make sure no rental MCP is running (`ps aux | grep rental-mcp`), then delete `<PAYG_RENTAL_HOME>/secrets.lock`.
-- Activation waits a few seconds for chain confirmation; a slow indexer turns a paid request into 202 and the reconciler completes it.
+In MOCK mode every result carries `"mode": "MOCK"`, and payment evidence has `explorerUrl: null`. Words such as "signed" or "confirmed" in the demos describe the simulated flow, not a blockchain.
 
-## Status
-- Architecture approved (Tasks 003–003.2). Phase 0 verified x402 on TestNet (`docs/research/phase0-results.md`).
-- Phase 1 (provider-side rental server): implemented and merged into `main` (PR #1).
-- Task 005.1: client-generated renterKey, so a reservation can be recovered after a lost response.
-- Task 005.3: payment authorization and signing foundation (mocks only; no production signer, no payment tool) — `docs/architecture/payment-authorization.md`.
-- Phase 2 (agent-side MCP): Task 005.2 foundation (read tools + recoverable reservation) in review; activation, renewal, release, device operation and payment signing are not implemented yet.
+## 6. Architecture
+
+```
+Claude Code / Codex
+      │  MCP (11 tools: 7 read, 4 lifecycle)
+      ▼
+PAYG agent runtime ── spending policy + GuardedSigner (the only payment path)
+      │  HTTP + x402 (402 → signed payment → facilitator*)
+      ▼
+Composite provider ──► composite provider ──► independent providers
+      │
+Dashboard (read-only, same read model as the agent tools)
+
+* local mock facilitator today; the Algorand TestNet path is built but not executed
+```
+
+Details: [system architecture](docs/architecture/system-architecture.md) · [agent ↔ provider and tools](docs/architecture/agent-provider-interaction.md) · [domain model](docs/architecture/rental-domain-model.md) · [payment authorization](docs/architecture/payment-authorization.md) · [decisions](docs/decisions/product-architecture-decisions.md)
+
+## 7. Claude Code and Codex
+
+One `payg-rentals` plugin works in both clients. They share one guide that tells the agent how to explain states, and one local launcher. Run `npm run payg:up` to create private MOCK profiles: `demo` (full lifecycle) and `readonly`. The agent can request and inspect rentals, but it cannot create its own payment path. The owner's policy and `GuardedSigner` decide every payment. Install guide: [docs/integrations/README.md](docs/integrations/README.md).
+
+## 8. Technical implementation
+
+- TypeScript monorepo on Node ≥ 22.13 (built-in `node:sqlite`). Packages: `packages/rental-domain`, `apps/rental-server`, `apps/composite-provider`, `apps/rental-mcp` (agent runtime, MCP server, dashboard), `apps/device-sim`, `apps/e2e`.
+- Payments use x402 (`@x402/core`, `@x402/avm` exact scheme, USDC on Algorand).
+- The rental rules (exclusive holds, access windows, splitting a package across providers) are **ported to TypeScript** from ideas in the author's earlier PAYG Solidity protocol (`RentalBase`, `AccessLib`, `SplitLib`). **Those Solidity contracts are not part of this repository and are not deployed by it.** See [original PAYG architecture](docs/research/original-payg-architecture.md).
+- Build and test:
+  ```
+  npm ci
+  npm run typecheck && npm run lint && npm run build && npm test
+  ```
+  CI runs the same commands plus `npm audit` and `git diff --check`.
+- Running individual services, environment variables and runtime limitations: [docs/development/local-runtime.md](docs/development/local-runtime.md).
+
+## 9. Current limitations
+
+- **Settlement is simulated.** No rental lifecycle has run on TestNet or MainNet, and nothing is deployed. Live mode is refused (`LIVE_MODE_NOT_AUTHORIZED`).
+- **Providers are simulated:** a simulated device, venue, AV, livestream and ads slot. No real third-party provider is connected.
+- **Renewal is not available to agents.** The provider API has a renewal endpoint, but there is no agent tool for it, and packages do not support renewal.
+- Everything runs on one machine, bound to loopback.
+- Package nesting has been tested to depth two.
+- The recorded agent sessions contain two minor wording slips; they are annotated in [docs/demo/agent/README.md](docs/demo/agent/README.md).
+
+## 10. Roadmap
+
+- **Done (MOCK):** the rental lifecycle, recursive packages, payment authorization and crash recovery, agent tools, dashboard, Claude Code and Codex plugin. See the [implementation roadmap](docs/product/implementation-roadmap.md).
+- **Next:** product presentation (demo video, landing page, submission).
+- **Open decision:** whether, and when, to run a full rental lifecycle on Algorand TestNet (Gate E1). It is not authorized. This README will say so until it happens.
+
+Assessment behind this README: [Task 012 positioning assessment](docs/product/task-012-positioning-assessment.md). Hackathon context: [requirements](docs/research/hackathon-requirements.md). Research history: `docs/research/`, `logs/development/`.

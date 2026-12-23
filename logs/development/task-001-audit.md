@@ -931,3 +931,20 @@ Owner approved PR #34 at `70f04e5`.
 - Roadmap 011.1C set to MERGED.
 - `docs/demo/agent/README.md`: added reviewer notes for the two wording slips (refund policy called "release policy"; `DOWNSTREAM_UNAVAILABLE` attributed to the provider). The recorded agent text is unchanged. A re-run of `demo:agent` regenerates this file without the notes.
 - MOCK only; no TestNet/MainNet, keys, signing or deployment. Gate E1 not authorized.
+
+## 2026-12-23 — Task 012 positioning assessment (documentation only)
+
+- Owner closed PR #33. PR #35 was merged as `5d053f7`; main CI run 51212041828 passed.
+- Read-only audit of origin/main `5d053f7`. Saved as `docs/product/task-012-positioning-assessment.md`. Owner accepted the positioning "Renting is a lifecycle, not a payment."
+- **Gate E1 not authorized** (owner, 2026-12-23).
+- README rewritten in the owner's ten-section order. The previous developer and runtime section moved verbatim to `docs/development/local-runtime.md`.
+- Stale claims removed:
+  - agent renewal;
+  - TestNet payment evidence for rentals;
+  - RentalBase, AccessLib and SplitLib presented as if implemented here. They are now described as Solidity ideas ported to TypeScript, not contracts in this repo.
+- `demo-storyboard.md` rewritten to the recorded MOCK recursive demo.
+- `hackathon-requirements.md`: mapping table revised; status section appended.
+- Roadmap row 005.6: stale text corrected.
+- Correction recorded: the draft assessment cited the Global x402 Challenge's MainNet endpoint rule. That rule belongs to a different competition from AlgoBharat.
+- Harvo and Crowd Tax are marked pending verification, because no public sources were found.
+- No code, demo, payment-core or infrastructure changes. MOCK only.

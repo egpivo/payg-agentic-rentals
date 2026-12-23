@@ -1,43 +1,40 @@
-# Demo Storyboard — Exclusive Test Equipment Rental
+# Demo Storyboard: Rentals of Rentals (MOCK)
 
-Target length: ≤ 3 min video. Network: Algorand TestNet. Prices are illustrative.
+Target length: 3 minutes. **Settlement: simulated (MOCK). Nothing is sent to a blockchain.** Every step below uses features that already exist, and every agent answer quoted here comes from the recorded sessions in [docs/demo/agent/](agent/README.md).
 
-## Setup
-- Device `dev-scope-01`: "Bench Oscilloscope (simulated)", exclusive, operations `measure` and `self_test`. The `measure` result is deterministic: `seed = hash(rentalId, sequence)`, giving reproducible waveform statistics.
-- Pricing: 300 s → 0.05 USDC (`amount "50000"`); hold 90 s; refundPolicy `none`.
-- Agent A: Claude Code with the rental-mcp plugin and session account A (funded with 1 USDC + a little ALGO as a buffer; Phase 0 observed the facilitator paying all fees on TestNet). Agent B: a second Claude Code profile with its own credentials, session account B, payment journal and session state (nothing shared with Agent A).
-- Screen layout: left = Agent A terminal · right = Agent B terminal · bottom strip = provider event log + device panel (`busy`, current operation count) · a pop-over with the explorer on each txid.
-- Demo durations are short (300 s) so expiry and release are visible.
-- No raw renterKey or accessToken is ever shown on screen or in the logs: the terminals show `accessTokenRef` and hash prefixes only.
-- Confirmation times on screen are whatever TestNet gives; the narration does not promise a fixed number.
+> Revised in Task 012 (2026-12-23). The earlier version planned a single oscilloscope on Algorand TestNet, with `renew_rental`, explorer links and a README transaction table. **None of those exist:** there is no agent renewal tool, and Gate E1 (TestNet) is not authorized. The earlier version is kept in git history only.
+
+## Setup (before recording)
+- Run `npm run payg:up`. It starts the local topology (mock facilitator, four simulated independent providers, two composite packages) and writes the private MOCK profiles `demo` and `readonly`.
+- Install the `payg-rentals` plugin in Claude Code or Codex. See [Use PAYG from your AI agent](../integrations/README.md).
+- Open the dashboard URL that `payg:up` prints.
+- Screen layout: agent terminal on the left, dashboard on the right. The MOCK banner must stay visible the whole time.
+- Holds are paced for agents in `payg:up` mode only: primitives 300 s, event package 260 s, campaign package 120 s. Confirm the reservation and activation in a single prompt.
 
 ## Scenes
-| # | Actor | Action (tool) | Expected output on screen | Point made |
-|---|---|---|---|---|
-| 1 | A | "Find test equipment I can rent" → `list_resources` | `dev-scope-01 available, 0.05 USDC / 5 min, exclusive` | discovery |
-| 2 | A | `get_resource` | pricing, hold 90 s, **refundPolicy: none**, policyCheck ok | conditions disclosed |
-| 3 | A | `reserve_resource(dev-scope-01, 300)` | `rnt_A HELD, amount 0.05, holdUntil …`; device panel: busy | reservation before money |
-| 4 | A | `activate_rental(rnt_A)` | 402 → policy ok → signed TX1 → `ACTIVE until 12:05:00`; TX1 link | x402 + Algorand proof |
-| 5 | A | `operate_device(rnt_A, measure)` | `{vpp: 3.31, freq: 1000.2 Hz, seq 1}` | real use of an owned resource |
-| 6 | B | `list_resources` → `reserve_resource(dev-scope-01, 300)` | **`OCCUPIED until 12:05:00`**; B journal: **0 signatures**, B balance unchanged | losers never pay |
-| 7 | B | (illustrative) calls the device with no or a wrong token | `401` / `403 RENTAL_NOT_ACTIVE` | the device enforces ownership |
-| 8 | A | `renew_rental(rnt_A, 300)` | quote 0.05 → TX2 → `previousUntil 12:05:00 → newUntil 12:10:00` (extends, not reset) | renewal = new payment, extended time |
-| 9 | A | `operate_device(rnt_A, measure)` | `seq 2` result | |
-| 10 | A | `release_rental(rnt_A, confirm)` | `ENDED, unusedSec ≈ 480, refund 0 (policy none)`; device panel: free | early release |
-| 11 | A | `operate_device` again | `403 RENTAL_NOT_ACTIVE` | release is immediate |
-| 12 | B | `reserve_resource` → `activate_rental` → `operate_device` | `rnt_B ACTIVE`, TX3, result | resource changes hands |
-| 13 | A | `get_rental(rnt_A)` (the MCP attaches A's renterKey; B cannot read A's rental) | 2 payments, both `chainCheck.verified: true` (on-chain); times/state marked `attestedBy: provider` | evidence: payments on-chain, rental state provider-attested |
-| 14 | — | README tx table | TX1/TX2/TX3 explorer links | transaction proof |
+| Time | You ask | Agent tool calls | Expected answer (recorded) | Dashboard | Point made |
+|---|---|---|---|---|---|
+| 0:00–0:20 | (narration) "Agents can pay per request. But much of what they need is *rented*." | — | — | Empty | The problem |
+| 0:20–0:50 | "What can I rent?" | `list_resources`, `get_resource` | Catalog with prices marked *(MOCK)* | — | Discovery; conditions disclosed |
+| 0:50–1:30 | "Rent the media campaign and activate it." | `reserve_resource`, `activate_rental`, `get_composition` | "6 providers total: 2 composite packages (campaign, event) and 4 independent primitive providers (venue, AV, livestream, ads). 4 of 4 leaves active, all payments confirmed (MOCK)" | Tree goes from HELD to ACTIVE; badge "6 providers · 2 composite · 4 independent" | Reservation-bound payment; recursive rental |
+| 1:30–1:55 | "Start the livestream." | `get_resource`, then `operate_device("event/livestream/start_stream")` | The stream starts | — | Use of what was rented |
+| 1:55–2:15 | "Show me the payment evidence." | `get_payment_evidence` | "0.2 (MOCK, simulated) — settled (MOCK, confirmed). Evidence label `mock`" with `explorerUrl: null` | Evidence panel | Verifiable lifecycle, honestly labelled |
+| 2:15–2:40 | **Failure:** stop the livestream provider. "What's my status?" | `get_composition` | "The tree is now **PARTIAL** … event/livestream … freshness **STALE**, status **UNKNOWN** … PAYG won't claim it's active now" | Node turns amber; PARTIAL badge | Uncertainty is never reported as success |
+| 2:40–3:00 | "Release everything." | `release_rental` | "Every level is ENDED … obligations `done` (evidence recorded)" | Tree goes to ENDED | Resources are given back |
 
-## API access vs. rental ownership (narration line at scene 7)
-"With pay-per-call, B could just pay and get in. Here, A owns the device until 12:05. B is refused before it pays, and the device itself rejects anyone who isn't the current renter."
+Recorded sources: Claude Code turns 1–5 and Codex turns 1–5 in [agent/README.md](agent/README.md); screenshots in [dashboard/](dashboard/) and [agent/](agent/). Turn 5 of the recordings kills the livestream on a new rental. For the video, the failure scene may be shot before the release scene.
 
-## Failure demos (optional, if time allows; otherwise covered by tests)
-- Policy: set the per-tx cap to 0.01, then `reserve_resource` → `POLICY_DENIED` before any hold.
-- Unknown renewal outcome: kill the MCP during `renew_rental`, restart, retry → the MCP reconciles TX2 by txid and reports it; **no second signature**.
-- Hold expiry: reserve and wait 90 s → `activate_rental` → `HOLD_EXPIRED`, nothing signed.
+## Optional closing lines (backed by tests, not shown live)
+- **Policy denial:** a profile with a 1-unit per-transaction cap gets `PAYMENT_REJECTED` with **0 signatures** (`apps/e2e/test/p1c-integration.test.ts`, gate C5).
+- **Crash after signing:** the agent runtime is killed with SIGKILL after it signs. The restart recovers the same payment bytes, and nothing is paid twice (`npm run demo:e2e`, drill B).
+- **Hold expiry:** reserve without paying. About 121 s later every layer is EXPIRED, with 0 signatures (`npm run demo:holds`).
+
+## Do not show or claim
+- Renewal (no agent tool exists).
+- TestNet or MainNet transactions, explorer links, or "on-chain proof" of a rental.
+- Real devices or real third-party providers. Every provider in the demo is simulated.
 
 ## Recording checklist
-- Pre-fund accounts; pre-opt-in the provider to USDC.
-- Run with a fresh DB; capture txids; paste them into the README.
-- Have a fallback screen capture of the explorer in case it is slow.
+- Start from a fresh `payg:up`. Keep the MOCK banner visible.
+- Use a dedicated demo session. Prompts are sent to Anthropic or OpenAI, so include no secrets and no real user data.
+- After recording, stop `payg:up` with Ctrl-C and confirm no PAYG processes remain.
