@@ -3,26 +3,29 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>PAYG Rentals — local dashboard (MOCK)</title>
+    <title>PAYG — Rental Operations Console (MOCK)</title>
     <link rel="stylesheet" href="/app.css" />
-    <script src="/app.js" defer></script>
+    <script type="module" src="/app.js"></script>
   </head>
   <body>
-    <div class="mock-banner" data-testid="mock-banner" role="status">
-      <strong>MOCK</strong> — simulated payments. No blockchain transaction was made; there are no explorer links. Settlement
-      shown here is a local mock settlement, not on-chain evidence.
-    </div>
     <header class="top">
-      <a class="brand" href="#/">PAYG Rentals</a>
-      <span class="sub">local, read-only dashboard</span>
+      <a class="brand" href="#/"><span class="logo">PAYG</span><span class="product">Rental Operations Console</span></a>
+      <nav class="tabs" data-testid="nav" aria-label="Sections"></nav>
       <span class="spacer"></span>
+      <span class="pill" data-testid="runtime-mode">mode …</span>
+      <span class="status" data-testid="system-status"></span>
       <span class="refresh-state" data-testid="refresh-state">loading…</span>
       <button type="button" data-testid="refresh" id="refresh">Refresh</button>
     </header>
+    <div class="mock-banner" data-testid="mock-banner" role="status">
+      <strong>MOCK settlement</strong> — payments are simulated. No blockchain transaction was made and there are no explorer
+      links. "Settled" here means a local mock settlement, not on-chain evidence.
+    </div>
     <div class="outdated" data-testid="outdated-banner" hidden></div>
     <main id="view" data-testid="view"></main>
     <footer class="foot">
-      Read-only: this page never pays, signs, activates, releases or changes the policy. Data refreshes every 5 s.
+      Read-only console: it never pays, signs, activates, releases, refunds or changes the policy. Data comes from the same read
+      model as the agent's MCP tools and refreshes every 5 s.
     </footer>
   </body>
 </html>

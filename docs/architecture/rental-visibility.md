@@ -143,4 +143,53 @@ Start it with `npm run dashboard`. Use the same environment as the customer MCP 
   - All page text is inserted with `textContent`; no HTML is ever built from data.
   - The loopback-only network guard is installed.
   - The home must already contain the MCP's store. The dashboard creates no files there.
-- **Checks.** `apps/e2e/test/p1b-dashboard.test.ts` and `npm run demo:dashboard` (screenshots in `docs/demo/dashboard/`) cover Gates B1–B4 and B6 on the real topology with headless Chromium. The browser is restricted to 127.0.0.1: any other request is aborted and recorded.
+- **Checks.** `apps/e2e/test/p1b-dashboard.test.ts` and `npm run demo:dashboard` (screenshots in `docs/demo/dashboard/`) cover Gates D1–D7 (Task 014; they include the Phase 1B gates B1–B4 and B6) on the real topology with headless Chromium. The browser is restricted to 127.0.0.1: any other request is aborted and recorded. `apps/rental-mcp/test/dashboard-present.test.ts` covers the presentation code for states the demo run never reaches (pending, unknown and rejected payments; refund stages).
+
+### 7.1 Rental Operations Console (Task 014)
+
+The same dashboard process, API and security controls, with a reorganised page. No backend field was added; the only server change is one more file (`/present.js`) on the static allow-list.
+
+- `public/present.js` holds all wording and counting, as pure functions with no DOM and no fetch. `public/app.js` only renders. Both are ES modules from the page's own origin, so the CSP is unchanged.
+- **Views.** One rental is in focus: the one last opened, otherwise the newest active rental.
+  - *Overview*: metric strip, the agent's rentals, how to read the states, spending policy.
+  - *Rentals*: the recursive tree with a node detail panel, a payment summary and the refund state.
+  - *Payments*: payer side (the agent's journal), payee side (the provider's record), refund stages, policy.
+  - *Activity*: lifecycle timeline.
+  - The MOCK banner, runtime mode, overall status and last refresh time are always visible.
+
+| Panel | Field shown | Source (read model) |
+|---|---|---|
+| Active rentals | rentals with category `active` | `list_rentals` `counts.active` |
+| Resource nodes | nodes in the tree | `get_composition` `root` (count) |
+| Composite / independent providers | distinct providerIds by kind | `get_composition` `summary.providers` |
+| Provider availability | nodes LIVE / all nodes | `get_composition` node `freshness` |
+| Release obligations pending | obligations `open` or `pending`; `done`/total | `get_composition` node `releaseObligations` |
+| Payment | latest journal record's settlement label; refund stage | `get_payment_evidence` `customer[].settlement`, `refund.stage` |
+| Overall status | PARTIAL tree, unreadable rental, failed refresh | `root.completeness`, `list_rentals` `freshness`, the page's own refresh state |
+| Tree rows | role, resource, kind, provider, state, freshness, releases | `CompositionNode` fields, as is |
+| Payment steps | authorized → signed → submitted → confirmed, with times | `customer[].history` (journal) |
+| Provider record | kind, status, amount, evidence, confirmation, time, settlement id | `provider.payments[]` |
+| Timeline | reservation, payment history, provider settlement, node activation / end, last observation of a non-LIVE node | `createdAt`, `history[].at`, `settledAt`, `activatedAt`, `endedAt`, `observedAt` |
+
+- **Rules carried over:**
+  - ACTIVE is shown only for a LIVE node; a non-LIVE node shows `UNKNOWN` with `STALE`/`UNKNOWN` freshness and a "not confirmed now" explanation.
+  - "Settled (MOCK, simulated)" is shown only for the `mock` label.
+  - A confirmed record without that label is "Unlabeled — not verified".
+  - REFUNDED is shown as completed only when `refund.evidenceRecorded` is true; otherwise it is "Refund reported — no evidence recorded". The MOCK runtime never reaches REFUNDED.
+  - Amounts use the verified denomination for ASA 10458941 (0.2 USDC), with base units alongside; any other asset is shown in base units with its ASA id.
+- **Not shown, because the read model does not provide it:**
+  - Payer and payee addresses. The journal's view omits them; the page names the two sides (agent journal, provider record) instead.
+  - The moment a provider became unavailable or recovered. Only the current state and the last successful observation are recorded.
+  - The moment a release was requested. Only each resource's end time and the obligation state are recorded.
+  - Amounts and transaction ids of nested rentals. This is the disclosure rule in §3.
+  - Any history across rentals: revenue, usage, adoption.
+- Screenshots (1920×1080, the running app with the real topology) are in `docs/demo/dashboard/`, numbered 1–9:
+  1. overview
+  2. explorer
+  3. provider detail
+  4. payment evidence
+  5. timeline
+  6. outage with PARTIAL
+  7. recovered
+  8. failed refresh (OUTDATED)
+  9. after release
