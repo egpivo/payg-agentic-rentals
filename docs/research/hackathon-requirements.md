@@ -32,7 +32,7 @@ Legend: **[V]** verified on a source page · **[O]** owner-provided, not indepen
 - Tracks: Agentic Commerce (x402 & Agentic Payments) · Future of Finance (DeFi & Payments) · Open Innovation. **We submit to Agentic Commerce.**
 - Rewards shown: "Global Builder Recognition" (+1 more); no cash amount seen.
 - Competing builds named (from listing descriptions only; implementations not reviewed): API/agent marketplaces (AgentPay, AIHUB, Agent-Market, Algogent, modu, AlgoPe); spending-control (MandateGuard, Agent Spend Policy Engine, Sachet); **ComputeX (#48065), a pay-per-job GPU marketplace on Algorand x402, which overlaps a GPU demo**; TrustMesh (#48061), which claims atomic multi-payment groups; KRAVEN, Facet, VeriPass, Shadow.
-- Implication: plain x402 payments, marketplaces and spending limits are crowded. The **rental lifecycle (exclusive hold → use → renew → release/expiry)** is the visible gap in the listing, though the listing was only partly reviewed.
+- Implication: plain x402 payments, marketplaces and spending limits are crowded. The **rental lifecycle (exclusive hold → use → release/expiry)** is the visible gap in the listing, though the listing was only partly reviewed.
 
 ## Unverified or missing [U]
 - Submission timezone and exact cutoff. **Plan for Dec 30 local time.**
@@ -43,9 +43,16 @@ Legend: **[V]** verified on a source page · **[O]** owner-provided, not indepen
 ## Mapping judging criteria → plan
 | Criterion | What we show | Priority |
 |---|---|---|
-| Proof of transactions | TestNet USDC `axfer` txids from x402 settlement, linked from the README and from `get_rental` evidence; explorer links | P0 |
+| Proof of transactions | *Planned:* TestNet USDC `axfer` txids from x402 settlement, with explorer links. **Status 2026-12-23: not met for a rental.** Only the two Phase 0 spike transfers exist (`phase0-results.md`). The lifecycle demo is MOCK, and Gate E1 is not authorized. | P0 (open) |
 | Technical merit | Reservation-first lifecycle; replay/duplicate protection; reconciliation of unknown outcomes; invariant tests | P0/P1 |
-| Presentation & demo | A Claude Code/Codex agent rents a GPU through MCP; a second agent is rejected with 409 and is **not charged** | P0 |
-| Innovation | PAYG rental semantics (exclusivity, expiry, renewal) for agents, not another pay-per-API-call gateway | P1 |
-| Potential impact | The same protocol covers the five PAYG rental models (space, equipment, digital, subscription, bundle) | narrative |
+| Presentation & demo | *Revised (Task 012):* a Claude Code or Codex agent rents a recursive package (campaign → event → venue, AV, livestream, plus ads), uses it, sees a provider outage as PARTIAL, and releases everything (MOCK). See `docs/demo/demo-storyboard.md`. | P0 |
+| Innovation | PAYG rental semantics for agents (reservation-bound payment, expiry, recursive packages), not another pay-per-API-call gateway. *Renewal is not available to agents.* | P1 |
+| Potential impact | *Revised (Task 012):* demonstrated with exclusive time-bound slots (simulated equipment and venue, AV, livestream and ads slots) and bundles of them. Space, digital access and subscription models are future application areas, **not implemented**. | narrative |
 | Learning & collaboration | Public audit trail: `docs/research`, ADRs, `logs/development` | free |
+
+## Status update — 2026-12-23 (Task 012)
+This section is appended. The research above is kept as recorded.
+- **Evidence category:** the full rental lifecycle is verified locally with **MOCK settlement** only. No rental has run on TestNet or MainNet, and nothing is deployed. Gate E1 is **not authorized** by the owner.
+- **Proof of transactions** (a judging criterion here, not an eligibility rule on the verified source): not met for a rental. The submission must say so plainly.
+- **Not the Global x402 Challenge:** that competition's MainNet paid-endpoint rule does not appear in the verified AlgoBharat source. Check the DoraHacks rules page manually before submitting.
+- **Renewal is not supported by the agent interface.** It exists only in the provider HTTP API, and no MCP tool exposes it. Task 012 removed renewal from the lifecycle gap described above (the original 2026-12-16 note had "exclusive hold → use → renew → release/expiry").
