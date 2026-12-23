@@ -58,4 +58,3 @@ Known limitations (Phase 1):
 - MCP secrets file: permission-restricted, not encrypted. Linux and macOS only. One secrets home per provider (`PAYG_RENTAL_HOME`).
 - **Stale MCP lock:** if a rental MCP crashes while holding the store lock, every MCP using that home fails with `SECRETS_LOCK_STALE`, and there is no automatic takeover. Recovery: make sure no rental MCP is running (`ps aux | grep rental-mcp`), then delete `<PAYG_RENTAL_HOME>/secrets.lock`.
 - Activation waits a few seconds for chain confirmation; a slow indexer turns a paid request into 202 and the reconciler completes it.
-
