@@ -50,7 +50,7 @@ This exact order (outage, then restore, then release on the same rental) was ver
 
 The dashboard shows the same state the agent sees:
 
-![Rental tree while active](docs/demo/dashboard/2-rental-tree-active.png)
+![Rental Operations Console: the recursive rental tree while active](docs/demo/dashboard/2-rental-explorer.png)
 
 Try it yourself (about 2 minutes to set up, local only):
 

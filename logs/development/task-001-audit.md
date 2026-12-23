@@ -962,3 +962,23 @@ Owner approved PR #34 at `70f04e5`.
 - **Competitive wording** qualified to what we reviewed. No market-wide claims.
 - **Rental model scope.** Only exclusive time-bound slots and bundles of them are demonstrated. Space, digital access and subscription are future application areas.
 - Documentation and one evidence artifact only. No source changes. MOCK only.
+
+## 2026-12-23 — Task 014 Rental Operations Console (Draft PR)
+
+- Branch `feat/014-ops-console` from main `58da054`. Product presentation only.
+- **Scope.**
+  - Dashboard page reorganised into Overview / Rentals / Payments / Activity. Wording and counting moved to the new pure module `public/present.js`.
+  - The server gains one static file on the allow-list (`/present.js`).
+  - No read-model, API, MCP, payment-core or GuardedSigner change. Diff for `apps/rental-mcp/src/payments/`: 0.
+- **Tests.**
+  - `dashboard-check.ts` now asserts Gates D1–D7 against the real topology: data integrity against the read model, recursive tree, outage / recovery / OUTDATED, payment honesty, zero side effects over repeated navigation, unchanged security checks, and no horizontal overflow at 1920, 1440 and 1366 px.
+  - New unit test `dashboard-present.test.ts`: fixtures are validated by the read-model schemas. It covers pending, unknown and rejected payments and the refund stages, which the demo run never reaches.
+- **Screenshots.** The Phase 1B screenshots were replaced by nine 1920×1080 screenshots of the console. README and the Task 012 assessment now point at `2-rental-explorer.png`.
+- **Not displayed (not recorded by the runtime):** payer/payee addresses, outage and recovery times, release request time. Documented in `rental-visibility.md` §7.1.
+- MOCK only. No TestNet, MainNet, wallet, key, signing, transaction or deployment. Gate E1 not authorized. Not merged.
+- **PR #38 review follow-up (metric scope).**
+  - "Active rentals" is renamed "Agent active rentals" and tagged **Global** (from `list_rentals` `counts.active`).
+  - Every other metric is tagged **Selected rental**.
+  - The overview context line states the split.
+  - New unit test with three rentals (two active, one ended, the ended one selected): the global count stays 2 while the selected-rental metrics show the ended rental. The Playwright check asserts the scope of every tile.
+  - No API, RentalReader, payment-core or GuardedSigner change.

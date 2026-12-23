@@ -129,7 +129,7 @@ This sentence is accurate for the current implementation, with MOCK settlement.
 | Claim | Source | Test | Artifact | Category | Independently verifiable? |
 |---|---|---|---|---|---|
 | Full lifecycle through the MCP binary | `apps/rental-mcp/src/server.ts` | `apps/e2e/test/d2-e2e.test.ts` | `docs/demo/d2-run-{1,2,3}.json` | MOCK | Yes, by re-running `npm run demo:e2e` |
-| Recursive depth two | `apps/composite-provider/src/orchestrator.ts` | `depth-two.test.ts`, `gate-c4.test.ts` | d2-run, `dashboard/2-rental-tree-active.png` | MOCK | Yes, by re-running |
+| Recursive depth two | `apps/composite-provider/src/orchestrator.ts` | `depth-two.test.ts`, `gate-c4.test.ts` | d2-run, `dashboard/2-rental-explorer.png` | MOCK | Yes, by re-running |
 | No double payment after SIGKILL | `payments/journal.ts`, `signer.ts` | `payments-restart.test.ts`; d2 drill B | d2-run | MOCK | Yes, by re-running |
 | Policy denial gives 0 signatures | `payments/policy.ts` | `p1c-integration.test.ts` C5 | — | MOCK | Yes, by re-running |
 | Holds nest and expire with no payment | `composite-provider` config and holds | `p1c-integration.test.ts` (agent holds) | `docs/demo/agent/p1c-holds-run.json` | MOCK | Yes, with `npm run demo:holds` (about 2 min) |
