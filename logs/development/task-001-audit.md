@@ -920,3 +920,14 @@ Owner review of PR #34 asked for four things: Codex factual accuracy, re-recordi
     - 0 signatures, settlements and provider payments.
     - The resource can be reserved again.
 - Payment core and GuardedSigner diff 0. MOCK only. Gate E1 not authorized.
+
+## 2026-12-23 — Task 011 Phase 1C merged (PR #34)
+
+Owner approved PR #34 at `70f04e5`.
+
+- Merged with a merge commit: `e47bb7074859f6b8fca3a6ae84461d8be5eabdb3`. main CI run 51206880145: success.
+- Clean-clone validation at `e47bb70`: `npm ci`, typecheck, lint and build exit 0; full tests 646/646 three times; `demo:e2e` three times, `demo:visibility` (all V1–V4 gates) and `demo:dashboard` pass; `npm audit` 0 vulnerabilities; `git diff --check` clean; 0 leftover processes or temp dirs.
+- Payment core diff 0 lines; GuardedSigner files touched 0.
+- Roadmap 011.1C set to MERGED.
+- `docs/demo/agent/README.md`: added reviewer notes for the two wording slips (refund policy called "release policy"; `DOWNSTREAM_UNAVAILABLE` attributed to the provider). The recorded agent text is unchanged. A re-run of `demo:agent` regenerates this file without the notes.
+- MOCK only; no TestNet/MainNet, keys, signing or deployment. Gate E1 not authorized.
