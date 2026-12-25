@@ -3,14 +3,33 @@
 import { createHash } from "node:crypto";
 import { homedir } from "node:os";
 import { isAbsolute, join } from "node:path";
+import { checkLiveAck } from "@payg/rental-domain";
 
 export type Capability = "readonly" | "reserve";
 /**
  * Task 010.1 (Gate D1): explicit payment runtime mode, no default.
  * - mock: ephemeral in-memory signing key, mock chain parameters, loopback-only network.
- * - live: refused (LIVE_MODE_NOT_AUTHORIZED) until Gate E1 is approved by the owner.
+ * - live: Algorand TestNet only (Task 014A). Refused (LIVE_MODE_NOT_AUTHORIZED) unless PAYG_LIVE_ACK
+ *         carries the Gate E1 ack of the approved procedure; the key comes from an operator-unlocked
+ *         keystore (TTY or fd), never from the environment.
  */
-export type PaymentMode = "mock";
+export type PaymentMode = "mock" | "live";
+
+/** Live (TestNet) settings; present only when paymentMode is "live". */
+export interface LiveSettings {
+  algodUrl: string;
+  indexerUrl: string;
+  /** Absolute path of the encrypted keystore (payments/keystore.ts). Never a key. */
+  keystorePath: string;
+  /** Declared payer; must equal the unlocked keystore's address. */
+  payerAddress: string;
+  /**
+   * Where the operator delivers the keystore passphrase. The MCP speaks JSON-RPC on stdin, so there
+   * is no interactive prompt: exactly one of an inherited fd (wrapper-launched) or a FIFO path the
+   * operator writes to from another terminal. Never the passphrase itself in env/argv/config.
+   */
+  unlock: { kind: "fd"; fd: number } | { kind: "fifo"; path: string };
+}
 
 export interface McpConfig {
   providerUrl: string; // normalized, no trailing slash
@@ -23,6 +42,7 @@ export interface McpConfig {
   deviceUrl: string | null;
   timeoutMs: number;
   recoverOnStart: boolean;
+  live?: LiveSettings;
 }
 
 export class ConfigError extends Error {
@@ -79,31 +99,74 @@ export function isValidAlgorandAddress(a: string): boolean {
   return sum.equals(Buffer.from(out.slice(32)));
 }
 
-/** PAYG_PAYMENT_MODE: required, mock only; live is refused until Gate E1. */
-export function parsePaymentMode(raw: string | undefined): PaymentMode {
+/**
+ * PAYG_PAYMENT_MODE: required, no default. live additionally needs PAYG_LIVE_ACK = GATE_E1_ACK
+ * (packages/rental-domain/src/gate-e1.ts); without it live is refused (LIVE_MODE_NOT_AUTHORIZED).
+ */
+export function parsePaymentMode(raw: string | undefined, liveAck?: string): PaymentMode {
   const v = raw?.trim();
   if (!v) throw new ConfigError("PAYG_PAYMENT_MODE is required (mock|live); there is no default", "PAYMENT_MODE_REQUIRED");
-  if (v === "live")
-    throw new ConfigError(
-      "PAYG_PAYMENT_MODE=live is not authorized: live payments require owner approval of Gate E1",
-      "LIVE_MODE_NOT_AUTHORIZED",
-    );
+  if (v === "live") {
+    const ack = checkLiveAck(liveAck);
+    if (!ack.ok)
+      throw new ConfigError(
+        `PAYG_PAYMENT_MODE=live is not authorized (${ack.code}): live payments require the Gate E1 ack of the approved procedure`,
+        "LIVE_MODE_NOT_AUTHORIZED",
+      );
+    return "live";
+  }
   if (v !== "mock") throw new ConfigError("PAYG_PAYMENT_MODE must be mock or live", "PAYMENT_MODE_INVALID");
   return v;
+}
+
+/** https only, a public host (never loopback: a TestNet node is never local), no credentials/query. */
+function liveEndpoint(raw: string | undefined, name: string): string {
+  const v = raw?.trim();
+  if (!v) throw new ConfigError(`${name} is required in live mode (there is no default)`, `${name}_REQUIRED`);
+  const n = normalizeProviderUrl(v, name);
+  if (!n.startsWith("https://")) throw new ConfigError(`${name} must use https`, `${name}_NOT_HTTPS`);
+  return n;
+}
+
+function loadLive(env: NodeJS.ProcessEnv): LiveSettings {
+  const algodUrl = liveEndpoint(env.PAYG_ALGOD_URL, "PAYG_ALGOD_URL");
+  const indexerUrl = liveEndpoint(env.PAYG_INDEXER_URL, "PAYG_INDEXER_URL");
+  const keystorePath = env.PAYG_KEYSTORE?.trim() ?? "";
+  if (!keystorePath || !isAbsolute(keystorePath))
+    throw new ConfigError("PAYG_KEYSTORE must be the absolute path of the encrypted keystore", "KEYSTORE_PATH_REQUIRED");
+  const payerAddress = env.PAYG_PAYER_ADDRESS?.trim() ?? "";
+  if (!isValidAlgorandAddress(payerAddress))
+    throw new ConfigError("PAYG_PAYER_ADDRESS must be the keystore's Algorand address in live mode", "PAYER_ADDRESS_REQUIRED");
+  const fdRaw = env.PAYG_UNLOCK_FD?.trim();
+  const fifo = env.PAYG_UNLOCK_FIFO?.trim();
+  if (fdRaw && fifo) throw new ConfigError("set only one of PAYG_UNLOCK_FD and PAYG_UNLOCK_FIFO", "UNLOCK_CHANNEL_AMBIGUOUS");
+  let unlock: LiveSettings["unlock"];
+  if (fdRaw) {
+    const n = Number(fdRaw);
+    if (!/^\d+$/.test(fdRaw) || n < 3 || n > 1024) throw new ConfigError("PAYG_UNLOCK_FD must be an integer fd >= 3", "UNLOCK_FD_INVALID");
+    unlock = { kind: "fd", fd: n };
+  } else if (fifo) {
+    if (!isAbsolute(fifo)) throw new ConfigError("PAYG_UNLOCK_FIFO must be an absolute path", "UNLOCK_FIFO_INVALID");
+    unlock = { kind: "fifo", path: fifo };
+  } else {
+    throw new ConfigError("live mode needs PAYG_UNLOCK_FD or PAYG_UNLOCK_FIFO (operator passphrase channel)", "UNLOCK_CHANNEL_REQUIRED");
+  }
+  return { algodUrl, indexerUrl, keystorePath, payerAddress, unlock };
 }
 
 const hostOf = (normalized: string) => new URL(normalized).hostname;
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): McpConfig {
   // The mode is checked first: nothing else is read without an explicit, authorized mode.
-  const paymentMode = parsePaymentMode(env.PAYG_PAYMENT_MODE);
+  const paymentMode = parsePaymentMode(env.PAYG_PAYMENT_MODE, env.PAYG_LIVE_ACK);
 
   const rawUrl = env.PAYG_PROVIDER_URL;
   if (!rawUrl) throw new ConfigError("PAYG_PROVIDER_URL is required");
   const providerUrl = normalizeProviderUrl(rawUrl);
-  // Mock mode never talks to anything but loopback services.
+  // Mock mode never talks to anything but loopback services. The live TestNet slice (Task 014A)
+  // keeps the provider and device on the operator's machine too: only algod/indexer are remote.
   if (!isLoopbackHost(hostOf(providerUrl)))
-    throw new ConfigError("PAYG_PROVIDER_URL must be a loopback URL in mock payment mode", "PROVIDER_NOT_LOOPBACK");
+    throw new ConfigError(`PAYG_PROVIDER_URL must be a loopback URL in ${paymentMode} payment mode`, "PROVIDER_NOT_LOOPBACK");
 
   const capRaw = (env.PAYG_MCP_CAPABILITY ?? "readonly").trim();
   if (capRaw !== "readonly" && capRaw !== "reserve") throw new ConfigError("PAYG_MCP_CAPABILITY must be readonly or reserve");
@@ -111,7 +174,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): McpConfig {
 
   // In mock mode the payer is the ephemeral mock key's address (set by main.ts); a declared
   // address could never match it, so it is refused rather than silently ignored.
-  if (env.PAYG_PAYER_ADDRESS?.trim())
+  if (paymentMode === "mock" && env.PAYG_PAYER_ADDRESS?.trim())
     throw new ConfigError(
       "PAYG_PAYER_ADDRESS must not be set in mock payment mode: the payer is the ephemeral mock signing key",
       "PAYER_ADDRESS_NOT_ALLOWED",
@@ -123,7 +186,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): McpConfig {
     if (!rawDevice) throw new ConfigError("PAYG_DEVICE_URL is required when PAYG_MCP_CAPABILITY=reserve", "DEVICE_URL_REQUIRED");
     deviceUrl = normalizeProviderUrl(rawDevice, "PAYG_DEVICE_URL");
     if (!isLoopbackHost(hostOf(deviceUrl)))
-      throw new ConfigError("PAYG_DEVICE_URL must be a loopback URL in mock payment mode", "DEVICE_NOT_LOOPBACK");
+      throw new ConfigError(`PAYG_DEVICE_URL must be a loopback URL in ${paymentMode} payment mode`, "DEVICE_NOT_LOOPBACK");
   }
 
   // PAYG_MCP_HOME holds the secrets store, the payment journal and policy.json.
@@ -136,5 +199,11 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): McpConfig {
     throw new ConfigError("PAYG_HTTP_TIMEOUT_MS must be an integer between 100 and 120000");
   }
   const recoverOnStart = (env.PAYG_RECOVER_ON_START ?? "true") !== "false";
+  if (paymentMode === "live") {
+    // Live signing exists only for the full lifecycle; a read-only live MCP has nothing to sign.
+    if (capability !== "reserve") throw new ConfigError("live mode requires PAYG_MCP_CAPABILITY=reserve", "LIVE_REQUIRES_RESERVE");
+    const live = loadLive(env);
+    return { providerUrl, home, capability, payer: live.payerAddress, paymentMode, deviceUrl, timeoutMs, recoverOnStart, live };
+  }
   return { providerUrl, home, capability, payer: null, paymentMode, deviceUrl, timeoutMs, recoverOnStart };
 }

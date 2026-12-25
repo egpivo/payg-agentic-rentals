@@ -108,14 +108,56 @@ export const SETTLEMENT = Object.freeze({
   mock_pending: { label: "Pending — not confirmed", tone: "pending", detail: "Signed by the mock signer; the outcome is still open." },
   none: { label: "Not settled", tone: "neutral", detail: "Nothing was settled (never signed, or rejected)." },
   unlabeled: { label: "Unlabeled — not verified", tone: "warn", detail: "Not a verified settlement of any kind." },
+  // Task 014A (TestNet). "testnet" needs provider confirmation AND an independent indexer observation.
+  testnet: {
+    label: "Settled on Algorand TestNet",
+    tone: "ok",
+    detail: "The provider confirmed it on chain and this console found the txId on the TestNet indexer. TestNet USDC has no monetary value.",
+  },
+  testnet_pending: {
+    label: "Pending — not verified on TestNet",
+    tone: "pending",
+    detail: "Signed by the owner's TestNet keystore; not (yet) both provider-confirmed and found on the TestNet indexer.",
+  },
 });
 export const settlementView = (label) => SETTLEMENT[label] ?? { label: String(label), tone: "warn", detail: "Unrecognised label." };
 
 /** Provider-side evidence source (rental-server payment_events). */
 export const EVIDENCE = Object.freeze({
   mock: { label: "mock settlement record", tone: "mock" },
+  chain: { label: "on-chain (TestNet indexer)", tone: "ok" },
+  facilitator: { label: "facilitator report only — not chain evidence", tone: "warn" },
   legacy_unlabeled: { label: "legacy, unlabeled", tone: "warn" },
 });
+/** Only a Lora TestNet transaction URL for a 52-char Algorand txId is ever rendered as a link. */
+export const explorerLink = (url) =>
+  typeof url === "string" && /^https:\/\/lora\.algokit\.io\/testnet\/transaction\/[A-Z2-7]{52}$/.test(url) ? url : null;
+
+/** Mode-dependent wording. An unknown mode gets the MOCK wording (never overstates settlement). */
+export const MODE_COPY = Object.freeze({
+  MOCK: {
+    banner: [
+      "MOCK settlement",
+      ' — payments are simulated. No blockchain transaction was made and there are no explorer links. "Settled" here means a local mock settlement, not on-chain evidence.',
+    ],
+    paymentsBadge: ["MOCK settlement · no blockchain", "mock"],
+    legend: ["MOCK", "mock", "Simulated settlement. No blockchain transaction."],
+    txNote: " mock settlement id — not on any blockchain; no explorer link",
+    refundNote: "The MOCK runtime records refund obligations. It never sends a refund.",
+  },
+  TESTNET: {
+    banner: [
+      "Algorand TestNet",
+      " — real TestNet transactions with TestNet USDC, which has no monetary value. Never MainNet. A payment is settled only when it is labelled “Settled on Algorand TestNet”.",
+    ],
+    paymentsBadge: ["Algorand TestNet · test funds only", "ok"],
+    legend: ["TESTNET", "ok", "Algorand TestNet transaction; TestNet USDC has no monetary value."],
+    txNote: " TestNet transaction id",
+    refundNote: "Refund obligations are recorded only. No refund is ever sent, on TestNet or otherwise.",
+  },
+});
+export const modeCopy = (mode) => MODE_COPY[mode] ?? MODE_COPY.MOCK;
+
 export const evidenceView = (src) => (src ? (EVIDENCE[src] ?? { label: String(src), tone: "warn" }) : { label: "none", tone: "neutral" });
 
 /**
@@ -127,7 +169,12 @@ export function paymentSteps(p) {
   const first = (s) => p.history.find((h) => h.state === s)?.at ?? null;
   const steps = ["authorized", "signed", "submitted", "confirmed"].map((s) => ({
     key: s,
-    label: s === "confirmed" && p.settlement === "mock" ? "Confirmed (MOCK)" : PAYMENT_STATE[s],
+    label:
+      s === "confirmed" && p.settlement === "mock"
+        ? "Confirmed (MOCK)"
+        : s === "confirmed" && p.settlement === "testnet"
+          ? "Confirmed (TestNet)"
+          : PAYMENT_STATE[s],
     at: first(s),
     done: first(s) !== null,
   }));

@@ -306,3 +306,36 @@ describe("Task 014 console presentation", () => {
     assert.equal(P.NOT_RECORDED.length, 3);
   });
 });
+
+describe("Task 014A: TestNet wording (present.js)", () => {
+  const TX = "C6E4NKYITYWFA4L7EK5W5BC24QHSOTMD5Z6SNADXERFI7LKIWQIQ";
+  test("settlement and evidence labels: only 'testnet' reads as settled on TestNet; unknown labels warn", () => {
+    assert.equal(P.settlementView("testnet").label, "Settled on Algorand TestNet");
+    assert.equal(P.settlementView("testnet").tone, "ok");
+    assert.match(P.settlementView("testnet_pending").label, /^Pending — not verified/);
+    assert.equal(P.settlementView("testnet_pending").tone, "pending");
+    assert.equal(P.settlementView("onchain").tone, "warn");
+    assert.equal(P.evidenceView("chain").label, "on-chain (TestNet indexer)");
+    assert.match(P.evidenceView("facilitator").label, /not chain evidence/);
+  });
+  test("explorer links: only a Lora TestNet transaction URL for a well-formed txId", () => {
+    assert.equal(P.explorerLink(`https://lora.algokit.io/testnet/transaction/${TX}`), `https://lora.algokit.io/testnet/transaction/${TX}`);
+    for (const bad of [
+      `https://lora.algokit.io/mainnet/transaction/${TX}`,
+      `http://lora.algokit.io/testnet/transaction/${TX}`,
+      `https://lora.algokit.io.evil/testnet/transaction/${TX}`,
+      `https://lora.algokit.io/testnet/transaction/${TX}?x=1`,
+      "https://lora.algokit.io/testnet/transaction/mock-123",
+      "javascript:alert(1)",
+      null,
+      undefined,
+    ])
+      assert.equal(P.explorerLink(bad), null, String(bad));
+  });
+  test("mode copy: TESTNET discloses test funds and never MainNet; an unknown mode falls back to MOCK wording", () => {
+    assert.match(P.modeCopy("TESTNET").banner.join(""), /TestNet USDC, which has no monetary value\. Never MainNet/);
+    assert.match(P.modeCopy("TESTNET").refundNote, /No refund is ever sent/);
+    assert.deepEqual(P.modeCopy("LIVE"), P.modeCopy("MOCK"));
+    assert.deepEqual(P.modeCopy(null), P.MODE_COPY.MOCK);
+  });
+});

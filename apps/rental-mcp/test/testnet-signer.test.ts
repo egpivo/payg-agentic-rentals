@@ -630,12 +630,46 @@ describe("Task 005.5 Gate A2 closeout", () => {
   });
 
   test("no MCP tool or server entrypoint exposes the keystore, unlock or raw signing", () => {
+    // Task 014A (owner-approved Phase A wiring): the keystore is wired ONLY in the live branch of
+    // main.ts (operator unlock) and in runtime/live-runtime.ts (KeystoreSigningBackend behind
+    // GuardedSigner). Every other entrypoint/runtime file keeps the original Gate A2 invariant.
+    const LIVE_WIRING = new Set(["apps/rental-mcp/src/main.ts", "apps/rental-mcp/src/runtime/live-runtime.ts"]);
     const runtime = readdirSync(join(ROOT, "apps/rental-mcp/src/runtime")).map((f) => `apps/rental-mcp/src/runtime/${f}`);
-    assert.ok(runtime.length >= 4); // Task 010.1: the mock runtime never touches keystores either
-    for (const f of ["apps/rental-mcp/src/server.ts", "apps/rental-mcp/src/main.ts", "apps/rental-mcp/src/config.ts", ...runtime]) {
+    assert.ok(runtime.length >= 5); // Task 010.1 mock runtime files + Task 014A live-runtime.ts
+    for (const f of [
+      "apps/rental-mcp/src/server.ts",
+      "apps/rental-mcp/src/read-tools.ts",
+      "apps/rental-mcp/src/dashboard/main.ts",
+      ...runtime,
+    ]) {
+      if (LIVE_WIRING.has(f)) continue;
       const src = readFileSync(join(ROOT, f), "utf8");
       assert.ok(!/keystore|unlock|signMessage|KeystoreSigningBackend|passphrase/i.test(src), f);
     }
+    // The signing backend is constructed in exactly one place, and only the live runtime builds it.
+    const srcFiles = readdirSync(join(ROOT, "apps/rental-mcp/src"), { recursive: true })
+      .map(String)
+      .filter((f) => f.endsWith(".ts") && !f.startsWith("payments/") && !f.startsWith("cli/"));
+    const constructs = srcFiles.filter((f) =>
+      /new KeystoreSigningBackend\(/.test(readFileSync(join(ROOT, "apps/rental-mcp/src", f), "utf8")),
+    );
+    assert.deepEqual(constructs, ["runtime/live-runtime.ts"]);
+    // main.ts: unlock and the live runtime are reachable only behind cfg.live; mock never unlocks.
+    const main = readFileSync(join(ROOT, "apps/rental-mcp/src/main.ts"), "utf8");
+    assert.match(
+      main,
+      /if \(cfg\.live\) \{\s*try \{\s*key = await unlockKeystore\(cfg\.live\.keystorePath, openUnlockChannel\(cfg\.live\.unlock\)\)/,
+    );
+    assert.match(main, /if \(cfg\.live && key\) runtime = createLivePaymentRuntime\(/);
+    assert.equal(main.match(/unlockKeystore\(/g)?.length, 1);
+    // No passphrase, seed, mnemonic or key material is ever read from the environment (only a keystore PATH).
+    for (const f of srcFiles) {
+      const src = readFileSync(join(ROOT, "apps/rental-mcp/src", f), "utf8");
+      const names = [...src.matchAll(/env\.([A-Z0-9_]+)/g)].map((m) => m[1]);
+      for (const n of names) assert.ok(!/PASS|SEED|MNEMONIC|PRIVATE|SECRET_KEY|SIGNING_KEY/.test(n), `${f}: env.${n}`);
+    }
+    const config = readFileSync(join(ROOT, "apps/rental-mcp/src/config.ts"), "utf8");
+    assert.ok(!/passphrase\s*[:=]/i.test(config), "config carries no passphrase field");
     const server = readFileSync(join(ROOT, "apps/rental-mcp/src/server.ts"), "utf8");
     const tools = [...server.matchAll(/registerTool\(\s*"([^"]+)"/g)].map((m) => m[1]);
     assert.ok(tools.length > 0);

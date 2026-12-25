@@ -18,6 +18,8 @@ import {
   systemStatus,
   timeline,
   evidenceView,
+  explorerLink,
+  modeCopy,
   walk,
 } from "/present.js";
 
@@ -152,7 +154,15 @@ function renderChrome(r) {
   );
   const mode = document.querySelector("[data-testid=runtime-mode]");
   mode.textContent = S.mode ? `${S.mode} mode` : "mode …";
-  mode.className = `pill ${S.mode === "MOCK" ? "t-mock" : "t-warn"}`;
+  mode.className = `pill ${S.mode === "MOCK" ? "t-mock" : S.mode === "TESTNET" ? "t-ok" : "t-warn"}`;
+  // The disclosure banner follows the runtime mode (MOCK wording until the mode is known).
+  const mb = document.querySelector("[data-testid=mock-banner]");
+  const [strong, rest] = modeCopy(S.mode).banner;
+  if (mb.dataset.mode !== (S.mode ?? "")) {
+    mb.replaceChildren(el("strong", {}, strong), rest);
+    mb.dataset.mode = S.mode ?? "";
+    document.title = `PAYG — Rental Operations Console (${S.mode ?? "MOCK"})`;
+  }
   const st = systemStatus({ outdated: outdated(), comp: ok(S.data?.comp), list: ok(S.data?.list) });
   const ss = document.querySelector("[data-testid=system-status]");
   ss.replaceChildren(el("span", { class: `dot t-${st.tone}` }), st.label);
@@ -326,7 +336,7 @@ function legend() {
       row(badge("UNKNOWN", "warn"), "The provider did not answer now. Not known to be active."),
       row(badge("STALE", "warn"), "Last stored observation; not confirmed now."),
       row(badge("PARTIAL", "warn"), "Part of a rental tree could not be confirmed."),
-      row(badge("MOCK", "mock"), "Simulated settlement. No blockchain transaction."),
+      row(badge(modeCopy(S.mode).legend[0], modeCopy(S.mode).legend[1]), modeCopy(S.mode).legend[2]),
     ),
   );
 }
@@ -547,7 +557,7 @@ function renderRefund() {
     el("div", { class: "panel-h" }, el("h2", {}, "Refund")),
     el("div", {}, badge(rv.label, rv.tone, "refund-stage")),
     stage && comp?.refund?.amount ? el("p", {}, `Owed to this agent: ${comp.refund.amount} base units`) : null,
-    el("p", { class: "muted small" }, "The MOCK runtime records refund obligations. It never sends a refund."),
+    el("p", { class: "muted small" }, modeCopy(S.mode).refundNote),
   );
 }
 
@@ -555,7 +565,7 @@ function renderRefund() {
 function renderPaymentsView() {
   const p = S.data.pay;
   const comp = ok(S.data.comp);
-  const card = el("section", { class: "panel", testid: "payments" }, el("div", { class: "panel-h" }, el("h2", {}, "Payment evidence"), badge("MOCK settlement · no blockchain", "mock")));
+  const card = el("section", { class: "panel", testid: "payments" }, el("div", { class: "panel-h" }, el("h2", {}, "Payment evidence"), badge(...modeCopy(S.mode).paymentsBadge)));
   if (!p.ok) {
     card.append(el("span", { class: "err" }, `${p.code}: ${p.message}`));
     return card;
@@ -563,7 +573,7 @@ function renderPaymentsView() {
   const x = p.data;
   card.append(el("h3", {}, "Payer side — this agent's payment journal"));
   if (!x.customer.length) card.append(el("p", { class: "muted" }, "No payment recorded by this agent for this rental."));
-  for (const c of x.customer) card.append(paymentBlock(c, comp));
+  for (const c of x.customer) card.append(paymentBlock(c, comp, x.provider.payments ?? []));
   card.append(
     el("h3", {}, "Payee side — the provider's record"),
     x.provider.freshness !== "LIVE"
@@ -572,7 +582,7 @@ function renderPaymentsView() {
         ? el(
             "table",
             { class: "grid" },
-            el("thead", {}, el("tr", {}, ["Kind", "Status", "Amount", "Evidence", "Confirmation", "Recorded", "Settlement id"].map((h) => el("th", {}, h)))),
+            el("thead", {}, el("tr", {}, ["Kind", "Status", "Amount", "Evidence", "Confirmation", "Recorded", "Transaction id"].map((h) => el("th", {}, h)))),
             el(
               "tbody",
               {},
@@ -585,9 +595,9 @@ function renderPaymentsView() {
                   el("td", {}, q.status),
                   el("td", { class: "num" }, formatAmount(q.amount, q.asaId)),
                   el("td", {}, badge(ev.label, ev.tone)),
-                  el("td", { class: "muted" }, q.confirmation ?? "—"),
+                  el("td", { class: "muted" }, q.confirmation ?? (q.confirmedRound ? `round ${q.confirmedRound}` : "—")),
                   el("td", { class: "muted num" }, dateTime(q.settledAt)),
-                  el("td", {}, mono(q.txId)),
+                  el("td", {}, explorerLink(q.explorerUrl) && q.evidenceSource === "chain" ? el("a", { href: explorerLink(q.explorerUrl), target: "_blank", rel: "noopener noreferrer", testid: "explorer-link" }, mono(q.txId)) : mono(q.txId)),
                 );
               }),
             ),
@@ -598,7 +608,9 @@ function renderPaymentsView() {
   return el("div", { class: "cols-2" }, card, el("div", { class: "stack" }, renderRefundDetail(x, comp), renderPolicy(S.data.policy)));
 }
 
-function paymentBlock(c, comp) {
+function paymentBlock(c, comp, providerPayments = []) {
+  const chainRec = providerPayments.find((q) => q.txId === c.txId && q.evidenceSource === "chain") ?? null;
+  const link = c.settlement === "testnet" && chainRec ? explorerLink(chainRec.explorerUrl) : null;
   const sv = settlementView(c.settlement);
   const ps = paymentSteps(c);
   const kv = (k, v, testid) => [el("dt", {}, k), el("dd", { testid }, v ?? "—")];
@@ -623,8 +635,25 @@ function paymentBlock(c, comp) {
       kv("Network", c.network),
       kv("Journal state", PAYMENT_STATE[c.state] ?? c.state, "payment-state"),
       kv("Settlement", sv.detail),
-      kv("Evidence source", c.settlement === "mock" ? "provider confirmed this settlement id on its mock ledger" : c.settlement === "mock_pending" ? "none yet (outcome open)" : "none"),
-      kv("Transaction reference", c.txId ? [mono(c.txId), el("span", { class: "muted small" }, " mock settlement id — not on any blockchain; no explorer link")] : "—"),
+      kv(
+        "Evidence source",
+        c.settlement === "mock"
+          ? "provider confirmed this settlement id on its mock ledger"
+          : c.settlement === "testnet"
+            ? `provider confirmed on chain${chainRec?.confirmedRound ? ` (round ${chainRec.confirmedRound})` : ""}; txId found on the TestNet indexer by this console`
+            : c.settlement === "mock_pending" || c.settlement === "testnet_pending"
+              ? "none yet (outcome open or not verified on chain)"
+              : "none",
+      ),
+      kv(
+        "Transaction reference",
+        c.txId
+          ? [
+              link ? el("a", { href: link, target: "_blank", rel: "noopener noreferrer", testid: "explorer-link" }, mono(c.txId)) : mono(c.txId),
+              el("span", { class: "muted small" }, c.settlement === "testnet" || c.settlement === "testnet_pending" ? modeCopy("TESTNET").txNote : modeCopy("MOCK").txNote),
+            ]
+          : "—",
+      ),
       kv("Submission attempts", String(c.submissionAttempts)),
       c.reason && (c.state === "rejected" || c.state === "unknown") ? kv("Reason", c.reason) : null,
     ),
@@ -649,7 +678,7 @@ function renderRefundDetail(x, comp) {
       stages.map(([k, label]) => el("li", { class: x.refund.stage === k ? "cur" : "", "data-step": k }, el("span", { class: "st-l" }, label))),
     ),
     comp?.refund?.amount ? el("p", {}, `Owed to this agent: ${comp.refund.amount} base units`) : null,
-    el("p", { class: "muted small" }, "The MOCK runtime records refund obligations. It never sends a refund, so REFUNDED cannot occur in this mode."),
+    el("p", { class: "muted small" }, S.mode === "TESTNET" ? modeCopy("TESTNET").refundNote : "The MOCK runtime records refund obligations. It never sends a refund, so REFUNDED cannot occur in this mode."),
   );
 }
 

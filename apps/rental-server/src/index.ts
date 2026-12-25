@@ -28,9 +28,12 @@ export {
 export {
   bindHost,
   isLoopbackUrl,
+  providerSettlementEndpoints,
   reconcileIntervalMs,
   SettlementConfigError,
   type SettlementEndpoints,
   settlementEndpoints,
+  TESTNET_EXPLORER_TX,
+  type TestnetSettlementEndpoints,
 } from "./settlement-endpoints.ts";
 export { type Clock, fail, type HttpResult, jsonLogger, type Logger, newSecret, ok, sha256, silentLogger, systemClock } from "./util.ts";

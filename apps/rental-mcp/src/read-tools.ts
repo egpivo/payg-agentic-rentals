@@ -20,10 +20,17 @@ import {
   type RefundView,
   summarize,
 } from "@payg/rental-domain";
-import { settlementLabel } from "./cli/settlement-label.ts";
+import { isTestnetSigned, settlementLabel } from "./cli/settlement-label.ts";
 import type { Capability, PaymentMode } from "./config.ts";
 import type { Logger } from "./log.ts";
-import { type PaymentJournal, type PaymentRecord, type PolicySource, publicStatus, type SpendingPolicy } from "./payments/index.ts";
+import {
+  type ChainEvidence,
+  type PaymentJournal,
+  type PaymentRecord,
+  type PolicySource,
+  publicStatus,
+  type SpendingPolicy,
+} from "./payments/index.ts";
 import { type ProviderClient, ProviderError, type RentalStatusView } from "./provider-client.ts";
 import { ToolError } from "./reservations.ts";
 import { type ReservationRecord, type SecretsStore, StoreError } from "./secrets-store.ts";
@@ -73,6 +80,12 @@ export interface ReaderDeps {
   mode: PaymentMode;
   capability: Capability;
   log: Logger;
+  /**
+   * Task 014A (live only): independent TestNet indexer evidence. A TestNet-signed payment is
+   * labelled "testnet" only when this source observes its txId present inside the signed validity
+   * window. Absent → never "testnet" (fail closed).
+   */
+  chainEvidence?: ChainEvidence;
 }
 
 const storeErr = (e: unknown) =>
@@ -87,7 +100,29 @@ const upstream = (e: unknown) => {
 };
 
 export class RentalReader {
+  /** txIds this reader has observed present on TestNet (presence is final; absence is never cached). */
+  private readonly chainSeen = new Set<string>();
   constructor(private readonly d: ReaderDeps) {}
+
+  /** Task 014A: independent chain check for one TestNet-signed, provider-confirmed record. */
+  private async chainPresent(p: PaymentRecord): Promise<boolean> {
+    const src = this.d.chainEvidence;
+    if (this.d.mode !== "live" || !src || !p.signature || !p.transaction) return false;
+    if (!isTestnetSigned(p.signature) || p.state !== "confirmed") return false;
+    if (this.chainSeen.has(p.signature.txId)) return true;
+    try {
+      const obs = await src.observe({
+        intent: p.intent,
+        txId: p.signature.txId,
+        firstValidRound: p.transaction.firstValid,
+        lastValidRound: p.transaction.lastValid,
+      });
+      if (obs.status === "present") this.chainSeen.add(p.signature.txId);
+      return obs.status === "present";
+    } catch {
+      return false;
+    }
+  }
 
   private async records() {
     const data = await this.d.store.read().catch((e) => {
@@ -109,7 +144,12 @@ export class RentalReader {
     mode?: string;
     payments: { evidenceSource: string | null; explorerUrl: string | null; confirmedRound: number | null }[];
   }) {
-    if (this.d.mode !== "mock") return;
+    if (this.d.mode === "live") {
+      // Task 014A: a live MCP only relays a TestNet provider; mock evidence is never shown as TestNet.
+      if (v.mode !== "TESTNET")
+        throw new ToolError("EVIDENCE_MODE_MISMATCH", "the provider is not in TESTNET mode, but this MCP runs live; not relayed", false);
+      return;
+    }
     if (
       (v.mode !== undefined && v.mode !== "MOCK") ||
       v.payments.some((p) => p.explorerUrl !== null || p.evidenceSource === "chain" || p.confirmedRound !== null)
@@ -187,7 +227,7 @@ export class RentalReader {
       if (v.composite) {
         const c: CompositionResponse = await this.d.provider.getComposition(rentalId, rec.renterKey);
         if (c.rentalId !== rentalId) throw new ToolError("INVALID_UPSTREAM_RESPONSE", "composition is for another rental", true);
-        if (this.d.mode === "mock" && c.mode !== "MOCK")
+        if ((this.d.mode === "mock" && c.mode !== "MOCK") || (this.d.mode === "live" && c.mode !== "TESTNET"))
           throw new ToolError("EVIDENCE_MODE_MISMATCH", "the provider reported a non-MOCK composition; not relayed", false);
         return { schemaVersion: READ_MODEL_VERSION, rentalId, root: c.root, refund: c.refund, summary: summarize(c.root) };
       }
@@ -216,7 +256,9 @@ export class RentalReader {
     const journal = await this.d.journal.readExisting().catch((e) => {
       throw storeErr(e);
     });
-    const local = (journal?.payments ?? []).filter((p: PaymentRecord) => p.intent.rentalId === rentalId).map(localPayment);
+    const mine = (journal?.payments ?? []).filter((p: PaymentRecord) => p.intent.rentalId === rentalId);
+    const local = [];
+    for (const p of mine) local.push(localPayment(p, await this.chainPresent(p)));
     let provider: Awaited<ReturnType<ProviderClient["getRentalStatus"]>> | null = null;
     let providerError: string | null = null;
     try {
@@ -265,7 +307,10 @@ export class RentalReader {
                   : "REFUND_DUE"
                 : null,
       },
-      note: "MOCK: txIds are mock settlement ids; nothing was sent to a blockchain. Only a 'mock' label means a confirmed mock settlement.",
+      note:
+        this.d.mode === "live"
+          ? "TESTNET: Algorand TestNet transactions with TestNet USDC (no monetary value). Only a 'testnet' label means the provider confirmed the payment AND this reader found the txId on the TestNet indexer."
+          : "MOCK: txIds are mock settlement ids; nothing was sent to a blockchain. Only a 'mock' label means a confirmed mock settlement.",
     };
   }
 
@@ -312,14 +357,14 @@ export class RentalReader {
 }
 
 /** One journal record → its public view (no signed bytes, no claims, no MACs, no policy hash). */
-function localPayment(p: PaymentRecord) {
+function localPayment(p: PaymentRecord, chainPresent = false) {
   const s = publicStatus(p);
   return {
     paymentId: s.paymentId,
     purpose: p.intent.purpose,
     state: s.state,
     // Phase 0 vocabulary: mock | mock_pending | none | unlabeled. Only "mock" is a confirmed settlement.
-    settlement: settlementLabel(p),
+    settlement: settlementLabel({ ...p, chainPresent }),
     amount: s.amount,
     asaId: s.asaId,
     network: s.network,
