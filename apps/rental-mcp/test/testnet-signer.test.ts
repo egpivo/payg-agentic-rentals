@@ -40,6 +40,7 @@ import {
 } from "../src/payments/index.ts";
 import { privateTempDir, ROOT } from "./helpers.ts";
 import { intent, makeCoordinator, NOW, PAYER, planFor } from "./payment-fixtures.ts";
+import { constructsSigningBackend, scanConfigSource, scanWiringSource } from "./source-scan.ts";
 
 const FAST = { N: 2 ** 15 }; // minimum accepted scrypt cost (the floor), to keep tests fast
 const PASS = "correct horse battery staple 005.5";
@@ -630,46 +631,20 @@ describe("Task 005.5 Gate A2 closeout", () => {
   });
 
   test("no MCP tool or server entrypoint exposes the keystore, unlock or raw signing", () => {
-    // Task 014A (owner-approved Phase A wiring): the keystore is wired ONLY in the live branch of
-    // main.ts (operator unlock) and in runtime/live-runtime.ts (KeystoreSigningBackend behind
-    // GuardedSigner). Every other entrypoint/runtime file keeps the original Gate A2 invariant.
-    const LIVE_WIRING = new Set(["apps/rental-mcp/src/main.ts", "apps/rental-mcp/src/runtime/live-runtime.ts"]);
+    // Original Gate A2 invariant, kept in full for every file the Task 014A live wiring does not need:
+    // server.ts, read-tools.ts, the dashboard entrypoint and every runtime file except live-runtime.ts
+    // (the mock runtime, mock signing, mock facilitator and the network guard).
+    const STRICT = /keystore|unlock|signMessage|KeystoreSigningBackend|passphrase/i;
     const runtime = readdirSync(join(ROOT, "apps/rental-mcp/src/runtime")).map((f) => `apps/rental-mcp/src/runtime/${f}`);
     assert.ok(runtime.length >= 5); // Task 010.1 mock runtime files + Task 014A live-runtime.ts
-    for (const f of [
+    const strict = [
       "apps/rental-mcp/src/server.ts",
       "apps/rental-mcp/src/read-tools.ts",
       "apps/rental-mcp/src/dashboard/main.ts",
       ...runtime,
-    ]) {
-      if (LIVE_WIRING.has(f)) continue;
-      const src = readFileSync(join(ROOT, f), "utf8");
-      assert.ok(!/keystore|unlock|signMessage|KeystoreSigningBackend|passphrase/i.test(src), f);
-    }
-    // The signing backend is constructed in exactly one place, and only the live runtime builds it.
-    const srcFiles = readdirSync(join(ROOT, "apps/rental-mcp/src"), { recursive: true })
-      .map(String)
-      .filter((f) => f.endsWith(".ts") && !f.startsWith("payments/") && !f.startsWith("cli/"));
-    const constructs = srcFiles.filter((f) =>
-      /new KeystoreSigningBackend\(/.test(readFileSync(join(ROOT, "apps/rental-mcp/src", f), "utf8")),
-    );
-    assert.deepEqual(constructs, ["runtime/live-runtime.ts"]);
-    // main.ts: unlock and the live runtime are reachable only behind cfg.live; mock never unlocks.
-    const main = readFileSync(join(ROOT, "apps/rental-mcp/src/main.ts"), "utf8");
-    assert.match(
-      main,
-      /if \(cfg\.live\) \{\s*try \{\s*key = await unlockKeystore\(cfg\.live\.keystorePath, openUnlockChannel\(cfg\.live\.unlock\)\)/,
-    );
-    assert.match(main, /if \(cfg\.live && key\) runtime = createLivePaymentRuntime\(/);
-    assert.equal(main.match(/unlockKeystore\(/g)?.length, 1);
-    // No passphrase, seed, mnemonic or key material is ever read from the environment (only a keystore PATH).
-    for (const f of srcFiles) {
-      const src = readFileSync(join(ROOT, "apps/rental-mcp/src", f), "utf8");
-      const names = [...src.matchAll(/env\.([A-Z0-9_]+)/g)].map((m) => m[1]);
-      for (const n of names) assert.ok(!/PASS|SEED|MNEMONIC|PRIVATE|SECRET_KEY|SIGNING_KEY/.test(n), `${f}: env.${n}`);
-    }
-    const config = readFileSync(join(ROOT, "apps/rental-mcp/src/config.ts"), "utf8");
-    assert.ok(!/passphrase\s*[:=]/i.test(config), "config carries no passphrase field");
+    ].filter((f) => f !== "apps/rental-mcp/src/runtime/live-runtime.ts");
+    for (const f of strict) assert.ok(!STRICT.test(readFileSync(join(ROOT, f), "utf8")), f);
+
     const server = readFileSync(join(ROOT, "apps/rental-mcp/src/server.ts"), "utf8");
     const tools = [...server.matchAll(/registerTool\(\s*"([^"]+)"/g)].map((m) => m[1]);
     assert.ok(tools.length > 0);
@@ -687,6 +662,149 @@ describe("Task 005.5 Gate A2 closeout", () => {
       !/coordinator\.|signer|\.activate\(|\.release\(|rotateAccessToken|recover/i.test(reader.replace(/^\s*\/\/.*$/gm, "")),
       "read tools reach no payment path",
     );
+  });
+
+  test("Task 014A: config.ts — only allow-listed keystore/unlock configuration, no secret material, no secret env vars", () => {
+    const src = readFileSync(join(ROOT, "apps/rental-mcp/src/config.ts"), "utf8");
+    assert.deepEqual(scanConfigSource(src), []);
+    // Every allow-listed reference is actually used (the allow-list is not wider than the code).
+    for (const name of ["PAYG_KEYSTORE", "PAYG_UNLOCK_FD", "PAYG_UNLOCK_FIFO", "keystorePath", "unlock"])
+      assert.ok(src.includes(name), name);
+    // live settings exist only behind a validated live mode: parsePaymentMode returns "live" only after
+    // checkLiveAck succeeded, and loadLive is called exactly once, inside the live branch.
+    assert.match(src, /if \(v === "live"\) \{\s*const ack = checkLiveAck\(liveAck\);\s*if \(!ack\.ok\)\s*throw new ConfigError\(/);
+    assert.equal(src.match(/loadLive\(env\)/g)?.length, 1);
+    assert.match(src, /if \(paymentMode === "live"\) \{[^}]*const live = loadLive\(env\);/);
+    // The unlock channel is a descriptor (fd number or FIFO path), never a value.
+    assert.match(src, /unlock: \{ kind: "fd"; fd: number \} \| \{ kind: "fifo"; path: string \};/);
+  });
+
+  test("Task 014A: main.ts and runtime/live-runtime.ts — exact keystore/unlock references, live-gated, mock path keystore-free", () => {
+    const main = readFileSync(join(ROOT, "apps/rental-mcp/src/main.ts"), "utf8");
+    const live = readFileSync(join(ROOT, "apps/rental-mcp/src/runtime/live-runtime.ts"), "utf8");
+    // Exact multisets: any new reference (or a removed one) needs a reviewed change of this test.
+    assert.deepEqual(
+      scanWiringSource(main, {
+        UnlockedKey: 2, // import + the `key` variable type
+        unlockKeystore: 2, // import + ONE call
+        openUnlockChannel: 2, // import + ONE call
+        keystorePath: 1, // cfg.live.keystorePath
+        unlock: 1, // cfg.live.unlock (the channel descriptor)
+        keystore: 1, // log event "keystore.refused"
+        KEYSTORE_ERROR: 1, // log code
+        unlocked: 3, // const unlocked = key; unlocked.lock() on exit and on signals
+      }),
+      [],
+    );
+    assert.deepEqual(
+      scanWiringSource(live, {
+        KeystoreSigningBackend: 2, // import + ONE construction
+        readPassphraseFromFd: 3, // import + fd channel + FIFO channel
+        UnlockedKey: 2, // import + parameter type
+        openUnlockChannel: 1,
+        unlock: 6, // the channel descriptor parameter
+        UNLOCK_FIFO_INVALID: 4,
+        PAYG_UNLOCK_FIFO: 4, // error messages
+        keystore: 2, // error messages
+        unlocked: 1, // PAYER_MISMATCH error message
+      }),
+      [],
+    );
+    // KeystoreSigningBackend is constructed in exactly one MCP-server location (plus the pre-existing,
+    // separately approved opt-in CLI path in payments/live/optin-run.ts — PR #10, unchanged).
+    const all = readdirSync(join(ROOT, "apps/rental-mcp/src"), { recursive: true })
+      .map(String)
+      .filter((f) => f.endsWith(".ts"));
+    const constructs = all.filter((f) => constructsSigningBackend(readFileSync(join(ROOT, "apps/rental-mcp/src", f), "utf8"))).sort();
+    assert.deepEqual(constructs, ["payments/live/optin-run.ts", "runtime/live-runtime.ts"]);
+    assert.equal(live.match(/new KeystoreSigningBackend\(/g)?.length, 1);
+    // Unlock and the live runtime are reachable only behind the validated cfg.live.
+    assert.match(
+      main,
+      /if \(cfg\.live\) \{\s*try \{\s*key = await unlockKeystore\(cfg\.live\.keystorePath, openUnlockChannel\(cfg\.live\.unlock\)\)/,
+    );
+    assert.match(main, /if \(cfg\.live && key\) runtime = createLivePaymentRuntime\(cfg, store, log, redactor, key\);/);
+    assert.equal(main.match(/createLivePaymentRuntime\(/g)?.length, 1);
+    assert.match(live, /if \(cfg\.paymentMode !== "live" \|\| !cfg\.live\)\s*throw new LiveRuntimeError\("LIVE_MODE_REQUIRED"/);
+    assert.match(live, /if \(key\.address !== cfg\.live\.payerAddress\)/);
+    // The mock path never receives a key: its construction takes exactly (cfg, store, log, redactor),
+    // and the mock runtime/signing files are in the strict scan above.
+    assert.match(main, /else if \(cfg\.capability === "reserve"\) runtime = createMockPaymentRuntime\(cfg, store, log, redactor\);/);
+    const mockRuntime = readFileSync(join(ROOT, "apps/rental-mcp/src/runtime/mock-runtime.ts"), "utf8");
+    assert.match(
+      mockRuntime,
+      /export function createMockPaymentRuntime\(cfg: McpConfig, store: SecretsStore, log: Logger, redactor: Redactor\)/,
+    );
+    assert.match(mockRuntime, /if \(cfg\.paymentMode !== "mock"\) throw/);
+  });
+
+  test("Task 014A: the scanner rejects deliberately invalid sources (negative fixtures)", () => {
+    const okConfig = `const keystorePath = env.PAYG_KEYSTORE?.trim(); const fd = env.PAYG_UNLOCK_FD; const f = env.PAYG_UNLOCK_FIFO; let unlock;`;
+    assert.deepEqual(scanConfigSource(okConfig), []);
+    const badConfig: [string, RegExp][] = [
+      ["interface L { passphrase: string }", /secret term: passphrase/],
+      ["const p = env.PAYG_PASSPHRASE;", /secret term: PASSPHRASE|secret-like env var: PAYG_PASSPHRASE/],
+      ["const s = env.PAYG_SEED;", /secret-like env var: PAYG_SEED/],
+      ["const m = env.PAYG_MNEMONIC;", /secret term: MNEMONIC|secret-like env var/],
+      ["const k = env.PAYG_PRIVATE_KEY;", /secret term|secret-like env var: PAYG_PRIVATE_KEY/],
+      ["const k = env.PAYG_SIGNING_KEY;", /secret term|secret-like env var: PAYG_SIGNING_KEY/],
+      ["const k = env.PAYG_SECRET;", /secret-like env var: PAYG_SECRET/],
+      ["const k = env.PAYG_KEY;", /secret-like env var: PAYG_KEY/],
+      ['const k = env["PAYG_SK"];', /secret-like env var: PAYG_SK/],
+      ["const x = env.PAYG_EXTRA;", /env var not allow-listed: PAYG_EXTRA/],
+      ["const x = env[name];", /dynamic env access/],
+      ["const x = process.env[name];", /dynamic process\.env access/],
+      ["type T = { seedPhrase: string }", /secret term: seedPhrase/],
+      ["type T = { mnemonic: string[] }", /secret term: mnemonic/],
+      ["type T = { privateKey: Uint8Array }", /secret term: privateKey/],
+      ["type T = { secretKey: string }", /secret term: secretKey/],
+      ["type T = { password: string }", /secret term: password/],
+      ['throw new Error("enter the passphrase")', /secret term: passphrase/],
+      ["const seed = Buffer.alloc(32);", /secret term: seed/],
+      ["const b = new KeystoreSigningBackend(k);", /secret term: KeystoreSigningBackend/],
+      ["const k = await unlockKeystore(p, x);", /secret term: unlockKeystore/],
+      ["const keystoreSeedHex = '';", /secret term|not allow-listed: keystoreSeedHex/],
+      ["const unlockPassphrase = '';", /secret term|not allow-listed: unlockPassphrase/],
+      ["const keystoreFile = read();", /not allow-listed: keystoreFile/],
+    ];
+    for (const [src, want] of badConfig) {
+      const v = scanConfigSource(src);
+      assert.ok(v.length > 0, `not rejected: ${src}`);
+      assert.ok(
+        v.some((x) => want.test(x)),
+        `${src} → ${v.join("; ")}`,
+      );
+    }
+    // Comments are ignored, strings are not.
+    assert.deepEqual(scanConfigSource("// never a passphrase here\n/* nor a seed */ const keystorePath = 1;"), []);
+    assert.ok(scanConfigSource('const msg = "seed phrase";').length > 0);
+    // The URL-credential REJECTION is the only exempt expression; any other password reference fails.
+    assert.deepEqual(scanConfigSource("if (u.username || u.password) throw x;"), []);
+    assert.ok(scanConfigSource("if (u.password) use(u.password);").length > 0);
+
+    // Wiring scanner: exact counts and forbidden terms.
+    const wiring = "import { unlockKeystore } from 'x'; if (cfg.live) { key = await unlockKeystore(cfg.live.keystorePath, c); }";
+    const expect = { unlockKeystore: 2, keystorePath: 1 };
+    assert.deepEqual(scanWiringSource(wiring, expect), []);
+    const badWiring: [string, RegExp][] = [
+      [`${wiring} const k2 = await unlockKeystore(p, q);`, /unlockKeystore: expected 2, found 3/],
+      [`${wiring} const s = decryptSeed(ks, p);`, /forbidden in wiring: decryptSeed/],
+      [`${wiring} const m = mnemonic;`, /forbidden in wiring: mnemonic/],
+      [`${wiring} const p = process.env.PAYG_X;`, /forbidden in wiring: process\.env/],
+      [`${wiring} const p = env.PAYG_X;`, /forbidden in wiring: env\./],
+      [`${wiring} const sk = privateKey;`, /forbidden in wiring: privateKey/],
+      [`${wiring} const x = readPassphraseFromFd(3);`, /readPassphraseFromFd: expected 0, found 1/],
+      [`${wiring} new KeystoreSigningBackend(k);`, /KeystoreSigningBackend: expected 0, found 1/],
+    ];
+    for (const [src, want] of badWiring) {
+      const v = scanWiringSource(src, expect);
+      assert.ok(
+        v.some((x) => want.test(x)),
+        `${src} → ${v.join("; ")}`,
+      );
+    }
+    assert.equal(constructsSigningBackend("const b = new KeystoreSigningBackend(key);"), true);
+    assert.equal(constructsSigningBackend("// new KeystoreSigningBackend(key)\nconst b = 1;"), false);
   });
 
   test("passphrase never accepted from the environment: the CLI ignores PAYG_* passphrase variables", () => {

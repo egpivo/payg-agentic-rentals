@@ -149,7 +149,7 @@ function loadLive(env: NodeJS.ProcessEnv): LiveSettings {
     if (!isAbsolute(fifo)) throw new ConfigError("PAYG_UNLOCK_FIFO must be an absolute path", "UNLOCK_FIFO_INVALID");
     unlock = { kind: "fifo", path: fifo };
   } else {
-    throw new ConfigError("live mode needs PAYG_UNLOCK_FD or PAYG_UNLOCK_FIFO (operator passphrase channel)", "UNLOCK_CHANNEL_REQUIRED");
+    throw new ConfigError("live mode needs PAYG_UNLOCK_FD or PAYG_UNLOCK_FIFO (operator unlock channel)", "UNLOCK_CHANNEL_REQUIRED");
   }
   return { algodUrl, indexerUrl, keystorePath, payerAddress, unlock };
 }
@@ -176,7 +176,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): McpConfig {
   // address could never match it, so it is refused rather than silently ignored.
   if (paymentMode === "mock" && env.PAYG_PAYER_ADDRESS?.trim())
     throw new ConfigError(
-      "PAYG_PAYER_ADDRESS must not be set in mock payment mode: the payer is the ephemeral mock signing key",
+      "PAYG_PAYER_ADDRESS must not be set in mock payment mode: the payer is the ephemeral mock key's address",
       "PAYER_ADDRESS_NOT_ALLOWED",
     );
 
