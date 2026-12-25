@@ -8,7 +8,7 @@
 // and the owner's spending policy. MainNet has no ack and is refused everywhere.
 
 /** SHA-256 (hex) of docs/operations/testnet-live-procedure.md at the approved revision. */
-export const GATE_E1_PROCEDURE_SHA256 = "a6326a579e12b248a5ba39a55bf842c1893f3f88b7416e6d1c798d2418065813";
+export const GATE_E1_PROCEDURE_SHA256 = "22d5bd4cb2fce45bd4bb364505dff3691c0ba670fea4e418ced07f391ef58527";
 /** The value PAYG_LIVE_ACK / PROVIDER_LIVE_ACK must carry. */
 export const GATE_E1_ACK = `gate-e1:testnet:${GATE_E1_PROCEDURE_SHA256.slice(0, 16)}`;
 

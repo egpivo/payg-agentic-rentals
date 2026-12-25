@@ -1005,3 +1005,10 @@ Owner approval: open a Phase A Draft PR, offline tests only (Task 014.1 specific
   - **`config.ts`** may use `process.env` only as `loadConfig`'s default argument. This closes a gap the new fixtures found: `const { X } = process.env` bypassed the env allow-list.
   - **Passphrase path:** `readPassphraseFromFd` stays allowed at its pinned count only.
   - **Fixtures:** 19 new invalid wiring fixtures and 5 new invalid config fixtures are rejected. 11 mutations planted in the real files each failed the suite. Validation: 677/677 tests.
+- **Owner follow-up: PR #39 final documentation review (docs plus the pinned hash only).**
+  - **Changes:**
+    - The procedure example now uses a full absolute `PAYG_KEYSTORE` path, because MCP clients do not expand `~` and `config.ts` refuses relative paths.
+    - `payment-authorization.md`: the `live` row now describes ack-gated live mode, and the Task 014A section is renumbered §6h (it had duplicated §6g).
+    - The `local-runtime.md` and `README.md` live-mode wording now mention the ack and that the TestNet path has not been run.
+  - **New Gate E1 ack:** the procedure changed, so its pinned SHA-256 in `gate-e1.ts` is now `22d5bd4cb2fce45bd4bb364505dff3691c0ba670fea4e418ced07f391ef58527`, giving ack `gate-e1:testnet:22d5bd4cb2fce45b`. The previous ack (`…a6326a579e12b248`) no longer unlocks live mode.
+  - **Scanner limitation (owner note):** `apps/rental-mcp/test/source-scan.ts` is a regex-based static scanner, not a TypeScript AST analysis. With its exact counts, negative fixtures and mutation checks it guards against the listed misuses, but it does not prove every code path safe. Further hardening should use AST-based checks rather than more regexes.

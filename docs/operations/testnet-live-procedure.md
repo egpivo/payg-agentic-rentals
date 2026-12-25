@@ -77,10 +77,11 @@ node --import tsx apps/rental-server/src/main.ts
 PAYG_PAYMENT_MODE=live PAYG_LIVE_ACK=<GATE_E1_ACK> PAYG_MCP_CAPABILITY=reserve
 PAYG_PROVIDER_URL=http://127.0.0.1:<provider port> PAYG_DEVICE_URL=http://127.0.0.1:<device port>
 PAYG_MCP_HOME=<home> PAYG_ALGOD_URL=<approved algod> PAYG_INDEXER_URL=<approved indexer>
-PAYG_KEYSTORE=~/.payg-signer/payer.keystore.json (absolute) PAYG_PAYER_ADDRESS=<payer ADDR>
+PAYG_KEYSTORE=/Users/<you>/.payg-signer/payer.keystore.json PAYG_PAYER_ADDRESS=<payer ADDR>
 PAYG_UNLOCK_FIFO=<absolute path of unlock.fifo>
 ```
 
+- `PAYG_KEYSTORE` and `PAYG_UNLOCK_FIFO` must be full absolute paths. MCP clients do not expand `~` in their config, and a relative path is refused (`KEYSTORE_PATH_REQUIRED` / `UNLOCK_FIFO_INVALID`) before any unlock or network access.
 - When the client starts the MCP, it blocks on the FIFO. In terminal C: `read -rs P && printf '%s\n' "$P" > ~/.payg-signer/unlock.fifo; unset P`.
 - The MCP refuses to serve unless: the ack matches, the network guard allows only loopback + the algod and indexer hosts, the keystore address equals `PAYG_PAYER_ADDRESS`, algod is TestNet, and the payer is opted in to USDC (exit 5 otherwise). Expect `live.ready` and `mcp.started` with `"network":"algorand-testnet"`.
 

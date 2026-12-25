@@ -37,7 +37,7 @@ Payments need an owner-written spending policy at `$PAYG_MCP_HOME/policy.json` (
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `PAYG_PAYMENT_MODE` | (required) | `mock`; `live` → exit 4 `LIVE_MODE_NOT_AUTHORIZED`; missing/invalid → exit 2 |
+| `PAYG_PAYMENT_MODE` | (required) | `mock`; `live` without the Gate E1 ack (`PAYG_LIVE_ACK`) → exit 4 `LIVE_MODE_NOT_AUTHORIZED` (live mode is not covered by this guide; see `docs/operations/testnet-live-procedure.md`); missing/invalid → exit 2 |
 | `PAYG_PROVIDER_URL` | (required) | provider base URL; must be loopback in mock mode |
 | `PAYG_MCP_CAPABILITY` | `readonly` | `reserve` enables reservation and the lifecycle tools |
 | `PAYG_DEVICE_URL` | — | device endpoint, required for `reserve`, loopback |

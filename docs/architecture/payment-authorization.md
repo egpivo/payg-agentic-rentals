@@ -421,8 +421,8 @@ This section describes how the MCP process wires the payment core. The core itse
 |---|---|
 | missing / empty | startup refused: `PAYMENT_MODE_REQUIRED`, exit 2. There is no default. |
 | anything but `mock`/`live` | startup refused: `PAYMENT_MODE_INVALID`, exit 2. |
-| `live` | startup refused: `LIVE_MODE_NOT_AUTHORIZED`, exit 4, until the owner approves Gate E1. No keystore or live adapter is wired into the MCP binary. |
-| `mock` | the only runnable mode (below). |
+| `live` | without `PAYG_LIVE_ACK` equal to the Gate E1 ack: startup refused, `LIVE_MODE_NOT_AUTHORIZED`, exit 4. With it: the TestNet live runtime of §6h (wired and tested offline only; not executed, Gate E1 not approved). |
+| `mock` | the mode used by every demo (below). |
 
 Mock mode (`apps/rental-mcp/src/runtime/`):
 - **Signing:** `EphemeralMockSigningBackend`: an Ed25519 key of 32 random bytes generated in memory at process start. It is never written to disk, never read from the environment or argv, never exported and never funded. The payer is that key's address; `PAYG_PAYER_ADDRESS` is refused (`PAYER_ADDRESS_NOT_ALLOWED`). Every payment still runs `PaymentCoordinator → PaymentAuthority → GuardedSigner` (policy re-check, authorization, plan binding, Ed25519 verification) `→ X402ProviderSubmitter`.
@@ -471,5 +471,5 @@ It would never accept or return transaction bytes, keys or authorizations. Appro
 - **Same-user processes.** The policy file is protected only by OS permissions; a process running as the same user can edit it. An owner-controlled signer (separate process, HSM) is the place for hard limits.
 - **Day boundary.** The daily window is UTC calendar days, not a rolling 24 h.
 
-## 6g. TestNet vertical-slice wiring (Task 014A, Phase A — offline only)
+## 6h. TestNet vertical-slice wiring (Task 014A, Phase A — offline only)
 Status: **wired and verified offline only.** The payment core above is unchanged. `PAYG_PAYMENT_MODE=live` builds `createLivePaymentRuntime` (`apps/rental-mcp/src/runtime/live-runtime.ts`): `KeystoreSigningBackend` (operator-unlocked over an fd/FIFO channel) behind `GuardedSigner`, `AlgodChainParamsSource` as `chain`, `IndexerChainEvidence` as `chainEvidence`, the backend as `signerAudit`. Live mode requires the Gate E1 ack (`packages/rental-domain/src/gate-e1.ts`), bound to the SHA-256 of `docs/operations/testnet-live-procedure.md`. A customer payment is labelled `testnet` only when the provider confirmed it from the chain **and** the reader independently found the txId on the TestNet indexer. Known limit: the keystore backend's audit is in-process, so a claim left by a crash needs owner resolution (§6a.2) after a restart. Gate E1 is not authorized; nothing has run against TestNet.

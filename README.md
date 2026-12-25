@@ -123,7 +123,7 @@ One `payg-rentals` plugin works in both clients. They share one guide that tells
 
 ## 9. Current limitations
 
-- **Settlement is simulated.** No rental lifecycle has run on TestNet or MainNet, and nothing is deployed. Live mode is refused (`LIVE_MODE_NOT_AUTHORIZED`).
+- **Settlement is simulated.** No rental lifecycle has run on TestNet or MainNet, and nothing is deployed. Live mode is refused without the Gate E1 acknowledgement (`LIVE_MODE_NOT_AUTHORIZED`). The TestNet path is wired and tested offline only and has not been run.
 - **Providers are simulated:** a simulated device, venue, AV, livestream and ads slot. No real third-party provider is connected.
 - **Refunds are recorded, not paid, in the MOCK runtime.** When a package fails after the customer has paid, PAYG records a refund obligation (*REFUND_DUE*). Refund settlement is not implemented in the MOCK runtime: the running package uses a manual refund backend that never submits a refund. So no refund is ever *submitted* or *confirmed with evidence* in the demos. Those two states exist in the data model, and only tests with a mock refund backend reach them (`apps/composite-provider/test/refund-evidence-011.test.ts`).
 - **Only some rental types are demonstrated.** The demos rent exclusive, time-bound slots (a simulated device, venue, AV, livestream and ads slot) and a package built from them. The other PAYG rental models (space, digital access, subscription) are possible application areas. They are not implemented as distinct models.
