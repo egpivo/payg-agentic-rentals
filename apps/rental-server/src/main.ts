@@ -7,7 +7,9 @@
 //   ALGOD_URL / INDEXER_URL  required, loopback (no default)
 //   RECONCILE_INTERVAL_MS reconciler interval (default 10000; Task 010.2, for local E2E runs)
 //   BIND_HOST             listen address, default 127.0.0.1; non-loopback refused (BIND_HOST_NOT_LOOPBACK)
-// PROVIDER_LIVE_SETTLEMENT (any value) is refused: LIVE_MODE_NOT_AUTHORIZED until Gate E1.
+// PROVIDER_LIVE_SETTLEMENT=testnet (Task 014A) + PROVIDER_LIVE_ACK=<Gate E1 ack>: settle on Algorand
+//   TestNet via the configured https facilitator/algod/indexer; the chain identity is verified at
+//   startup (exit 5 on failure). Any other value is refused (LIVE_MODE_NOT_AUTHORIZED).
 // A refused configuration prints one JSON line {"event":"config.refused","code":...} and exits 2.
 // Provider-instance mode (Task 007.2): PROVIDER_CONFIG=<file.json> replaces PROVIDER_ADDRESS,
 // INTROSPECT_SECRET (read from the env var the file names), DB_PATH, PORT and the catalogue.
@@ -22,19 +24,20 @@ import { loadProviderConfig } from "./provider-config.ts";
 import { createProviderInstance, type InstanceSettings } from "./provider-instance.ts";
 import {
   bindHost,
+  providerSettlementEndpoints,
   reconcileIntervalMs,
   SettlementConfigError,
   type SettlementEndpoints,
-  settlementEndpoints,
+  type TestnetSettlementEndpoints,
 } from "./settlement-endpoints.ts";
 import { jsonLogger, systemClock } from "./util.ts";
 
 const env = process.env;
-let endpoints: SettlementEndpoints;
+let endpoints: SettlementEndpoints | TestnetSettlementEndpoints;
 let hostname: string;
 let reconcileMs: number;
 try {
-  endpoints = settlementEndpoints(env);
+  endpoints = providerSettlementEndpoints(env);
   hostname = bindHost(env);
   reconcileMs = reconcileIntervalMs(env, 10_000);
 } catch (e) {
@@ -65,14 +68,15 @@ const { app, reconciler } = createProviderInstance(settings, {
   clock: systemClock,
   log,
   settlementMode: endpoints.mode,
+  liveAck: endpoints.mode === "testnet" ? endpoints.liveAck : undefined,
 });
-void chain
-  .verifyIdentity()
-  .then((id) =>
-    id.ok
-      ? log.info("chain.identity_verified", { nodeRound: id.nodeRound, indexerRound: id.indexerRound })
-      : log.warn("chain.identity_failed", { reason: id.reason }),
-  );
+const identity = chain.verifyIdentity().then((id) => {
+  if (id.ok) log.info("chain.identity_verified", { nodeRound: id.nodeRound, indexerRound: id.indexerRound });
+  else log.warn("chain.identity_failed", { reason: id.reason });
+  return id.ok;
+});
+// TestNet settlement never serves before the network identity is verified (fail closed, exit 5).
+if (endpoints.mode === "testnet" && !(await identity)) process.exit(5);
 setInterval(() => void reconciler.runOnce().catch((e) => log.warn("reconcile.error", { error: String(e) })), reconcileMs);
 void reconciler.runOnce();
 

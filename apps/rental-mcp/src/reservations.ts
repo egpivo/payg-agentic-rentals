@@ -137,7 +137,16 @@ export class RentalAgent {
    * reports another mode, chain evidence or an explorer link is refused instead of being relayed.
    */
   private assertEvidenceMatchesMode(v: RentalView) {
-    if ((this.cfg.paymentMode ?? "mock") !== "mock") return;
+    if (this.cfg.paymentMode === "live") {
+      // Task 014A: a live MCP only relays a TestNet provider's view.
+      if (v.mode !== "TESTNET") {
+        this.log.warn("evidence.mode_mismatch", { rentalId: v.rentalId, providerMode: v.mode ?? null });
+        throw new ToolError("EVIDENCE_MODE_MISMATCH", "the provider is not in TESTNET mode, but this MCP runs live; not relayed", false, {
+          rentalId: v.rentalId,
+        });
+      }
+      return;
+    }
     const bad =
       (v.mode !== undefined && v.mode !== "MOCK") ||
       v.payments.some((p) => p.explorerUrl !== null || p.evidenceSource === "chain" || p.confirmedRound !== null);

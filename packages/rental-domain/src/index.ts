@@ -210,4 +210,5 @@ export function isDefinitivelyAbsent(args: {
 }
 
 export * from "./composition.ts";
+export * from "./gate-e1.ts";
 export * from "./read-model.ts";
