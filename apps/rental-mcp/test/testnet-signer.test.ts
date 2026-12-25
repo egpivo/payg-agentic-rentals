@@ -693,6 +693,11 @@ describe("Task 005.5 Gate A2 closeout", () => {
         keystore: 1, // log event "keystore.refused"
         KEYSTORE_ERROR: 1, // log code
         unlocked: 3, // const unlocked = key; unlocked.lock() on exit and on signals
+        // Pre-existing journal secrets store (Task 010 D1; session secrets, not key material):
+        SecretsStore: 2, // import + type
+        registerJournalSecrets: 2, // import + ONE call
+        secrets: 2, // import path "secrets-store.ts" + log event "secrets.refused"
+        EXIT_SECRETS: 4,
       }),
       [],
     );
@@ -707,6 +712,9 @@ describe("Task 005.5 Gate A2 closeout", () => {
         PAYG_UNLOCK_FIFO: 4, // error messages
         keystore: 2, // error messages
         unlocked: 1, // PAYER_MISMATCH error message
+        SecretsStore: 2, // import + parameter type
+        registerJournalSecrets: 2, // import + ONE call
+        secrets: 1, // import path "secrets-store.ts"
       }),
       [],
     );
@@ -791,7 +799,7 @@ describe("Task 005.5 Gate A2 closeout", () => {
       [`${wiring} const s = decryptSeed(ks, p);`, /forbidden in wiring: decryptSeed/],
       [`${wiring} const m = mnemonic;`, /forbidden in wiring: mnemonic/],
       [`${wiring} const p = process.env.PAYG_X;`, /forbidden in wiring: process\.env/],
-      [`${wiring} const p = env.PAYG_X;`, /forbidden in wiring: env\./],
+      [`${wiring} const p = env.PAYG_X;`, /forbidden in wiring: env/],
       [`${wiring} const sk = privateKey;`, /forbidden in wiring: privateKey/],
       [`${wiring} const x = readPassphraseFromFd(3);`, /readPassphraseFromFd: expected 0, found 1/],
       [`${wiring} new KeystoreSigningBackend(k);`, /KeystoreSigningBackend: expected 0, found 1/],
@@ -803,6 +811,52 @@ describe("Task 005.5 Gate A2 closeout", () => {
         `${src} → ${v.join("; ")}`,
       );
     }
+    // PR #39 follow-up: password / passwd / secret / raw-key references and indirect env access.
+    const badWiring2: [string, RegExp][] = [
+      [`${wiring} const password = read();`, /forbidden in wiring: password/],
+      [`${wiring} const passwd = read();`, /forbidden in wiring: passwd/],
+      [`${wiring} const operatorPassword = read();`, /forbidden in wiring: Password/],
+      [`${wiring} const pwd = read();`, /forbidden in wiring: pwd/],
+      [`${wiring} const rawKey = key.bytes;`, /forbidden in wiring: rawKey/],
+      [`${wiring} const raw_key = key.bytes;`, /forbidden in wiring: raw_key/],
+      [`${wiring} const keyMaterial = key.bytes;`, /forbidden in wiring: keyMaterial/],
+      [`${wiring} const secretKey = key.sk;`, /forbidden in wiring: secretKey/],
+      [`${wiring} const secret = key.sk;`, /sensitive reference secret: expected 0, found 1/],
+      [`${wiring} const operatorSecret = x;`, /sensitive reference operatorSecret: expected 0, found 1/],
+      [`${wiring} const p = process["env"].PAYG_X;`, /indirect process access|computed env access/],
+      [`${wiring} const p = process['env']['PAYG_X'];`, /indirect process access|computed env access/],
+      [`${wiring} const p = process[\`env\`];`, /indirect process access|computed env access/],
+      [`${wiring} const k = "env"; const p = process[k];`, /indirect process access/],
+      [`${wiring} const { env } = process;`, /indirect process access|forbidden in wiring: env/],
+      [`${wiring} const p = process;`, /indirect process access: process;/],
+      [`${wiring} const p = Reflect.get(process, "env");`, /reflective global access|indirect process access/],
+      [`${wiring} const p = globalThis.process;`, /reflective global access/],
+      [`${wiring} const p = Object.entries(process);`, /reflective global access|indirect process access/],
+    ];
+    for (const [src, want] of badWiring2) {
+      const v = scanWiringSource(src, expect);
+      assert.ok(
+        v.some((x) => want.test(x)),
+        `${src} → ${v.join("; ")}`,
+      );
+    }
+    // The legitimate process members used by main.ts / live-runtime.ts stay allowed.
+    assert.deepEqual(scanWiringSource(`${wiring} process.exit(3); process.on("exit", f); process.pid; process.getuid?.();`, expect), []);
+    // The pinned passphrase-reading path stays legitimate only at its pinned count.
+    const fdRead = "import { readPassphraseFromFd } from 'x'; const p = readPassphraseFromFd(fd);";
+    assert.deepEqual(scanWiringSource(fdRead, { readPassphraseFromFd: 2 }), []);
+    assert.ok(scanWiringSource(`${fdRead} readPassphraseFromFd(4);`, { readPassphraseFromFd: 2 }).length > 0);
+    // config.ts: computed env access cannot bypass the env allow-list either.
+    for (const src of [
+      'const p = process["env"].PAYG_SEED;',
+      "const p = process['env'];",
+      "const { PAYG_X } = process.env;",
+      'const p = Reflect.get(process, "env");',
+      "const p = globalThis.process.env.PAYG_X;",
+    ])
+      assert.ok(scanConfigSource(src).length > 0, `not rejected: ${src}`);
+    assert.deepEqual(scanConfigSource("export function loadConfig(env: NodeJS.ProcessEnv = process.env) {}"), []);
+
     assert.equal(constructsSigningBackend("const b = new KeystoreSigningBackend(key);"), true);
     assert.equal(constructsSigningBackend("// new KeystoreSigningBackend(key)\nconst b = 1;"), false);
   });

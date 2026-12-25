@@ -110,14 +110,35 @@ export function scanConfigSource(src: string): string[] {
   }
   if (/\benv\s*\[\s*[^"'`\s]/.test(code)) v.push("dynamic env access");
   if (/process\.env\s*\[/.test(code)) v.push("dynamic process.env access");
+  // The only legitimate use is loadConfig's default argument `= process.env)`; reads go through the
+  // `env` parameter, which the allow-list above checks. Destructuring or member access on process.env is refused.
+  v.push(...computedEnvAccess(code, /^\.env\s*\)/));
   return v;
 }
 
 /** Sensitive tokens in the live wiring files: counted exactly, so any new reference fails review. */
-const WIRING_TOKEN = /[A-Za-z0-9_]*(?:keystore|unlock|passphrase|mnemonic|seed|private|signMessage)[A-Za-z0-9_]*/gi;
+const WIRING_TOKEN =
+  /[A-Za-z0-9_]*(?:keystore|unlock|passphrase|mnemonic|seed|private|signMessage|secret|passw|rawKey|raw_key)[A-Za-z0-9_]*/gi;
 /** Never allowed in wiring files, whatever the count. */
 const WIRING_FORBIDDEN =
-  /mnemonic|\bseeds?\b|decryptSeed|ed25519KeyFromSeed|private[\s_-]?key|secret[\s_-]?key|signing[\s_-]?key|signMessage|process\.env|\benv\s*[.[]/gi;
+  /mnemonic|\bseeds?\b|decryptSeed|ed25519KeyFromSeed|private[\s_-]?key|secret[\s_-]?key|signing[\s_-]?key|raw[\s_-]?key|key[\s_-]?material|password|passwd|\bpwd\b|signMessage|process\.env|\benv\b/gi;
+
+/** process members the wiring files may use (exit, signal handlers, pid, uid). Anything else (process.env,
+ *  process["env"], destructuring, aliasing) is indirect environment access. */
+const WIRING_PROCESS_OK = /^\.(?:exit|on|pid|getuid)\b/;
+
+/** Every `process` occurrence must be followed by an allowed member; bracket/Reflect/globalThis access is refused. */
+export function computedEnvAccess(code: string, allowedMember: RegExp): string[] {
+  const v: string[] = [];
+  for (const m of code.matchAll(/\bprocess\b/g)) {
+    const rest = code.slice((m.index ?? 0) + m[0].length).replace(/^\s+/, "");
+    if (!allowedMember.test(rest)) v.push(`indirect process access: process${rest.slice(0, 12)}`);
+  }
+  if (/\[\s*["'`]env["'`]\s*\]/.test(code)) v.push('computed env access: ["env"]');
+  if (/\bReflect\s*\.\s*get\b|\bglobalThis\b|\bObject\s*\.\s*(?:entries|keys|values|assign)\s*\(\s*process/.test(code))
+    v.push("reflective global access");
+  return v;
+}
 
 export function sensitiveTokens(src: string): Record<string, number> {
   const out: Record<string, number> = {};
@@ -130,6 +151,7 @@ export function scanWiringSource(src: string, expected: Record<string, number>):
   const code = stripComments(src);
   const v: string[] = [];
   for (const m of code.matchAll(WIRING_FORBIDDEN)) v.push(`forbidden in wiring: ${m[0]}`);
+  v.push(...computedEnvAccess(code, WIRING_PROCESS_OK));
   const got = sensitiveTokens(src);
   for (const k of new Set([...Object.keys(got), ...Object.keys(expected)]))
     if ((got[k] ?? 0) !== (expected[k] ?? 0)) v.push(`sensitive reference ${k}: expected ${expected[k] ?? 0}, found ${got[k] ?? 0}`);
