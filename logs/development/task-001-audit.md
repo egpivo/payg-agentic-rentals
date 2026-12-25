@@ -1012,3 +1012,13 @@ Owner approval: open a Phase A Draft PR, offline tests only (Task 014.1 specific
     - The `local-runtime.md` and `README.md` live-mode wording now mention the ack and that the TestNet path has not been run.
   - **New Gate E1 ack:** the procedure changed, so its pinned SHA-256 in `gate-e1.ts` is now `22d5bd4cb2fce45bd4bb364505dff3691c0ba670fea4e418ced07f391ef58527`, giving ack `gate-e1:testnet:22d5bd4cb2fce45b`. The previous ack (`…a6326a579e12b248`) no longer unlocks live mode.
   - **Scanner limitation (owner note):** `apps/rental-mcp/test/source-scan.ts` is a regex-based static scanner, not a TypeScript AST analysis. With its exact counts, negative fixtures and mutation checks it guards against the listed misuses, but it does not prove every code path safe. Further hardening should use AST-based checks rather than more regexes.
+
+## Gate E1-pre — facilitator read-only verification — 2026-12-25
+
+- **Request:** one `GET https://facilitator.goplausible.xyz/supported` at 2026-12-25T12:24:56Z. HTTP 200, `application/json`, 1370 bytes, SHA-256 `f00f0e6e2cb0c6dfa45e2d1f6e3ceaac7c4fea70a46462125a0f68a77e8d9d8e`. The raw response is stored unmodified in `docs/operations/evidence/e1-pre/`.
+- **Verified:** Algorand TestNet network support (`algorand:SGO1GKSzyE7IEPItTxCByw9x8FmnrCDe`) and x402 v2 `exact`.
+- **Advertised only:** the fee payer `ZMFK2OI7…A22AA`, the same address as in Phase 0. Whether it actually pays fees is unverified until a real payment.
+- **Unverified:** USDC ASA 10458941 support, because `/supported` does not list assets.
+- **Verdict:** PASS against procedure step 0.2.
+- **Unchanged:** the live procedure, the Gate E1 ack (`gate-e1:testnet:22d5bd4cb2fce45b`), source code and configuration.
+- **Not done:** no wallet, keystore, key, funding, opt-in, signing or transaction. Gate E1 remains unauthorized.
