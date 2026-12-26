@@ -1022,3 +1022,35 @@ Owner approval: open a Phase A Draft PR, offline tests only (Task 014.1 specific
 - **Verdict:** PASS against procedure step 0.2.
 - **Unchanged:** the live procedure, the Gate E1 ack (`gate-e1:testnet:22d5bd4cb2fce45b`), source code and configuration.
 - **Not done:** no wallet, keystore, key, funding, opt-in, signing or transaction. Gate E1 remains unauthorized.
+
+## Gate E1-1 — TestNet accounts and approved endpoints — 2026-12-26
+
+- **Operator machine:** the owner's Mac. Never the Orca dev container (`orca-lab`), which agents can read and which has GitHub access.
+- **Accounts (E1-1, owner-run, offline):** two new keystores created with `apps/rental-mcp/src/cli/keystore-create.ts` under `~/.payg-signer/` (directory 0700, files 0600, outside the repository). The owner typed each passphrase at the no-echo prompt in their own terminal; no agent saw a passphrase, key or keystore content.
+  - payer: `JJKAINRZUJIYXIONO6LQMR5OIP7ZHF7T5X2CVMVDBNMFCORKD3UWQXEXUA`
+  - provider: `YB4JVEWAP3ORR63VPKMG6WGGW6SJGKUE3SCAGB3PQDO3IRNLIBLIBSBIRQ`
+  - Both verified by an operator check (not in the repository) that printed only results: regular owner-only file, outside the repository, only the expected fields, no plaintext key fields, TestNet only, AES-256-GCM, scrypt 2^17, wrong passphrase refused, decrypts with the passphrase, decrypted key matches the address, key locked afterwards.
+  - A first payer keystore (`Y632XX7L…CCXU4`) was deleted by the owner before any funding. It holds nothing and is not used.
+  - The Phase 0 wallet was not used or read.
+- **Approved public TestNet endpoints (procedure precondition 5).** These are the only endpoints to configure for Gate E1:
+  - algod: `https://testnet-api.algonode.cloud`
+  - indexer: `https://testnet-idx.algonode.cloud`
+  - facilitator: `https://facilitator.goplausible.xyz`
+- **Not done:** no network call, funding, opt-in, signing or transaction. E1-2 (funding) and every later step need separate owner approval.
+- **Unchanged:** the live procedure, the Gate E1 ack (`gate-e1:testnet:22d5bd4cb2fce45b`), source code and configuration.
+
+## Gate E1-2 to E1-5 — first TestNet rental — 2026-12-26
+
+Owner-approved step by step (E1-2a, E1-3, E1-2b, E1-4, E1-4b, E1-5). Operator machine: the owner's Mac. The owner typed every passphrase in their own terminal (no-echo prompt, or a FIFO written with `read -rs`); no agent saw a passphrase, key or keystore content. Raw evidence: `docs/operations/evidence/e1/`.
+
+- **E1-2a funding (ALGO):** each account received 10 TestNet ALGO from the dispenser (the procedure said ≤ 0.2; test funds, recorded as a deviation).
+- **E1-3 USDC opt-in:** payer `V2U5RUPE3MVCXPH6CE34XTGNZIN5S3NO3NNCPYFKEKBNKRZ7UZHA` (round 70586929), provider `BGL2QFZLSMGP7IXMS7OHP7PWGF4EQRCDIGWA2SJNKGL4ENO4Q7PQ` (round 70586947), fee 1000 µALGO each. The CLI reported `unknown` about 2 s after submission although both confirmed within seconds; a re-run of the same command recovered the journaled attempt without re-signing. One provider attempt stopped before signing (wrong passphrase).
+- **E1-2b funding (USDC):** the Circle faucet sent 20 TestNet USDC to the payer (the procedure said ≤ 0.10; recorded as a deviation; the run itself spent 0.05).
+- **E1-4 rental:** provider (`rental-server`, `PROVIDER_LIVE_SETTLEMENT=testnet`) and device-sim on 127.0.0.1; the real `rental-mcp` in live mode, ack `gate-e1:testnet:22d5bd4cb2fce45b`, policy maxPerTx 50000, recipient = provider only, TestNet USDC only.
+  - Rental `rnt_eb7f1b4c-69fb-4f01-8931-d385b02ba76d`, `dev-scope-01`, 300 s: HELD → ACTIVE → `measure` → ENDED (released).
+  - Payment `5EZLVJU5ZGNXSWNWPM276ETQ2LTLRXBRXT4SUIQIIKHKVKQX7LWQ`: 0.05 USDC payer → provider, **fee 0**, confirmed round 70587431, group `NjTvdH+eZRnUVBNoz2lSgeQS8399Gj46cDpCe1WvNhM=`, firstValid/lastValid 70587429/70587441. Journal `proposed → authorized → signed → submitted → confirmed`, one signature, one submission.
+  - **Verified now (open after E1-pre):** facilitator fee sponsorship (fee payer `ZMFK2OI7…` paid 2000 µALGO in the group) and TestNet USDC support.
+  - Provider record: `evidenceSource: chain`, Lora TestNet link. Balances after: payer 19.95 USDC, provider 0.05 USDC; ALGO unchanged on both.
+  - Two earlier MCP starts ended before any network access: the driver's 60 s connect timeout (one orphaned MCP blocked on the FIFO was stopped by the agent), and a wrong passphrase (`KEYSTORE_DECRYPT_FAILED`).
+- **E1-4b / finding:** the customer settlement label is `testnet_pending`, not `testnet` (procedure §8 lists this as an abort condition; it is recorded, not hidden). Cause: `apps/rental-mcp/src/payments/live/indexer.ts` refuses indexer answers carrying a `next-token`, which Algonode returns even for a single-result `txid` search, so the MCP's independent chain observation is `unknown`. Reproduced read-only. Fixing it touches `payments/` and needs owner approval.
+- **Unchanged:** source code, configuration, the live procedure and the Gate E1 ack. No MainNet contact. No deployment.

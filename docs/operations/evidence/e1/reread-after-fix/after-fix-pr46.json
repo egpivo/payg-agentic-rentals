@@ -1,0 +1,39 @@
+{
+  "at": "2026-12-26T11:00:27.746Z",
+  "code": "fix/indexer-txid-next-token 089b505 (after fix)",
+  "txId": "5EZLVJU5ZGNXSWNWPM276ETQ2LTLRXBRXT4SUIQIIKHKVKQX7LWQ",
+  "expectedConfirmedRound": 70587431,
+  "observation": {
+    "status": "present",
+    "observedRound": "70590610",
+    "searchedFromRound": "70587429",
+    "searchedToRound": "70587441"
+  },
+  "settlement": "testnet",
+  "httpCalls": [
+    {
+      "at": "2026-12-26T11:00:27.366Z",
+      "method": "GET",
+      "path": "/health",
+      "status": 200,
+      "sha256": "23de6291719cad2e0de6b135b8c5e8098bb6b0e96ce7613b770ea0b653757857",
+      "nextToken": null
+    },
+    {
+      "at": "2026-12-26T11:00:27.562Z",
+      "method": "GET",
+      "path": "/v2/blocks/70590610",
+      "status": 200,
+      "sha256": "599695741bfb411317cd4b6e587c9e338b9d5ebf961fbbda0838c0439f316454",
+      "nextToken": null
+    },
+    {
+      "at": "2026-12-26T11:00:27.744Z",
+      "method": "GET",
+      "path": "/v2/transactions?txid=5EZLVJU5ZGNXSWNWPM276ETQ2LTLRXBRXT4SUIQIIKHKVKQX7LWQ&min-round=70587429&max-round=70587441",
+      "status": 200,
+      "sha256": "ea9e82e515ff6d446a2a606ca7169d254abe8ff6261469a73716f59d497cb4e5",
+      "nextToken": "JxQ1BAAAAAABAAAA"
+    }
+  ]
+}

@@ -7,7 +7,11 @@
 //   - search: GET /v2/transactions?txid=&min-round=&max-round= ; the current-round used for the
 //     absence decision is the one in THAT SAME response (never the health round);
 //   - any non-200 (including 404), timeout, redirect, non-JSON → throw (unknown, never absent);
-//   - a paginated/partial answer (next-token present) → throw (unknown);
+//   - a paginated/partial answer (next-token present) → throw (unknown), with ONE narrow exception
+//     (see txidLookupIgnoresNextToken): a txid lookup returning exactly one transaction whose id is the
+//     queried txid. Algonode includes next-token on txid lookups even for a single result (PR #45
+//     evidence); a txid is unique, so that answer is complete. 0 results + next-token stays unknown;
+//     every other next-token case still throws;
 //   - a lagging indexer is returned honestly (its current-round); askChain classifies it as
 //     absent_window_open/unknown until current-round > lastValid.
 
@@ -23,6 +27,20 @@ export interface IndexerConfig {
 
 export class IndexerIdentityError extends Error {
   override readonly name = "IndexerIdentityError";
+}
+
+const hasNextToken = (body: any): boolean => body["next-token"] !== undefined && body["next-token"] !== null && body["next-token"] !== "";
+
+/**
+ * True ONLY when a next-token may be ignored: the query is a txid lookup (well-formed txid), the
+ * answer holds exactly one transaction, and that transaction's id equals the queried txid.
+ * Anything else (no txid, 0 results, >1 results, mismatched/missing id) → false (caller rejects).
+ */
+export function txidLookupIgnoresNextToken(queriedTxid: string | undefined, body: any): boolean {
+  if (typeof queriedTxid !== "string" || !/^[A-Z2-7]{52}$/.test(queriedTxid)) return false;
+  const txs = body?.transactions;
+  if (!Array.isArray(txs) || txs.length !== 1) return false;
+  return typeof txs[0]?.id === "string" && txs[0].id === queriedTxid;
 }
 
 export class HttpIndexerSearchClient implements IndexerSearchClient {
@@ -60,8 +78,7 @@ export class HttpIndexerSearchClient implements IndexerSearchClient {
     await this.verifyIdentity();
     const qs = `txid=${encodeURIComponent(q.txid)}&min-round=${q.minRound}&max-round=${q.maxRound}`;
     const body = await this.get(`/v2/transactions?${qs}`);
-    if (body["next-token"] !== undefined && body["next-token"] !== null && body["next-token"] !== "")
-      throw new Error("indexer answer is paginated/partial");
+    if (hasNextToken(body) && !txidLookupIgnoresNextToken(q.txid, body)) throw new Error("indexer answer is paginated/partial");
     const txs = body.transactions;
     return {
       currentRound: body["current-round"],
