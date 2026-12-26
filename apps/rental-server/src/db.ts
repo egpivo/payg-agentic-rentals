@@ -1,11 +1,14 @@
-// SQLite storage (node:sqlite, synchronous). Every multi-row state change runs inside
-// `immediate()`, i.e. BEGIN IMMEDIATE ... COMMIT, so it takes the write lock up front and
-// either fully commits or fully rolls back. Constraints back the invariants at DB level.
-import { DatabaseSync } from "node:sqlite";
+// SQLite storage (synchronous), accessed only through the storage port (`sql-port.ts`, Task 015
+// CF-1). Every multi-row state change runs inside `immediate()`, i.e. the port's transaction
+// (BEGIN IMMEDIATE ... COMMIT on Node), so it takes the write lock up front and either fully
+// commits or fully rolls back. Constraints back the invariants at DB level.
+import { isUniqueViolation, readSchemaVersion, type SqlPort, writeSchemaVersion } from "./sql-port.ts";
+import { NodeSqlPort } from "./sql-port-node.ts";
 
-export type Db = DatabaseSync;
+export type Db = SqlPort;
+export { isUniqueViolation };
 
-/** Base schema (user_version 1). Exported for migration tests only. */
+/** Base schema (schema version 1). Exported for migration tests only. */
 export const SCHEMA_V1 = `
 CREATE TABLE IF NOT EXISTS rentals (
   rental_id        TEXT PRIMARY KEY,
@@ -109,18 +112,26 @@ CREATE TABLE IF NOT EXISTS app_trace (
 );
 `;
 
+/** Open (or create) a provider DB file on Node and bring it to the current schema. */
 export function openDb(path: string): Db {
-  const db = new DatabaseSync(path);
-  db.exec("PRAGMA journal_mode = WAL");
-  db.exec("PRAGMA busy_timeout = 5000");
-  db.exec("PRAGMA foreign_keys = ON");
-  db.exec(SCHEMA_V1);
-  migrate(db);
+  const db = new NodeSqlPort(path);
+  initProviderSchema(db);
   return db;
 }
 
 /**
- * Forward-only migrations keyed by PRAGMA user_version (v1 = the base SCHEMA above).
+ * Create the base schema and apply pending migrations on any storage port. Runtime-neutral: no
+ * PRAGMA other than `table_info` (allowed on DO SQLite, CF-0 Q2); the version is kept in `_schema`.
+ */
+export function initProviderSchema(db: Db): void {
+  db.exec(SCHEMA_V1);
+  migrate(db);
+}
+
+/**
+ * Forward-only migrations keyed by the `_schema` version (v1 = the base SCHEMA above). Before
+ * Task 015 CF-1 the version was PRAGMA user_version; a DB written then is adopted on first open
+ * (`readSchemaVersion`), and the Node port keeps user_version in sync.
  * v2 (Task 004.1): keep the facilitator's settle response for idempotent PAYMENT-RESPONSE
  * replay, record when the facilitator reported success (separate from chain evidence),
  * and stop retaining signed payment payloads (blanked; column kept for compatibility).
@@ -129,14 +140,14 @@ export function openDb(path: string): Db {
  * copied unchanged (existing labels are NOT rewritten) and the indexes are recreated.
  */
 function migrate(db: Db) {
-  const version = (db.prepare("PRAGMA user_version").get() as { user_version: number }).user_version;
+  const version = readSchemaVersion(db);
   if (version < 2) {
     immediate(db, () => {
       const cols = new Set((db.prepare("PRAGMA table_info(payment_events)").all() as { name: string }[]).map((c) => c.name));
       if (!cols.has("settle_response")) db.exec("ALTER TABLE payment_events ADD COLUMN settle_response TEXT");
       if (!cols.has("facilitator_settled_at")) db.exec("ALTER TABLE payment_events ADD COLUMN facilitator_settled_at INTEGER");
       db.exec("UPDATE payment_events SET payment_payload = '' WHERE payment_payload <> ''");
-      db.exec("PRAGMA user_version = 2");
+      writeSchemaVersion(db, 2);
     });
   }
   if (version < 3) {
@@ -199,24 +210,12 @@ function migrate(db: Db) {
   ON payment_events(rental_id) WHERE kind = 'activation' AND status IN ('settling','unknown','confirmed')`);
       db.exec(`CREATE UNIQUE INDEX one_live_renewal_payment
   ON payment_events(renewal_id) WHERE kind = 'renewal' AND status IN ('settling','unknown','confirmed')`);
-      db.exec("PRAGMA user_version = 3");
+      writeSchemaVersion(db, 3);
     });
   }
 }
 
-/** Run fn inside BEGIN IMMEDIATE; commit on success, roll back on any throw. */
+/** Run fn inside the port's transaction (BEGIN IMMEDIATE on Node); commit on success, roll back on any throw. */
 export function immediate<T>(db: Db, fn: () => T): T {
-  db.exec("BEGIN IMMEDIATE");
-  try {
-    const out = fn();
-    db.exec("COMMIT");
-    return out;
-  } catch (e) {
-    db.exec("ROLLBACK");
-    throw e;
-  }
-}
-
-export function isUniqueViolation(e: unknown): boolean {
-  return e instanceof Error && /UNIQUE constraint failed/i.test(e.message);
+  return db.transaction(fn);
 }

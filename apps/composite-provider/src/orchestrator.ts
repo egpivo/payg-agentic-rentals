@@ -717,9 +717,7 @@ export class Orchestrator {
         this.d.store.tx(() => {
           this.d.store.updateLink(rentalId, link.key, { paymentHeader: intent.header, paymentTxId: intent.txId });
           rec = this.patchHolding(rec, link.key, { paymentRef: intent.txId, paymentStatus: "settling" });
-          this.d.store.db
-            .prepare("UPDATE composite_rentals SET record_json = ?, state = ?, updated_at = ? WHERE rental_id = ?")
-            .run(JSON.stringify(rec), rec.state, this.now, rentalId);
+          this.d.store.writeRecord(rentalId, rec, this.now);
           this.d.store.event(rentalId, "component.payment_intent", {
             role: link.role,
             txId: intent.txId,
