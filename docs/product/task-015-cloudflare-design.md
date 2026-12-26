@@ -1,6 +1,6 @@
 # Task 015: PAYG Backend on Cloudflare (Design)
 
-Status: **Draft, design only. For owner review.** No code, configuration or infrastructure changes. No deploy, no `wrangler login` or `publish`, no Cloudflare account, DNS or firewall changes. Payments stay **MOCK**. Gate E1 is not authorized. Nothing here changes `apps/rental-mcp/src/payments/`, GuardedSigner, the security tests or any existing ADR. The ADRs in §9 are **Proposed** drafts only.
+Status: **Draft, design only.** Owner decisions recorded 2026-12-26 (§6): D-1 to D-14 decided as recommended (D-8 conditional on CF-0), D-15 deferred. No code, configuration or infrastructure changes. No deploy, no `wrangler login` or `publish`, no Cloudflare account, DNS or firewall changes. Payments stay **MOCK**. Gate E1 is not authorized. Nothing here changes `apps/rental-mcp/src/payments/`, GuardedSigner, the security tests or any existing ADR. The ADRs in §9 are **Proposed** drafts only.
 
 Baseline: `main` at `2bc003d` (Task 014A, PR #39, and Gate E1-pre, PR #40, recorded).
 
@@ -226,23 +226,38 @@ Live mode on Cloudflare is not a phase. It would need Gate E1, a new custody ADR
 
 ## 6. Decisions needed from owner
 
-Each has options and a recommendation. Nothing beyond CF-0 should start before D-1 to D-3 and D-8 are answered.
+Each has options and a recommendation. **Owner answer (2026-12-26): accept every recommendation as written.** D-8 stays conditional on the CF-0 report, and D-15 is deferred to a separate gate. These decisions do not by themselves authorize any implementation, deploy or payment-core change; each phase still needs its own task. The ADR-CF drafts in §9 remain **Proposed**.
 
 1. **D-1 Scope of hosting.** (a) Everything: providers, composites, devices, mock facilitator, MCP, dashboard. (b) Only MCP + dashboard on Cloudflare; providers stay local (requires exposing them, contradicts loopback). (c) Only providers on Cloudflare; MCP stays stdio. **Recommendation: (a)**, as a self-contained MOCK "PAYG cloud sandbox"; (b) is the worst option for security.
+   - **Decided (owner, 2026-12-26):** (a) host everything on Cloudflare as a self-contained MOCK sandbox.
 2. **D-2 Server-side signing vs ADR-A1.** (a) Accept a hosted MCP that signs with an ephemeral, never-funded MOCK key; record ADR-CF2 "hosted MCP is MOCK-only; live signing never on Cloudflare without a new ADR". (b) Hosted MCP is read-only (`rentals:read` only); reserving stays on local stdio. (c) Client-side signing (out of MCP's current model). **Recommendation: (a)** with the hard MOCK-only rule; (b) as a fallback if (a) is unacceptable.
+   - **Decided (owner, 2026-12-26):** (a) a hosted MCP may sign only with an ephemeral, never-funded MOCK key, under the MOCK-only rule of ADR-CF2 (the ADR itself stays Proposed).
 3. **D-3 Storage.** (a) DO SQLite as the source of truth, no D1 in phases 1 to 5. (b) D1 for everything (requires rewriting transactions as batches; loses read-decide-write). (c) DO + D1 read model from the start. **Recommendation: (a)**; revisit D1 only for a cross-tenant read model.
+   - **Decided (owner, 2026-12-26):** (a) Durable Object SQLite is the source of truth; no D1 in phases CF-1 to CF-5.
 4. **D-4 Script and isolation layout.** (a) One `payg-network` script with all provider/composite/device DO classes; per-instance secrets via HKDF. (b) One script per role (provider, composite, device, facilitator). (c) One script per provider instance (closest to today's per-process secret isolation; most config). **Recommendation: (b)** for CF-2/CF-3 (clear role boundaries, still manageable locally); (a) acceptable if local dev simplicity matters more.
+   - **Decided (owner, 2026-12-26):** (b) one script per role for CF-2 and CF-3.
 5. **D-5 Internal protocol.** (a) Rental protocol over HTTP via service bindings; introspection and facilitator as RPC. (b) Everything RPC. **Recommendation: (a)**; it keeps "a composite cannot tell a primitive from a composite" and the existing tests' protocol contract.
+   - **Decided (owner, 2026-12-26):** (a) rental protocol over HTTP via service bindings; introspection and facilitator as RPC.
 6. **D-6 OAuth upstream IdP.** (a) Auth0 (already used in sibling repos, ADR-A3). (b) GitHub OAuth (fastest for a hackathon audience). (c) Cloudflare Access. (d) Stytch. Authorization server in all cases: `@cloudflare/workers-oauth-provider`. **Recommendation: (a) Auth0**, with a local stub IdP until deploy is authorized. Choose (b) if no Auth0 tenant is available.
+   - **Decided (owner, 2026-12-26):** (a) Auth0 upstream behind `@cloudflare/workers-oauth-provider`, with a local stub IdP until deploy is authorized.
 7. **D-7 Profile mapping.** (a) Scopes on one `/mcp` endpoint (`readonly` = `rentals:read`, `demo` = `+rentals:reserve`), renter identity per (sub, profile). (b) Separate endpoints `/mcp/demo`, `/mcp/readonly`. **Recommendation: (a)**; the tool list is built from the scopes, so write tools do not exist in read-only sessions.
+   - **Decided (owner, 2026-12-26):** (a) scopes on one `/mcp` endpoint; renter identity per (sub, profile).
 8. **D-8 Payment-core exception.** If CF-0 shows that `payments/coordinator.ts` (pid/host/`pidAlive`) or another payment-core file cannot run under workerd with shims alone: (a) shims outside `payments/` only; if impossible, stop at CF-3. (b) Authorize a minimal, separately reviewed change inside `payments/` with all security tests unchanged and green. (c) Drop remote MCP signing (equivalent to D-2(b)). **Recommendation: try (a); if it fails, decide between (b) and (c) with the CF-0 report in hand.**
+   - **Decided (owner, 2026-12-26):** try (a), shims outside `payments/` only; revisit (b) versus (c) with the CF-0 report. This decision authorizes no change inside `payments/`.
 9. **D-9 Workers test runner.** (a) Miniflare programmatic API from `node:test`. (b) `@cloudflare/vitest-pool-workers` (adds vitest). **Recommendation: (a)**, one runner and one CI command.
+   - **Decided (owner, 2026-12-26):** (a) Miniflare programmatic API from `node:test`.
 10. **D-10 Dashboard authentication.** (a) Same OAuth as MCP (session cookie, `dashboard:read`). (b) Cloudflare Access in front. (c) Public read-only demo data. **Recommendation: (a)**; it shows the caller only their own rentals, as today.
+   - **Decided (owner, 2026-12-26):** (a) same OAuth as MCP (session cookie, `dashboard:read`).
 11. **D-11 Tenancy.** (a) Per-principal sandbox: each user gets an isolated copy of the topology (DO names prefixed with a tenant id). (b) One shared provider network for all users (realistic contention on exclusive resources, but users block each other's demos). **Recommendation: (a)**, with a cleanup alarm that deletes idle tenants (D-13).
+   - **Decided (owner, 2026-12-26):** (a) per-principal sandbox with tenant-prefixed DO names and an idle-tenant cleanup alarm.
 12. **D-12 New dependencies.** `wrangler`, `miniflare`, `@cloudflare/workers-types` (dev), `agents`, `@cloudflare/workers-oauth-provider` (runtime), exact pinned versions, `npm audit` clean. (a) Approve. (b) Approve dev-only now, runtime packages at CF-4. **Recommendation: (b).**
+   - **Decided (owner, 2026-12-26):** (b) dev-only dependencies approved now (exact pins, `npm audit` clean); runtime packages approved at CF-4.
 13. **D-13 Data lifecycle.** (a) Sandbox state is disposable: idle tenants deleted after N days (proposal: 7), plus a `reset` action. (b) Keep everything. **Recommendation: (a)**; no data migration from local SQLite files.
+   - **Decided (owner, 2026-12-26):** (a) disposable sandbox state: idle tenants deleted after 7 days, plus a `reset` action; no data migration.
 14. **D-14 Keep the local runtime.** (a) Node + stdio remains the reference runtime; Cloudflare is an additional target. (b) Cloudflare replaces it. **Recommendation: (a)**; the hackathon demo and all evidence are on the local runtime.
+   - **Decided (owner, 2026-12-26):** (a) Node + stdio remains the reference runtime; Cloudflare is an additional target.
 15. **D-15 Deploy authorization (future).** Which Cloudflare account, domain and environment, and who holds secrets. **Recommendation:** not decided now; a separate gate before CF-6.
+   - **Deferred (owner, 2026-12-26):** deferred to a separate gate before CF-6; nothing about account, domain, environment or secrets is decided.
 
 ---
 
