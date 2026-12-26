@@ -18,6 +18,7 @@ import {
   type SigningBackend,
   type SigningRequest,
 } from "../payments/index.ts";
+import { MOCK_GENESIS_HASH_B64 } from "./mock-constants.ts";
 
 const PKCS8_ED25519_PREFIX = Buffer.from("302e020100300506032b657004220420", "hex");
 
@@ -43,8 +44,8 @@ export class EphemeralMockSigningBackend implements SigningBackend {
   }
 }
 
-/** TestNet genesis, used only as the network identifier the provider pins; nothing is sent. */
-export const MOCK_GENESIS_HASH_B64 = "SGO1GKSzyE7IEPItTxCByw9x8FmnrCDexi9/cOUJOiI=";
+/** TestNet genesis, used only as the network identifier the provider pins; nothing is sent (mock-constants.ts). */
+export { MOCK_GENESIS_HASH_B64 };
 export const MOCK_ANCHOR_ROUND = 1_000_000n;
 
 export class MockChainParams implements ChainParamsSource {

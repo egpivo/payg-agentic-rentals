@@ -4,7 +4,7 @@ import { ALGORAND_TESTNET, checkLiveAck, type Resource, USDC_TESTNET_ASA } from 
 import type { FacilitatorClient } from "@x402/core/server";
 import { createApp } from "./app.ts";
 import type { ChainClient } from "./chain.ts";
-import { openDb } from "./db.ts";
+import { type Db, openDb } from "./db.ts";
 import { PaymentGateway } from "./payments.ts";
 import { catalogOf, type ProviderInstance } from "./provider-config.ts";
 import { Reconciler } from "./reconciler.ts";
@@ -39,14 +39,35 @@ export type InstanceSettings = Pick<ProviderInstance, "payTo" | "dbPath" | "intr
   catalog?: ProviderInstance["catalog"];
 };
 
-export function createProviderInstance(cfg: InstanceSettings, deps: InstanceDeps) {
+/** What wiring on an existing storage port needs (no DB path). */
+export type InstanceWiring = Omit<InstanceSettings, "dbPath">;
+
+/**
+ * Refuse any settlement mode other than "mock", or "testnet" with a valid Gate E1 ack
+ * (LIVE_MODE_NOT_AUTHORIZED). Returns true for the authorized TestNet case.
+ */
+function assertSettlementMode(deps: InstanceDeps): boolean {
   const testnet = deps.settlementMode === "testnet" && checkLiveAck(deps.liveAck).ok;
   if (deps.settlementMode !== "mock" && !testnet)
     throw new SettlementConfigError(
       "LIVE_MODE_NOT_AUTHORIZED",
       `settlement mode ${JSON.stringify(deps.settlementMode)} is not authorized: "mock", or "testnet" with the Gate E1 ack`,
     );
-  const db = openDb(cfg.dbPath);
+  return testnet;
+}
+
+export function createProviderInstance(cfg: InstanceSettings, deps: InstanceDeps) {
+  assertSettlementMode(deps); // before the DB file is created, as before
+  return wireProviderInstance(openDb(cfg.dbPath), cfg, deps);
+}
+
+/**
+ * Wire a provider instance on an already opened storage port (Task 015 CF-2: the Workers
+ * `ProviderDO` passes its Durable Object `SqlPort`). The caller has brought the schema up to date
+ * (`openDb`/`initProviderSchema`). Same checks and wiring as `createProviderInstance`.
+ */
+export function wireProviderInstance(db: Db, cfg: InstanceWiring, deps: InstanceDeps) {
+  const testnet = assertSettlementMode(deps);
   const gateway = new PaymentGateway(deps.facilitator, {
     network: ALGORAND_TESTNET,
     asaId: USDC_TESTNET_ASA,
