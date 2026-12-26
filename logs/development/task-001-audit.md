@@ -1022,3 +1022,19 @@ Owner approval: open a Phase A Draft PR, offline tests only (Task 014.1 specific
 - **Verdict:** PASS against procedure step 0.2.
 - **Unchanged:** the live procedure, the Gate E1 ack (`gate-e1:testnet:22d5bd4cb2fce45b`), source code and configuration.
 - **Not done:** no wallet, keystore, key, funding, opt-in, signing or transaction. Gate E1 remains unauthorized.
+
+## Gate E1-1 — TestNet accounts and approved endpoints — 2026-12-26
+
+- **Operator machine:** the owner's Mac. Never the Orca dev container (`orca-lab`), which agents can read and which has GitHub access.
+- **Accounts (E1-1, owner-run, offline):** two new keystores created with `apps/rental-mcp/src/cli/keystore-create.ts` under `~/.payg-signer/` (directory 0700, files 0600, outside the repository). The owner typed each passphrase at the no-echo prompt in their own terminal; no agent saw a passphrase, key or keystore content.
+  - payer: `JJKAINRZUJIYXIONO6LQMR5OIP7ZHF7T5X2CVMVDBNMFCORKD3UWQXEXUA`
+  - provider: `YB4JVEWAP3ORR63VPKMG6WGGW6SJGKUE3SCAGB3PQDO3IRNLIBLIBSBIRQ`
+  - Both verified by an operator check (not in the repository) that printed only results: regular owner-only file, outside the repository, only the expected fields, no plaintext key fields, TestNet only, AES-256-GCM, scrypt 2^17, wrong passphrase refused, decrypts with the passphrase, decrypted key matches the address, key locked afterwards.
+  - A first payer keystore (`Y632XX7L…CCXU4`) was deleted by the owner before any funding. It holds nothing and is not used.
+  - The Phase 0 wallet was not used or read.
+- **Approved public TestNet endpoints (procedure precondition 5).** These are the only endpoints to configure for Gate E1:
+  - algod: `https://testnet-api.algonode.cloud`
+  - indexer: `https://testnet-idx.algonode.cloud`
+  - facilitator: `https://facilitator.goplausible.xyz`
+- **Not done:** no network call, funding, opt-in, signing or transaction. E1-2 (funding) and every later step need separate owner approval.
+- **Unchanged:** the live procedure, the Gate E1 ack (`gate-e1:testnet:22d5bd4cb2fce45b`), source code and configuration.
