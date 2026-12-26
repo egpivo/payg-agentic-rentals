@@ -1,0 +1,13 @@
+{
+  "name": "payg-cf0-spike",
+  "private": true,
+  "type": "module",
+  "description": "Task 015 CF-0 spike (throwaway, local only): workerd compatibility of the PAYG runtime under Miniflare. Not a workspace; not shipped.",
+  "scripts": {
+    "spike": "node run.mjs"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2",
+    "miniflare": "5.20261217.1"
+  }
+}
