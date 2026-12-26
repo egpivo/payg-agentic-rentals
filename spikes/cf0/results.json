@@ -1,0 +1,1075 @@
+{
+  "startedAt": "2026-12-26T07:19:30.964Z",
+  "node": "v22.22.1",
+  "bundle_do": {
+    "outfile": "/home/orca/orca/workspaces/payg-agentic-rentals/medaka/spikes/cf0/dist/worker-do.js",
+    "inputs": 193,
+    "externalImports": [
+      "buffer",
+      "cloudflare:workers",
+      "node:crypto",
+      "node:fs",
+      "node:os",
+      "node:path"
+    ],
+    "paymentsFiles": [
+      "apps/rental-mcp/src/payments/canonical.ts",
+      "apps/rental-mcp/src/payments/intent.ts",
+      "apps/rental-mcp/src/payments/algorand.ts",
+      "apps/rental-mcp/src/payments/evidence.ts",
+      "apps/rental-mcp/src/payments/journal.ts",
+      "apps/rental-mcp/src/payments/policy.ts",
+      "apps/rental-mcp/src/payments/signer.ts",
+      "apps/rental-mcp/src/payments/coordinator.ts",
+      "apps/rental-mcp/src/payments/keystore.ts",
+      "apps/rental-mcp/src/payments/keystore-backend.ts",
+      "apps/rental-mcp/src/payments/live-evidence.ts",
+      "apps/rental-mcp/src/payments/provider-submitter.ts",
+      "apps/rental-mcp/src/payments/submitter.ts",
+      "apps/rental-mcp/src/payments/unlock.ts",
+      "apps/rental-mcp/src/payments/index.ts"
+    ]
+  },
+  "q1_env": {
+    "status": 200,
+    "body": {
+      "instanceId": "3a90cdd19d00",
+      "typeofProcess": "object",
+      "pid": {
+        "ok": true,
+        "value": 1
+      },
+      "typeofPid": "number",
+      "hostname": {
+        "ok": true,
+        "value": "localhost"
+      },
+      "typeofKill": "function",
+      "killSelf0": {
+        "ok": false,
+        "error": {
+          "name": "Error",
+          "code": "ERR_METHOD_NOT_IMPLEMENTED",
+          "message": "The process.kill method is not implemented"
+        }
+      },
+      "killOther0": {
+        "ok": false,
+        "error": {
+          "name": "Error",
+          "code": "ERR_METHOD_NOT_IMPLEMENTED",
+          "message": "The process.kill method is not implemented"
+        }
+      },
+      "pidWritable": {
+        "ok": true,
+        "value": {
+          "before": 1,
+          "after": 777
+        }
+      },
+      "payer": "E5UT7TK6AZL32VSH7D3NIFS7E3ARTFEV4FMDDABBX4DLY3KP2NOFKITQII"
+    }
+  },
+  "q1_crypto": {
+    "status": 200,
+    "body": {
+      "ephemeralAddress": "IS6FHQPXHHVXYIGYKGHAV6RTBKQ4XKTKP3IXWVTDGMJRL33I4I4XDZFCEA",
+      "payStatus": {
+        "paymentId": "pay-crypto-0001",
+        "rentalId": "rnt_test",
+        "state": "confirmed",
+        "amount": "50000",
+        "asaId": "10458941",
+        "recipient": "VRCQ32CWGQVZIIUWZQGW26VIRTJPLTFPEM4KMFPZ3WSKRW5WH723ZSRMGI",
+        "network": "algorand:SGO1GKSzyE7IEPItTxCByw9x8FmnrCDe",
+        "txId": "RCNPZASJRJHN22YCGDX26VN72Q7ROUDA26GDZBRTKHZNXWOILKOA",
+        "reason": "CONFIRMED"
+      },
+      "backendSignatures": 1,
+      "submitted": [
+        "RCNPZASJRJHN22YCGDX26VN72Q7ROUDA26GDZBRTKHZNXWOILKOA"
+      ],
+      "aesGcmRoundTrip": true,
+      "aesGcmWrongAadRejected": true,
+      "sha256": "9981658701713984a513d0e541f4fd37ab3e4c4ff3234d5d3ec80fb423db46ad",
+      "hmac": "ef0f449116707063e8b21e7d278c1afa80bc55d0c3136631ce2b0f2cf8dbbc0a"
+    }
+  },
+  "q3_two_sessions_one_coordinator": {
+    "s1": {
+      "status": 200,
+      "body": {
+        "ok": true,
+        "instanceId": "3ebc2d130925",
+        "result": {
+          "paymentId": "pay-dup-0001",
+          "rentalId": "rnt_pay-dup-0001",
+          "state": "confirmed",
+          "amount": "50000",
+          "asaId": "10458941",
+          "recipient": "VRCQ32CWGQVZIIUWZQGW26VIRTJPLTFPEM4KMFPZ3WSKRW5WH723ZSRMGI",
+          "network": "algorand:SGO1GKSzyE7IEPItTxCByw9x8FmnrCDe",
+          "txId": "JN2HTK3XHJDOFSQMYBQBOX6ZI7MGLB2V27OQABDJWODM52ECGI7A",
+          "reason": "CONFIRMED"
+        }
+      }
+    },
+    "s2": {
+      "status": 200,
+      "body": {
+        "ok": true,
+        "instanceId": "3ebc2d130925",
+        "result": {
+          "paymentId": "pay-dup-0001",
+          "rentalId": "rnt_pay-dup-0001",
+          "state": "confirmed",
+          "amount": "50000",
+          "asaId": "10458941",
+          "recipient": "VRCQ32CWGQVZIIUWZQGW26VIRTJPLTFPEM4KMFPZ3WSKRW5WH723ZSRMGI",
+          "network": "algorand:SGO1GKSzyE7IEPItTxCByw9x8FmnrCDe",
+          "txId": "JN2HTK3XHJDOFSQMYBQBOX6ZI7MGLB2V27OQABDJWODM52ECGI7A",
+          "reason": "CONFIRMED"
+        }
+      }
+    },
+    "record": {
+      "status": 200,
+      "body": {
+        "instanceId": "3ebc2d130925",
+        "pidNow": 1,
+        "record": {
+          "state": "confirmed",
+          "signingClaim": null,
+          "txId": null,
+          "history": [
+            {
+              "state": "proposed",
+              "at": 1800000000,
+              "note": null
+            },
+            {
+              "state": "authorized",
+              "at": 1800000000,
+              "note": "plan JN2HTK3XHJDOFSQMYBQBOX6ZI7MGLB2V27OQABDJWODM52ECGI7A"
+            },
+            {
+              "state": "signed",
+              "at": 1800000000,
+              "note": null
+            },
+            {
+              "state": "submitted",
+              "at": 1800000000,
+              "note": null
+            },
+            {
+              "state": "confirmed",
+              "at": 1800000000,
+              "note": null
+            }
+          ]
+        }
+      }
+    }
+  },
+  "q3_second_coordinator": {
+    "claimWhileSigning": {
+      "status": 200,
+      "body": {
+        "instanceId": "9ec4c4084390",
+        "pidNow": 1,
+        "record": {
+          "state": "authorized",
+          "signingClaim": {
+            "claimId": "0db735ef-7f43-4886-a573-145748ed9841",
+            "pid": 1,
+            "host": "localhost",
+            "claimedAt": 1800000000,
+            "policyHash": "980cf905ed54d58fd331911a0edc2b1f6a5e22c0316487f3767faf86a48c1d67",
+            "status": "signing"
+          },
+          "txId": null,
+          "history": [
+            {
+              "state": "proposed",
+              "at": 1800000000,
+              "note": null
+            },
+            {
+              "state": "authorized",
+              "at": 1800000000,
+              "note": "plan XRODQRN6BHRCMIFBFEDTGI5PDASNSNOLWCTHY5VQN6ZQXN4HJXPA"
+            }
+          ]
+        }
+      }
+    },
+    "secondCoordinatorPay": {
+      "status": 500,
+      "body": {
+        "ok": false,
+        "instanceId": "9ec4c4084390",
+        "error": {
+          "name": "Error",
+          "code": "SIGNING_CLAIM_UNRESOLVED",
+          "message": "an earlier signing attempt did not finish; explicit owner resolution is required"
+        }
+      }
+    },
+    "firstCoordinatorSecondCall": {
+      "timeout": true,
+      "path": "/renter/c/pay?id=hang-0001"
+    }
+  },
+  "q3_reset_mid_sign": {
+    "before": {
+      "status": 200,
+      "body": {
+        "instanceId": "cf546dff8432",
+        "pidNow": 1,
+        "record": {
+          "state": "authorized",
+          "signingClaim": {
+            "claimId": "f0c33625-48e9-47ef-bacc-6738305f5eb3",
+            "pid": 1,
+            "host": "localhost",
+            "claimedAt": 1800000000,
+            "policyHash": "980cf905ed54d58fd331911a0edc2b1f6a5e22c0316487f3767faf86a48c1d67",
+            "status": "signing"
+          },
+          "txId": null,
+          "history": [
+            {
+              "state": "proposed",
+              "at": 1800000000,
+              "note": null
+            },
+            {
+              "state": "authorized",
+              "at": 1800000000,
+              "note": "plan LNPAXFPC4NVOAZNO5IENZFM4A46UTYQB7SC7Z2QZQKEP42LZLQTQ"
+            }
+          ]
+        }
+      }
+    },
+    "envBefore": {
+      "status": 200,
+      "body": {
+        "instanceId": "cf546dff8432",
+        "typeofProcess": "object",
+        "pid": {
+          "ok": true,
+          "value": 1
+        },
+        "typeofPid": "number",
+        "hostname": {
+          "ok": true,
+          "value": "localhost"
+        },
+        "typeofKill": "function",
+        "killSelf0": {
+          "ok": false,
+          "error": {
+            "name": "Error",
+            "code": "ERR_METHOD_NOT_IMPLEMENTED",
+            "message": "The process.kill method is not implemented"
+          }
+        },
+        "killOther0": {
+          "ok": false,
+          "error": {
+            "name": "Error",
+            "code": "ERR_METHOD_NOT_IMPLEMENTED",
+            "message": "The process.kill method is not implemented"
+          }
+        },
+        "pidWritable": {
+          "ok": true,
+          "value": {
+            "before": 1,
+            "after": 777
+          }
+        },
+        "payer": "E5UT7TK6AZL32VSH7D3NIFS7E3ARTFEV4FMDDABBX4DLY3KP2NOFKITQII"
+      }
+    },
+    "abort": {
+      "fetchError": "Unexpected token 'E', \"Error: spi\"... is not valid JSON"
+    },
+    "envAfter": {
+      "status": 200,
+      "body": {
+        "instanceId": "cbe65faaf49b",
+        "typeofProcess": "object",
+        "pid": {
+          "ok": true,
+          "value": 1
+        },
+        "typeofPid": "number",
+        "hostname": {
+          "ok": true,
+          "value": "localhost"
+        },
+        "typeofKill": "function",
+        "killSelf0": {
+          "ok": false,
+          "error": {
+            "name": "Error",
+            "code": "ERR_METHOD_NOT_IMPLEMENTED",
+            "message": "The process.kill method is not implemented"
+          }
+        },
+        "killOther0": {
+          "ok": false,
+          "error": {
+            "name": "Error",
+            "code": "ERR_METHOD_NOT_IMPLEMENTED",
+            "message": "The process.kill method is not implemented"
+          }
+        },
+        "pidWritable": {
+          "ok": true,
+          "value": {
+            "before": 1,
+            "after": 777
+          }
+        },
+        "payer": "E5UT7TK6AZL32VSH7D3NIFS7E3ARTFEV4FMDDABBX4DLY3KP2NOFKITQII"
+      }
+    },
+    "recovered": {
+      "status": 200,
+      "body": {
+        "instanceId": "cbe65faaf49b",
+        "recovered": []
+      }
+    },
+    "after": {
+      "status": 200,
+      "body": {
+        "instanceId": "cbe65faaf49b",
+        "pidNow": 1,
+        "record": {
+          "state": "authorized",
+          "signingClaim": {
+            "claimId": "f0c33625-48e9-47ef-bacc-6738305f5eb3",
+            "pid": 1,
+            "host": "localhost",
+            "claimedAt": 1800000000,
+            "policyHash": "980cf905ed54d58fd331911a0edc2b1f6a5e22c0316487f3767faf86a48c1d67",
+            "status": "signing"
+          },
+          "txId": null,
+          "history": [
+            {
+              "state": "proposed",
+              "at": 1800000000,
+              "note": null
+            },
+            {
+              "state": "authorized",
+              "at": 1800000000,
+              "note": "plan LNPAXFPC4NVOAZNO5IENZFM4A46UTYQB7SC7Z2QZQKEP42LZLQTQ"
+            }
+          ]
+        }
+      }
+    },
+    "payAfterReset": {
+      "status": 500,
+      "body": {
+        "ok": false,
+        "instanceId": "cbe65faaf49b",
+        "error": {
+          "name": "Error",
+          "code": "SIGNING_CLAIM_UNRESOLVED",
+          "message": "an earlier signing attempt did not finish; explicit owner resolution is required"
+        }
+      }
+    }
+  },
+  "q4_keys_across_reset": {
+    "k1": {
+      "status": 200,
+      "body": {
+        "instanceId": "c7e4475c469d",
+        "ephemeralAddress": "7ZJNUQB6WDSQRG23LVEVCGPNAOJMS45NSRO726SOV2Y6Y3HXYJBBXSQEQA",
+        "persistentAddress": "TB4F7O4OED2LT2I62ZOHXA2B2CGVZCOUSUFM5KMFTIVUUKJQFVAS4TVBJQ",
+        "persistentCreated": true
+      }
+    },
+    "k2": {
+      "status": 200,
+      "body": {
+        "instanceId": "8dd475245894",
+        "ephemeralAddress": "GCGQ62PXNA6S4RVDX26DZWCNTA3GS6JC7JY6IBVHZMP2657F63Z4WO6PBY",
+        "persistentAddress": "TB4F7O4OED2LT2I62ZOHXA2B2CGVZCOUSUFM5KMFTIVUUKJQFVAS4TVBJQ",
+        "persistentCreated": false
+      }
+    },
+    "ephemeralChanged": true,
+    "persistentStable": true,
+    "instanceChanged": true
+  },
+  "q4_renew_after_reset": {
+    "ephemeral": {
+      "reserve": {
+        "instanceId": "3f5ee464b594",
+        "mode": "ephemeral",
+        "reservedPayer": "TDMIN2B3IQMEF7V7LBHFVQBHBYQU6WQBCNKFYCFVAA737IE24OW65G6BUU"
+      },
+      "renew": {
+        "instanceId": "bc9bde209386",
+        "mode": "ephemeral",
+        "reservedPayer": "TDMIN2B3IQMEF7V7LBHFVQBHBYQU6WQBCNKFYCFVAA737IE24OW65G6BUU",
+        "backendAddress": "24ZVWG3YWSBAXPVKXVMWNIGRQCSOOSSEFXXGCEKNRIILNY7WMBEMKC6W2I",
+        "ok": false,
+        "error": {
+          "name": "Error",
+          "code": "SIGNING_OUTCOME_UNKNOWN",
+          "message": "the signing outcome is unknown; a signature may exist. Owner resolution is required; it will not be signed again"
+        }
+      }
+    },
+    "persistent": {
+      "reserve": {
+        "instanceId": "b46272f884aa",
+        "mode": "persistent",
+        "reservedPayer": "7KYPFLFKEOM37FWKRB2L363HHWMZQL32GAV7RLRTKRWZ2TPCUYQ2ICW35U"
+      },
+      "renew": {
+        "instanceId": "b697d28cf2e9",
+        "mode": "persistent",
+        "reservedPayer": "7KYPFLFKEOM37FWKRB2L363HHWMZQL32GAV7RLRTKRWZ2TPCUYQ2ICW35U",
+        "backendAddress": "7KYPFLFKEOM37FWKRB2L363HHWMZQL32GAV7RLRTKRWZ2TPCUYQ2ICW35U",
+        "ok": true,
+        "state": "confirmed",
+        "txId": "4NEP4WRG4EKMYE4LZWIQWPRN2FQAA27RNLU5H3CTECCM7OLN2OUQ"
+      }
+    }
+  },
+  "q2_opendb_raw": {
+    "status": 200,
+    "body": {
+      "ok": false,
+      "error": {
+        "name": "Error",
+        "code": null,
+        "message": "not authorized: SQLITE_AUTH"
+      },
+      "stats": [
+        {
+          "sql": "PRAGMA journal_mode = WAL",
+          "ok": false,
+          "error": "not authorized: SQLITE_AUTH"
+        }
+      ]
+    }
+  },
+  "q2_opendb": {
+    "status": 200,
+    "body": {
+      "ok": true,
+      "stats": [
+        {
+          "sql": "PRAGMA journal_mode = WAL",
+          "ok": true,
+          "error": "mapped: Node-only PRAGMA skipped"
+        },
+        {
+          "sql": "PRAGMA busy_timeout = 5000",
+          "ok": true,
+          "error": "mapped: Node-only PRAGMA skipped"
+        },
+        {
+          "sql": "PRAGMA foreign_keys = ON",
+          "ok": true,
+          "error": "mapped: Node-only PRAGMA skipped"
+        },
+        {
+          "sql": "CREATE TABLE IF NOT EXISTS rentals ( rental_id TEXT PRIMARY KEY, resource_id TEXT NOT NULL, exclusive INTEGER NOT NULL, ",
+          "ok": true,
+          "rowsWritten": 4
+        },
+        {
+          "sql": "PRAGMA user_version",
+          "ok": true,
+          "error": "mapped: user_version -> _schema table"
+        },
+        {
+          "sql": "PRAGMA user_version",
+          "ok": true
+        },
+        {
+          "sql": "BEGIN IMMEDIATE",
+          "ok": false,
+          "error": "To execute a transaction, please use the state.storage.transaction() or state.storage.transactionSync() APIs instead of the SQL BEGIN TRANSACTION or SAVEPOINT statements. The JavaScript API is safer because it will automatically roll back on exceptions, and because it interacts correctly with Durable Objects' automatic atomic write coalescing. (treated as no-op by the spike adapter)"
+        },
+        {
+          "sql": "PRAGMA table_info(payment_events)",
+          "ok": true
+        },
+        {
+          "sql": "ALTER TABLE payment_events ADD COLUMN settle_response TEXT",
+          "ok": true,
+          "rowsWritten": 1
+        },
+        {
+          "sql": "ALTER TABLE payment_events ADD COLUMN facilitator_settled_at INTEGER",
+          "ok": true,
+          "rowsWritten": 1
+        },
+        {
+          "sql": "UPDATE payment_events SET payment_payload = '' WHERE payment_payload <> ''",
+          "ok": true,
+          "rowsWritten": 0
+        },
+        {
+          "sql": "PRAGMA user_version = 2",
+          "ok": true,
+          "error": "mapped: user_version -> _schema table"
+        },
+        {
+          "sql": "PRAGMA user_version = 2",
+          "ok": true,
+          "rowsWritten": 0
+        },
+        {
+          "sql": "COMMIT",
+          "ok": false,
+          "error": "To execute a transaction, please use the state.storage.transaction() or state.storage.transactionSync() APIs instead of the SQL BEGIN TRANSACTION or SAVEPOINT statements. The JavaScript API is safer because it will automatically roll back on exceptions, and because it interacts correctly with Durable Objects' automatic atomic write coalescing. (treated as no-op by the spike adapter)"
+        },
+        {
+          "sql": "BEGIN IMMEDIATE",
+          "ok": false,
+          "error": "To execute a transaction, please use the state.storage.transaction() or state.storage.transactionSync() APIs instead of the SQL BEGIN TRANSACTION or SAVEPOINT statements. The JavaScript API is safer because it will automatically roll back on exceptions, and because it interacts correctly with Durable Objects' automatic atomic write coalescing. (treated as no-op by the spike adapter)"
+        },
+        {
+          "sql": "CREATE TABLE payment_events_v3 ( payment_id TEXT PRIMARY KEY, tx_id TEXT NOT NULL UNIQUE, rental_id TEXT NOT NULL REFERE",
+          "ok": true,
+          "rowsWritten": 4
+        },
+        {
+          "sql": "INSERT INTO payment_events_v3 (rowid, payment_id, tx_id, rental_id, renewal_id, kind, payer, pay_to, asa_id, amount, net",
+          "ok": true,
+          "rowsWritten": 0
+        },
+        {
+          "sql": "DROP TABLE payment_events",
+          "ok": true,
+          "rowsWritten": 0
+        },
+        {
+          "sql": "ALTER TABLE payment_events_v3 RENAME TO payment_events",
+          "ok": true,
+          "rowsWritten": 10
+        },
+        {
+          "sql": "CREATE UNIQUE INDEX one_live_activation ON payment_events(rental_id) WHERE kind = 'activation' AND status IN ('settling'",
+          "ok": true,
+          "rowsWritten": 1
+        },
+        {
+          "sql": "CREATE UNIQUE INDEX one_live_renewal_payment ON payment_events(renewal_id) WHERE kind = 'renewal' AND status IN ('settli",
+          "ok": true,
+          "rowsWritten": 1
+        },
+        {
+          "sql": "PRAGMA user_version = 3",
+          "ok": true,
+          "error": "mapped: user_version -> _schema table"
+        },
+        {
+          "sql": "PRAGMA user_version = 3",
+          "ok": true,
+          "rowsWritten": 0
+        },
+        {
+          "sql": "COMMIT",
+          "ok": false,
+          "error": "To execute a transaction, please use the state.storage.transaction() or state.storage.transactionSync() APIs instead of the SQL BEGIN TRANSACTION or SAVEPOINT statements. The JavaScript API is safer because it will automatically roll back on exceptions, and because it interacts correctly with Durable Objects' automatic atomic write coalescing. (treated as no-op by the spike adapter)"
+        }
+      ]
+    }
+  },
+  "q2_opendb_with_v1_data": {
+    "status": 200,
+    "body": {
+      "ok": true,
+      "rowsAfter": [
+        {
+          "payment_id": "p9",
+          "tx_id": "TX9",
+          "evidence_source": "facilitator",
+          "payment_payload": "",
+          "settle_response": null
+        }
+      ],
+      "versionAfter": [
+        {
+          "version": 3
+        }
+      ],
+      "indexes": [
+        {
+          "name": "one_live_activation"
+        },
+        {
+          "name": "one_live_renewal_payment"
+        },
+        {
+          "name": "sqlite_autoindex_payment_events_1"
+        },
+        {
+          "name": "sqlite_autoindex_payment_events_2"
+        }
+      ],
+      "mockLabelAccepted": true
+    }
+  },
+  "q2_probes": {
+    "status": 200,
+    "body": {
+      "pragma_user_version": {
+        "ok": false,
+        "error": {
+          "name": "Error",
+          "code": null,
+          "message": "not authorized: SQLITE_AUTH"
+        }
+      },
+      "pragma_table_info": {
+        "ok": true,
+        "rows": [
+          {
+            "cid": 0,
+            "name": "payment_id",
+            "type": "TEXT",
+            "notnull": 0,
+            "dflt_value": null,
+            "pk": 1
+          },
+          {
+            "cid": 1,
+            "name": "tx_id",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": null,
+            "pk": 0
+          },
+          {
+            "cid": 2,
+            "name": "rental_id",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": null,
+            "pk": 0
+          },
+          {
+            "cid": 3,
+            "name": "renewal_id",
+            "type": "TEXT",
+            "notnull": 0,
+            "dflt_value": null,
+            "pk": 0
+          },
+          {
+            "cid": 4,
+            "name": "kind",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": null,
+            "pk": 0
+          },
+          {
+            "cid": 5,
+            "name": "payer",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": null,
+            "pk": 0
+          },
+          {
+            "cid": 6,
+            "name": "pay_to",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": null,
+            "pk": 0
+          },
+          {
+            "cid": 7,
+            "name": "asa_id",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": null,
+            "pk": 0
+          },
+          {
+            "cid": 8,
+            "name": "amount",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": null,
+            "pk": 0
+          },
+          {
+            "cid": 9,
+            "name": "network",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": null,
+            "pk": 0
+          },
+          {
+            "cid": 10,
+            "name": "first_valid",
+            "type": "INTEGER",
+            "notnull": 1,
+            "dflt_value": null,
+            "pk": 0
+          },
+          {
+            "cid": 11,
+            "name": "last_valid",
+            "type": "INTEGER",
+            "notnull": 1,
+            "dflt_value": null,
+            "pk": 0
+          },
+          {
+            "cid": 12,
+            "name": "status",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": null,
+            "pk": 0
+          },
+          {
+            "cid": 13,
+            "name": "settled_at",
+            "type": "INTEGER",
+            "notnull": 0,
+            "dflt_value": null,
+            "pk": 0
+          },
+          {
+            "cid": 14,
+            "name": "confirmed_round",
+            "type": "INTEGER",
+            "notnull": 0,
+            "dflt_value": null,
+            "pk": 0
+          },
+          {
+            "cid": 15,
+            "name": "evidence_source",
+            "type": "TEXT",
+            "notnull": 0,
+            "dflt_value": null,
+            "pk": 0
+          },
+          {
+            "cid": 16,
+            "name": "chain_verified_at",
+            "type": "INTEGER",
+            "notnull": 0,
+            "dflt_value": null,
+            "pk": 0
+          },
+          {
+            "cid": 17,
+            "name": "failure_reason",
+            "type": "TEXT",
+            "notnull": 0,
+            "dflt_value": null,
+            "pk": 0
+          },
+          {
+            "cid": 18,
+            "name": "payment_payload",
+            "type": "TEXT",
+            "notnull": 1,
+            "dflt_value": "''",
+            "pk": 0
+          },
+          {
+            "cid": 19,
+            "name": "created_at",
+            "type": "INTEGER",
+            "notnull": 1,
+            "dflt_value": null,
+            "pk": 0
+          },
+          {
+            "cid": 20,
+            "name": "updated_at",
+            "type": "INTEGER",
+            "notnull": 1,
+            "dflt_value": null,
+            "pk": 0
+          },
+          {
+            "cid": 21,
+            "name": "settle_response",
+            "type": "TEXT",
+            "notnull": 0,
+            "dflt_value": null,
+            "pk": 0
+          },
+          {
+            "cid": 22,
+            "name": "facilitator_settled_at",
+            "type": "INTEGER",
+            "notnull": 0,
+            "dflt_value": null,
+            "pk": 0
+          }
+        ],
+        "rowsWritten": 0,
+        "rowsRead": 0
+      },
+      "pragma_foreign_keys": {
+        "ok": true,
+        "rows": [
+          {
+            "foreign_keys": 1
+          }
+        ],
+        "rowsWritten": 0,
+        "rowsRead": 0
+      },
+      "schema_version_table": {
+        "ok": true,
+        "rows": [
+          {
+            "name": "_schema"
+          },
+          {
+            "name": "access_tokens"
+          },
+          {
+            "name": "app_trace"
+          },
+          {
+            "name": "payment_events"
+          },
+          {
+            "name": "releases"
+          },
+          {
+            "name": "renewals"
+          },
+          {
+            "name": "rentals"
+          },
+          {
+            "name": "sqlite_sequence"
+          }
+        ],
+        "rowsWritten": 0,
+        "rowsRead": 30
+      },
+      "fk_insert_orphan": {
+        "ok": false,
+        "error": {
+          "name": "Error",
+          "code": null,
+          "message": "FOREIGN KEY constraint failed: SQLITE_CONSTRAINT (extended: SQLITE_CONSTRAINT_FOREIGNKEY)"
+        }
+      },
+      "insert_rental_1": {
+        "ok": true,
+        "rows": [],
+        "rowsWritten": 5,
+        "rowsRead": 1
+      },
+      "insert_rental_2_same_exclusive_resource": {
+        "ok": false,
+        "error": {
+          "name": "Error",
+          "code": null,
+          "message": "UNIQUE constraint failed: rentals.resource_id: SQLITE_CONSTRAINT (extended: SQLITE_CONSTRAINT_UNIQUE)"
+        }
+      },
+      "insert_rental_dup_pk": {
+        "ok": false,
+        "error": {
+          "name": "Error",
+          "code": null,
+          "message": "UNIQUE constraint failed: rentals.renter_key_hash: SQLITE_CONSTRAINT (extended: SQLITE_CONSTRAINT_UNIQUE)"
+        }
+      },
+      "activation_claim_update": {
+        "ok": true,
+        "rows": [],
+        "rowsWritten": 2,
+        "rowsRead": 2,
+        "changes": 1
+      },
+      "activation_claim_update_again": {
+        "ok": true,
+        "rows": [],
+        "rowsWritten": 0,
+        "rowsRead": 1,
+        "changes": 0
+      },
+      "token_rotate_update": {
+        "ok": true,
+        "rows": [],
+        "rowsWritten": 2,
+        "rowsRead": 1,
+        "changes": 1
+      },
+      "token_rotate_no_match": {
+        "ok": true,
+        "rows": [],
+        "rowsWritten": 0,
+        "rowsRead": 0,
+        "changes": 0
+      },
+      "accounting_insert_new": {
+        "ok": true,
+        "rows": [],
+        "rowsWritten": 3,
+        "rowsRead": 1,
+        "changes": 1
+      },
+      "accounting_insert_ignored": {
+        "ok": true,
+        "rows": [],
+        "rowsWritten": 1,
+        "rowsRead": 1,
+        "changes": 0
+      },
+      "exec_begin": {
+        "ok": false,
+        "error": {
+          "name": "Error",
+          "code": null,
+          "message": "To execute a transaction, please use the state.storage.transaction() or state.storage.transactionSync() APIs instead of the SQL BEGIN TRANSACTION or SAVEPOINT statements. The JavaScript API is safer because it will automatically roll back on exceptions, and because it interacts correctly with Durable Objects' automatic atomic write coalescing."
+        }
+      },
+      "transactionSync_threw": {
+        "name": "Error",
+        "code": null,
+        "message": "rollback me"
+      },
+      "transactionSync_rolled_back": {
+        "ok": true,
+        "rows": [
+          {
+            "amount": "1"
+          }
+        ],
+        "rowsWritten": 0,
+        "rowsRead": 1
+      }
+    }
+  },
+  "outbound_do": [],
+  "bundle_fs": {
+    "outfile": "/home/orca/orca/workspaces/payg-agentic-rentals/medaka/spikes/cf0/dist/worker-fs.js",
+    "inputs": 194,
+    "externalImports": [
+      "buffer",
+      "cloudflare:workers",
+      "node:crypto",
+      "node:fs",
+      "node:fs/promises",
+      "node:os",
+      "node:path"
+    ],
+    "paymentsFiles": [
+      "apps/rental-mcp/src/payments/canonical.ts",
+      "apps/rental-mcp/src/payments/intent.ts",
+      "apps/rental-mcp/src/payments/algorand.ts",
+      "apps/rental-mcp/src/payments/evidence.ts",
+      "apps/rental-mcp/src/payments/journal.ts",
+      "apps/rental-mcp/src/payments/policy.ts",
+      "apps/rental-mcp/src/payments/signer.ts",
+      "apps/rental-mcp/src/payments/coordinator.ts",
+      "apps/rental-mcp/src/payments/keystore.ts",
+      "apps/rental-mcp/src/payments/keystore-backend.ts",
+      "apps/rental-mcp/src/payments/live-evidence.ts",
+      "apps/rental-mcp/src/payments/provider-submitter.ts",
+      "apps/rental-mcp/src/payments/submitter.ts",
+      "apps/rental-mcp/src/payments/unlock.ts",
+      "apps/rental-mcp/src/payments/index.ts"
+    ]
+  },
+  "fs_env": {
+    "status": 200,
+    "body": {
+      "instanceId": "3acd9cc72e27",
+      "typeofProcess": "object",
+      "pid": {
+        "ok": true,
+        "value": 1
+      },
+      "typeofPid": "number",
+      "hostname": {
+        "ok": true,
+        "value": "localhost"
+      },
+      "typeofKill": "function",
+      "killSelf0": {
+        "ok": false,
+        "error": {
+          "name": "Error",
+          "code": "ERR_METHOD_NOT_IMPLEMENTED",
+          "message": "The process.kill method is not implemented"
+        }
+      },
+      "killOther0": {
+        "ok": false,
+        "error": {
+          "name": "Error",
+          "code": "ERR_METHOD_NOT_IMPLEMENTED",
+          "message": "The process.kill method is not implemented"
+        }
+      },
+      "pidWritable": {
+        "ok": true,
+        "value": {
+          "before": 1,
+          "after": 777
+        }
+      },
+      "payer": "E5UT7TK6AZL32VSH7D3NIFS7E3ARTFEV4FMDDABBX4DLY3KP2NOFKITQII"
+    }
+  },
+  "fs_pay": {
+    "status": 500,
+    "body": {
+      "ok": false,
+      "instanceId": "3acd9cc72e27",
+      "error": {
+        "name": "Error",
+        "code": "PERSISTENCE_FAILED",
+        "message": "payment journal unavailable (SECRETS_INSECURE)"
+      }
+    }
+  },
+  "fs_record": {
+    "status": 500,
+    "body": {
+      "ok": false,
+      "instanceId": "3acd9cc72e27",
+      "error": {
+        "name": "Error",
+        "code": "SECRETS_INSECURE",
+        "message": "secrets directory must be 0700"
+      }
+    }
+  },
+  "outbound_fs": [],
+  "q2_node_reference": {
+    "token_rotate_changes": 1,
+    "accounting_new_changes": 1,
+    "accounting_ignored_changes": 0,
+    "dup_pk_message": "UNIQUE constraint failed: rentals.rental_id"
+  }
+}
