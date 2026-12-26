@@ -9,13 +9,15 @@
 // Secrets at rest (C3-P2-3): component renterKeys, component access tokens, the withheld customer
 // token and the MOCK payer key are sealed with AES-256-GCM (secrets.ts) under a key from a 0600
 // key file. The DB file (and -wal/-shm) is created 0600 and refused when group/other-accessible.
+//
+// Storage goes through the provider's storage port (`SqlPort`, Task 015 CF-1); on Node it is
+// `NodeSqlPort` (node:sqlite, same PRAGMAs and BEGIN IMMEDIATE as before).
 import { chmodSync, existsSync } from "node:fs";
-import { DatabaseSync } from "node:sqlite";
 import { type CompositeRental, TERMINAL_COMPOSITE_STATES } from "@payg/rental-domain";
-import { immediate } from "@payg/rental-server";
+import { immediate, NodeSqlPort, readSchemaVersion, type SqlPort, writeSchemaVersion } from "@payg/rental-server";
 import { assertPrivateFile, createPrivateFile, loadOrCreateKeyFile, SecretBox } from "./secrets.ts";
 
-export type Db = DatabaseSync;
+export type Db = SqlPort;
 
 type BoundCols = "boundRefHash" | "boundManifestId" | "boundMaterialHash" | "boundNestedManifestHash" | "boundQuote";
 
@@ -127,6 +129,26 @@ CREATE TABLE IF NOT EXISTS mock_payer (
 );
 `;
 
+/** Current composite schema version recorded in `_schema` (v1 = SCHEMA plus the column additions below). */
+export const COMPOSITE_SCHEMA_VERSION = 1;
+
+/**
+ * Create the composite schema and apply the additive column migrations on any storage port.
+ * The column checks are idempotent and run on every open, as before CF-1; `PRAGMA table_info` is
+ * allowed on DO SQLite (CF-0 Q2). The version is recorded in `_schema`.
+ */
+export function initCompositeSchema(db: Db): void {
+  db.exec(SCHEMA);
+  const cols = (db.prepare("PRAGMA table_info(composite_rentals)").all() as { name: string }[]).map((c) => c.name);
+  if (!cols.includes("acquire_deadline")) db.exec("ALTER TABLE composite_rentals ADD COLUMN acquire_deadline INTEGER");
+  const linkCols = (db.prepare("PRAGMA table_info(component_links)").all() as { name: string }[]).map((c) => c.name);
+  if (!linkCols.includes("bound_ref_hash")) db.exec("ALTER TABLE component_links ADD COLUMN bound_ref_hash TEXT");
+  if (!linkCols.includes("bound_manifest_id")) db.exec("ALTER TABLE component_links ADD COLUMN bound_manifest_id TEXT");
+  for (const c of ["bound_material_hash", "bound_nested_manifest_hash", "bound_quote"])
+    if (!linkCols.includes(c)) db.exec(`ALTER TABLE component_links ADD COLUMN ${c} TEXT`);
+  if (readSchemaVersion(db) < COMPOSITE_SCHEMA_VERSION) db.transaction(() => writeSchemaVersion(db, COMPOSITE_SCHEMA_VERSION));
+}
+
 export interface RentalMeta {
   rentalId: string;
   resourceId: string;
@@ -236,18 +258,8 @@ export class CompositeStore {
       createPrivateFile(path);
     }
     this.box = new SecretBox(opts.secretsKey ?? loadOrCreateKeyFile(opts.secretsKeyFile ?? `${path}.key`));
-    this.db = new DatabaseSync(path);
-    this.db.exec("PRAGMA journal_mode = WAL");
-    this.db.exec("PRAGMA busy_timeout = 5000");
-    this.db.exec("PRAGMA foreign_keys = ON");
-    this.db.exec(SCHEMA);
-    const cols = (this.db.prepare("PRAGMA table_info(composite_rentals)").all() as { name: string }[]).map((c) => c.name);
-    if (!cols.includes("acquire_deadline")) this.db.exec("ALTER TABLE composite_rentals ADD COLUMN acquire_deadline INTEGER");
-    const linkCols = (this.db.prepare("PRAGMA table_info(component_links)").all() as { name: string }[]).map((c) => c.name);
-    if (!linkCols.includes("bound_ref_hash")) this.db.exec("ALTER TABLE component_links ADD COLUMN bound_ref_hash TEXT");
-    if (!linkCols.includes("bound_manifest_id")) this.db.exec("ALTER TABLE component_links ADD COLUMN bound_manifest_id TEXT");
-    for (const c of ["bound_material_hash", "bound_nested_manifest_hash", "bound_quote"])
-      if (!linkCols.includes(c)) this.db.exec(`ALTER TABLE component_links ADD COLUMN ${c} TEXT`);
+    this.db = new NodeSqlPort(path);
+    initCompositeSchema(this.db);
     if (onDisk) for (const f of [`${path}-wal`, `${path}-shm`]) if (existsSync(f)) chmodSync(f, 0o600);
     this.sealLegacyPlaintext();
   }
@@ -425,6 +437,13 @@ export class CompositeStore {
         .run(rec.state, JSON.stringify(rec), this.now(), rec.rentalId);
       if (event) this.event(rec.rentalId, event, { state: rec.state, ...detail });
     });
+  }
+
+  /** Persist the domain record and state with an explicit timestamp, no event (call inside `tx`). */
+  writeRecord(rentalId: string, rec: CompositeRental, updatedAt: number) {
+    this.db
+      .prepare("UPDATE composite_rentals SET record_json = ?, state = ?, updated_at = ? WHERE rental_id = ?")
+      .run(JSON.stringify(rec), rec.state, updatedAt, rentalId);
   }
 
   updateLink(
