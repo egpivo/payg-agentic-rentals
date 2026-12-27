@@ -1,5 +1,31 @@
 # Demo video (Task 013)
 
+## Submission video: owner hands-on cut (chosen 2026-12-27)
+
+**Main part: MOCK settlement, nothing is sent to a blockchain. Last 16 s: one real Algorand TestNet transaction, shown on a public explorer.**
+
+The owner operated Claude Code personally, using the `payg-rentals` plugin, with the PAYG console open beside it on local provider processes. It was recorded on the owner's Mac on 2026-12-25 as two screen recordings. Nothing was scripted by a recorder, and no scene was checked automatically during recording.
+
+Scenes, in order:
+1. Setup, sped up: `payg:up` starts PAYG locally in MOCK mode, the console opens, and Claude Code connects.
+2. One request: a media campaign for a product launch. PAYG offers one package built from other rentals (event package with venue, AV and livestream, plus ads).
+3. Reserve and spending-policy check. Every tool call waits for the user's approval.
+4. Activation pays 0.2 USDC in MOCK settlement. The console shows one rental and 6 providers: 2 composite, 4 independent.
+5. Use: unlock the venue, power on AV, start the stream, publish the ad. All four succeed. The console does not record operations yet, so the tool responses are shown in the agent panel.
+6. Release: every layer ENDED, all 5 release obligations done, each with recorded evidence.
+7. TestNet clip (16 s): the payment of the one real single-provider TestNet rental from 2026-12-26 (0.05 TestNet USDC, fee 0 sponsored by the facilitator, block 70587431), then the provider account holding 0.05 USDC. Both are pages of the public Lora explorer, captured with a headless browser on 2026-12-27. Transaction ids and evidence: `docs/operations/evidence/e1/README.md`.
+
+This cut does **not** show a provider outage and recovery. That scene is in the automated Take 5 recording below and in the tests listed in `docs/demo/EVIDENCE.md`.
+
+Edits (local one-off ffmpeg scripts, not repository tooling):
+- Recording 1, 0:00–1:03 (setup and waiting): played 6× faster. 1:03–2:36: real time.
+- Recording 2: real time, appended. The last frame is held 3 s.
+- Narration: **AI-generated voice (MiniMax `speech-02-hd`, `English_Trustworthy_Man`)**. Only the narration text was sent to MiniMax.
+- TestNet clip appended: title card, explorer pages with a slow zoom, and a caption bar.
+- Total length 2:57, 1920×1206, 30 fps.
+
+## Earlier: Take 5 automated recording (not the submission video)
+
 **MOCK settlement: nothing is sent to a blockchain.**
 
 The video shows a real Claude Code session using the `payg-rentals` plugin. The PAYG dashboard runs beside it on real local provider processes (127.0.0.1). Both panels are recorded live in one run and placed side by side at 1920×1080, 30 fps.

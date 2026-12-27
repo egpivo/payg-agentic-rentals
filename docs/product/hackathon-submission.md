@@ -19,16 +19,15 @@ x402 lets agents pay for a single HTTP request. Much of what an agent needs is *
 - **Verifiable lifecycle.** Every step has a state you can check. When something cannot be confirmed, PAYG says UNKNOWN, STALE or PARTIAL, never ACTIVE.
 
 ## What the video shows
-A real Claude Code session and the live dashboard, recorded in one continuous run. Only the agent's thinking time is shortened, and the edit list is in `docs/demo/video/payg-demo-edits.json`:
-1. Discover the package.
-2. Reserve and activate it.
-3. Show the MOCK payment evidence.
-4. Start the livestream.
-5. The livestream provider goes down: PAYG shows UNKNOWN / PARTIAL.
-6. The provider is restored: every layer is LIVE / COMPLETE again.
-7. Release: every layer is ENDED and every release obligation is done.
+The owner operating Claude Code personally, with the PAYG console beside it, in MOCK mode. Setup is sped up; the rest is real time. The narration is an AI voice (MiniMax). Details and the edit list: `docs/demo/video/README.md`.
+1. Ask for a media campaign; PAYG offers one package built from other rentals.
+2. Reserve it and pass the spending-policy check.
+3. Activate and pay 0.2 USDC (MOCK). The console shows 6 providers: 2 composite, 4 independent.
+4. Use it: unlock the venue, power on AV, start the stream, publish the ad.
+5. Release: every layer ENDED, every release obligation done.
+6. Last 16 s: the one real TestNet rental payment on a public explorer (0.05 USDC, fee sponsored).
 
-Every scene was checked automatically against the dashboard API during recording.
+Provider outage and recovery (UNKNOWN / PARTIAL, then COMPLETE) is not in this video. It is shown in an earlier automated recording (Take 5) and covered by tests: `docs/demo/EVIDENCE.md`.
 
 ## How it is built
 - TypeScript monorepo:
@@ -41,7 +40,7 @@ Every scene was checked automatically against the dashboard API during recording
 ## Honest status
 - **Settlement in the demo is simulated (MOCK)** by a local x402 mock facilitator. Nothing in the demo touches a blockchain.
 - Our Phase 0 spike settled two real 0.01 USDC transfers over x402 on Algorand TestNet. That spike code is outside this repository, and those transfers were not part of a rental.
-- **One real rental has run on Algorand TestNet** (2026-12-26), outside the video: a single-provider rental through the same PAYG MCP tools, reserve → pay → activate → use → release. Payment: 0.05 TestNet USDC, fees sponsored by the facilitator, tx [`5EZLVJU5…7LWQ`](https://lora.algokit.io/testnet/transaction/5EZLVJU5ZGNXSWNWPM276ETQ2LTLRXBRXT4SUIQIIKHKVKQX7LWQ). PAYG labels it `testnet` after the indexer confirms it on chain. Keys stayed in encrypted keystores on the owner's machine.
+- **One real rental has run on Algorand TestNet** (2026-12-26), shown in the last 16 s of the video: a single-provider rental through the same PAYG MCP tools, reserve → pay → activate → use → release. Payment: 0.05 TestNet USDC, fees sponsored by the facilitator, tx [`5EZLVJU5…7LWQ`](https://lora.algokit.io/testnet/transaction/5EZLVJU5ZGNXSWNWPM276ETQ2LTLRXBRXT4SUIQIIKHKVKQX7LWQ). PAYG labels it `testnet` after the indexer confirms it on chain. Keys stayed in encrypted keystores on the owner's machine.
 - **Judging criterion "proof of transactions on TestNet or MainNet":** met for one single-provider rental (above). Recursive packages, failure recovery and refunds have run only in MOCK. Nothing has run on MainNet and nothing is deployed.
 - Not available: renewal by agents, refund settlement (refunds are recorded as owed, not paid), and real third-party providers. Every demo provider is simulated.
 
