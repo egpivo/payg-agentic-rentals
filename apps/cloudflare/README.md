@@ -1,12 +1,12 @@
-# apps/cloudflare: PAYG on Cloudflare Workers (Task 015, CF-2 and CF-3)
+# apps/cloudflare: PAYG on Cloudflare Workers (Task 015, CF-2 to CF-4)
 
-Status: **CF-3, local Miniflare only. MOCK only.** No deploy, no `wrangler login`/`deploy`, no
+Status: **CF-4, local Miniflare only. MOCK only.** No deploy, no `wrangler login`/`deploy`, no
 Cloudflare account, no remote bindings. Design: `docs/product/task-015-cloudflare-design.md` (§1.6,
-§2, §5.2 CF-2/CF-3). CF-0 evidence: `spikes/cf0/REPORT.md`.
+§2, §3, §5.2 CF-2/CF-3/CF-4). CF-0 evidence: `spikes/cf0/REPORT.md`.
 
 The Node + stdio runtime is still the reference runtime (D-14). This directory adds Workers scripts
-for the provider side of the topology: primitives (CF-2) and recursive composites (CF-3). It does
-not change how the Node runtime behaves.
+for the provider side of the topology: primitives (CF-2) and recursive composites (CF-3), and the
+remote MCP server for renters (CF-4). It does not change how the Node runtime behaves.
 
 ## Scripts (D-4(b): one script per role)
 
@@ -60,8 +60,27 @@ bundles come from `src/build.ts` (esbuild, as in CF-0).
   its last verified `catalog_snapshot`. Without a snapshot it answers a retryable 503
   `CATALOG_UNAVAILABLE` and retries from its alarm.
 
-Not here (later phases): `RenterDO`, remote MCP, OAuth, the persistent renter MOCK key and the D-2
-condition tests are CF-4. The dashboard is CF-5. Deploying is CF-6, which is not authorized.
+## Remote MCP (CF-4)
+
+Built separately from the role scripts (`buildMcpWorkers`, `wrangler/mcp/`), because it is the only
+bundle that carries the payment core:
+
+- `payg-mcp` (`src/mcp/mcp-worker.ts`): Streamable HTTP MCP at `/mcp` behind
+  `@cloudflare/workers-oauth-provider` (OAuth 2.1 + PKCE, dynamic client registration, protected
+  resource metadata). Scopes `rentals:read` and `rentals:reserve`; the consent page records a profile
+  (`demo` or `readonly`). `POST /mcp/reset` destroys the caller's renter (D-2 condition 2(d)).
+  - `McpSessionDO`: MCP transport session only (session id, renter, capability). No payment code.
+  - `RenterDO` (one per `<tenant>/<profile>`): the tool layer and the MOCK payment runtime, built
+    once per instance: the unchanged payment core, a persistent MOCK key sealed with a per-renter
+    HKDF key from `RENTER_SEAL_SECRET`, the journal and evidence in DO SQLite (`do-protected-file.ts`),
+    a fixed policy for Composite A, and outbound only via the router (`tenantConfinedFetch`).
+- `payg-stub-idp` (`src/mcp/stub-idp-worker.ts`): a local-only upstream identity provider with fixed
+  users, for tests. Never deployed.
+
+At bundle time `payments/index.ts` is replaced by `src/mcp/payments-mock.ts` and `payments/keystore.ts`
+by `src/mcp/keystore-constants.ts` (CF-0 F-2), so no keystore, unlock or live code is in the bundle.
+
+Not here (later phases): the dashboard is CF-5. Deploying is CF-6, which is not authorized.
 
 ## Tests (`node:test` + Miniflare, D-9(a))
 
@@ -90,10 +109,22 @@ CF-3:
 - `cf3-units.test.ts` and `cf3-wrangler-config.test.ts`: the topology mapping, the composite keys,
   the second-port version table, and that the generated files are up to date.
 
+CF-4:
+
+- `cf4-remote-mcp.test.ts`: OAuth discovery, registration, PKCE, consent with the stub IdP, scopes
+  and profiles, session handling, and the full MOCK lifecycle through remote MCP.
+- `cf4-renter-identity.test.ts`: the payer survives eviction (and an ephemeral key would not),
+  `RECOVERING` until recovery, drill B and drill A through MCP.
+- `cf4-d2-conditions.test.ts`: every D-2 condition (§3.6): MOCK-only refusals, key sealing and
+  destruction on reset and idle deletion, redaction, one coordinator per renter.
+- `cf4-bundle-scan.test.ts` and `cf4-units.test.ts`: what the payg-mcp bundle may contain, the sealed
+  key, the bundle-time substitutes, scopes, and the `wrangler/mcp` files.
+
 Test-only code is compiled only into the Miniflare test build (`__PAYG_TEST_BUILD__`). That covers
-`dumpTables()`, the alarm state, `ctx.abort()` resets, the provider "down" switch, the settle hold
-and the composite fetch probe. `test/fixtures/*harness-worker.ts` are test-only Workers that stand in
-for the CF-4 callers.
+`dumpTables()`, the alarm state, `ctx.abort()` resets, the provider "down" switch, the settle and sign
+holds, and the composite fetch probe. `test/fixtures/*harness-worker.ts` are test-only Workers that stand in
+for external callers (MCP client, browser). CF-4 adds the ephemeral-key negative control and the
+renter debug RPC.
 
 ## Local wrangler (manual, optional)
 
