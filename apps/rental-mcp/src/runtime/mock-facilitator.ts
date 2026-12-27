@@ -9,32 +9,16 @@
 // Ed25519 signature by its sender, paying exactly the required asset/amount to the required payTo.
 // Settle is idempotent per txId (a repeated settle returns the original evidence and is counted).
 // Evidence is deterministic: rounds are assigned sequentially from MOCK_FIRST_ROUND in settle order.
-import { createHash } from "node:crypto";
+// The payment check and the mock constants live in mock-facilitator-core.ts (Task 015 CF-2), shared
+// with the Workers MockFacilitatorDO; this module keeps the loopback HTTP server, unchanged.
 import { appendFileSync } from "node:fs";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
-import { decodeSignedTransaction } from "@algorandfoundation/algokit-utils/transact";
 import { isValidAlgorandAddress } from "../config.ts";
-import { verifyAlgorandSignature } from "../payments/index.ts";
-import { MOCK_NETWORK } from "./mock-runtime.ts";
-import { MOCK_GENESIS_HASH_B64 } from "./mock-signing.ts";
+import { MOCK_GENESIS_HASH_B64, MOCK_NETWORK } from "./mock-constants.ts";
+import { checkPayment, MOCK_FEE_PAYER, MOCK_FIRST_ROUND, type MockSettlement } from "./mock-facilitator-core.ts";
 
-/** Fee payer advertised in /supported (random-derived address; no key exists for it here). */
-export const MOCK_FEE_PAYER = "ZMFK2OI7ZBD2U27ISERZC4S6LKM6WMFJPZQ4MYNJDZ2VNBNMBA67RA22AA";
-export const MOCK_FIRST_ROUND = 2_000_000;
-
-export interface MockSettlement {
-  seq: number;
-  txId: string;
-  payer: string;
-  receiver: string;
-  assetId: string;
-  amount: string;
-  confirmedRound: number;
-  roundTime: number;
-  /** sha256 of the base64 signed payment transaction exactly as received (byte-identity evidence). */
-  signedTxnSha256: string;
-}
+export { MOCK_FEE_PAYER, MOCK_FIRST_ROUND, type MockSettlement };
 
 export interface MockFacilitatorOptions {
   /** Port on 127.0.0.1 (0 = any free port). The host is never configurable. */
@@ -50,46 +34,6 @@ export interface MockFacilitatorOptions {
    */
   holdSettle?: boolean;
   onHeld?: (txId: string) => void;
-}
-
-type Check = { ok: true; s: Omit<MockSettlement, "seq" | "confirmedRound" | "roundTime"> } | { ok: false; reason: string };
-
-function checkPayment(body: any): Check {
-  const p = body?.paymentPayload;
-  const req = body?.paymentRequirements;
-  const inner = p?.payload;
-  if (!p || !req || !inner || !Array.isArray(inner.paymentGroup)) return { ok: false, reason: "invalid_payload" };
-  if (p.x402Version !== 2 || req.network !== MOCK_NETWORK || p.accepted?.network !== MOCK_NETWORK)
-    return { ok: false, reason: "invalid_network" };
-  const i = inner.paymentIndex;
-  if (!Number.isInteger(i) || i < 0 || i >= inner.paymentGroup.length) return { ok: false, reason: "invalid_payload" };
-  let s: ReturnType<typeof decodeSignedTransaction>;
-  try {
-    s = decodeSignedTransaction(new Uint8Array(Buffer.from(String(inner.paymentGroup[i]), "base64")));
-  } catch {
-    return { ok: false, reason: "invalid_transaction" };
-  }
-  const t = s.txn;
-  if (s.sig?.length !== 64 || s.msig || s.lsig || s.authAddress) return { ok: false, reason: "invalid_signature_form" };
-  if (!t.genesisHash || Buffer.from(t.genesisHash).toString("base64") !== MOCK_GENESIS_HASH_B64)
-    return { ok: false, reason: "invalid_network" };
-  const at = t.assetTransfer;
-  if (t.type !== "axfer" || !at || t.rekeyTo || at.closeRemainderTo || at.assetSender) return { ok: false, reason: "invalid_transaction" };
-  if (!verifyAlgorandSignature(t, s.sig as Uint8Array)) return { ok: false, reason: "invalid_signature" };
-  if (at.receiver.toString() !== req.payTo) return { ok: false, reason: "wrong_receiver" };
-  if (at.assetId.toString() !== String(req.asset)) return { ok: false, reason: "wrong_asset" };
-  if (at.amount.toString() !== String(req.amount)) return { ok: false, reason: "wrong_amount" };
-  return {
-    ok: true,
-    s: {
-      signedTxnSha256: createHash("sha256").update(String(inner.paymentGroup[i])).digest("hex"),
-      txId: t.txId(),
-      payer: t.sender.toString(),
-      receiver: at.receiver.toString(),
-      assetId: at.assetId.toString(),
-      amount: at.amount.toString(),
-    },
-  };
 }
 
 const readJson = (req: IncomingMessage) =>

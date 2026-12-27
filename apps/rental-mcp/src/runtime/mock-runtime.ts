@@ -19,10 +19,11 @@ import {
   X402ProviderSubmitter,
 } from "../payments/index.ts";
 import type { SecretsStore } from "../secrets-store.ts";
+import { MOCK_NETWORK } from "./mock-constants.ts";
 import { EphemeralMockSigningBackend, MockChainParams } from "./mock-signing.ts";
 
-/** CAIP-2 id of Algorand TestNet: the identifier the mock provider stack pins. Nothing is sent to it. */
-export const MOCK_NETWORK = "algorand:SGO1GKSzyE7IEPItTxCByw9x8FmnrCDe";
+/** CAIP-2 id of Algorand TestNet (defined in mock-constants.ts, Task 015 CF-2; re-exported unchanged). */
+export { MOCK_NETWORK };
 
 export function createMockPaymentRuntime(cfg: McpConfig, store: SecretsStore, log: Logger, redactor: Redactor) {
   if (cfg.paymentMode !== "mock") throw new Error("mock payment runtime requires PAYG_PAYMENT_MODE=mock");

@@ -15,7 +15,13 @@ export {
   parseProviderConfig,
   providerConfigSchema,
 } from "./provider-config.ts";
-export { createProviderInstance, type InstanceDeps, type InstanceSettings } from "./provider-instance.ts";
+export {
+  createProviderInstance,
+  type InstanceDeps,
+  type InstanceSettings,
+  type InstanceWiring,
+  wireProviderInstance,
+} from "./provider-instance.ts";
 export { Reconciler } from "./reconciler.ts";
 export {
   isValidRenterKey,

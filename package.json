@@ -36,6 +36,8 @@
     "@biomejs/biome": "2.6.11",
     "@types/node": "22.20.8",
     "@x402/fetch": "2.34.0",
+    "esbuild": "0.28.2",
+    "miniflare": "5.20261217.1",
     "playwright": "1.66.1",
     "tsx": "4.23.16",
     "typescript": "5.9.3"
