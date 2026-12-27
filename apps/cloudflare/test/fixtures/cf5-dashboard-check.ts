@@ -250,6 +250,13 @@ export async function runCfDashboardCheck(opts: { label: string; screenshotsDir?
       assert.deepEqual(normalize(viaApi), normalize(viaMcp), `${path} equals ${tool}`);
     }
     add("d1.api_equals_mcp", { routes: pairs.map((p) => `${p[0]} == ${p[1]}`) });
+    // D4 on the HTTP level: the hosted runtime's confirmed MOCK payment (persistent MOCK key, CF-4) is
+    // labeled "mock" by the read model, like the Node runtime's ephemeral key.
+    const pay0 = (await api(`/api/rentals/${rentalId}/payments`)).body.data;
+    assert.deepEqual(
+      pay0.customer.map((c: any) => [c.state, c.settlement]),
+      [["confirmed", "mock"]],
+    );
 
     // ---------------------------------------------------------------- D5 over the API (repeated reads)
     const before = await sideEffects(cf, T, RENTER, rentalId);
