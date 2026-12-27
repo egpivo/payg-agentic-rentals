@@ -11,7 +11,7 @@
 // Evidence is deterministic: rounds are assigned sequentially from MOCK_FIRST_ROUND in settle order.
 // The payment check and the mock constants live in mock-facilitator-core.ts (Task 015 CF-2), shared
 // with the Workers MockFacilitatorDO; this module keeps the loopback HTTP server, unchanged.
-import { appendFileSync } from "node:fs";
+import { appendFileSync, existsSync, readFileSync } from "node:fs";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { isValidAlgorandAddress } from "../config.ts";
@@ -25,6 +25,13 @@ export interface MockFacilitatorOptions {
   port: number;
   /** Optional append-only JSONL file with every verify/settle decision. */
   evidenceFile?: string;
+  /**
+   * Task 015 CF-6a (persistent demo): rebuild the in-memory mock ledger from `evidenceFile` before
+   * listening, so a restarted facilitator still answers indexer lookups for MOCK payments it settled
+   * earlier. Only first-time successful settle records are replayed, in file order (same sequence and
+   * rounds). A torn line (crash during append) is skipped. Nothing is ever settled anywhere.
+   */
+  restoreFromEvidence?: boolean;
   nowSec?: () => number;
   /**
    * TEST/DRILL ONLY: hold every first-time settle until POST /_mock/release-settle. `onHeld` is
@@ -70,6 +77,24 @@ export async function startMockFacilitator(opts: MockFacilitatorOptions) {
     if (opts.evidenceFile) appendFileSync(opts.evidenceFile, `${JSON.stringify({ kind, at: nowSec(), ...entry })}\n`, { mode: 0o600 });
   };
   const round = () => MOCK_FIRST_ROUND + ledger.size;
+  let restored = 0;
+  let skipped = 0;
+  if (opts.restoreFromEvidence && opts.evidenceFile && existsSync(opts.evidenceFile)) {
+    for (const line of readFileSync(opts.evidenceFile, "utf8").split("\n")) {
+      if (!line.trim()) continue;
+      let e: any;
+      try {
+        e = JSON.parse(line);
+      } catch {
+        skipped++;
+        continue;
+      }
+      const s = e?.settlement;
+      if (e?.kind !== "settle" || e.success !== true || e.replay || !s || typeof s.txId !== "string" || ledger.has(s.txId)) continue;
+      ledger.set(s.txId, s as MockSettlement);
+      restored++;
+    }
+  }
   const held: (() => void)[] = [];
   /** Task 010.2 drills: number of upcoming first-time settles to hold (armed via POST /_mock/hold-next-settle). */
   let holdNext = 0;
@@ -174,6 +199,7 @@ export async function startMockFacilitator(opts: MockFacilitatorOptions) {
   const { port } = server.address() as AddressInfo;
   return {
     url: `http://127.0.0.1:${port}`,
+    restored: { settlements: restored, skippedLines: skipped },
     ledger,
     audit,
     close: () =>
