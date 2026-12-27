@@ -247,11 +247,24 @@ export interface Loaded {
 export class CompositeStore {
   readonly db: Db;
   private readonly box: SecretBox;
+  /**
+   * `path`: a SQLite file (Node; created 0600, key file next to it unless `secretsKey` is given), or
+   * (Task 015 CF-3) an already opened storage port, e.g. the Workers `CompositeDO`'s Durable Object
+   * port. A port has no file and no key file, so `secretsKey` is required with it.
+   */
   constructor(
-    path: string,
+    path: string | SqlPort,
     private readonly now: () => number,
     opts: StoreOptions = {},
   ) {
+    if (typeof path !== "string") {
+      if (!opts.secretsKey) throw new Error("CompositeStore on a storage port requires secretsKey");
+      this.box = new SecretBox(opts.secretsKey);
+      this.db = path;
+      initCompositeSchema(this.db);
+      this.sealLegacyPlaintext();
+      return;
+    }
     const onDisk = path !== ":memory:" && !path.startsWith("file:");
     if (onDisk) {
       for (const f of [path, `${path}-wal`, `${path}-shm`]) assertPrivateFile(f);
