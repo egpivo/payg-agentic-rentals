@@ -5,6 +5,7 @@ Draft for the AlgoBharat Regional Hackathons, Agentic Commerce (x402 & Agentic P
 - **Repository:** https://github.com/egpivo/payg-agentic-rentals (*becomes public after owner approval*)
 - **Demo video (3 min):** *TBD, YouTube link*
 - **Evidence index:** `docs/demo/EVIDENCE.md`
+- **TestNet rental evidence:** `docs/operations/evidence/e1/README.md`
 
 ## One line
 **Renting is a lifecycle, not a payment.** PAYG lets an AI agent rent a resource, pay for it, use it, and give it back as one managed lifecycle, even when the resource is a bundle of other rentals.
@@ -40,8 +41,8 @@ Every scene was checked automatically against the dashboard API during recording
 ## Honest status
 - **Settlement in the demo is simulated (MOCK)** by a local x402 mock facilitator. Nothing in the demo touches a blockchain.
 - Our Phase 0 spike settled two real 0.01 USDC transfers over x402 on Algorand TestNet. That spike code is outside this repository, and those transfers were not part of a rental.
-- The live TestNet signing path is built and tested offline only. **No PAYG rental lifecycle has run on TestNet or MainNet, and nothing is deployed.**
-- **Judging criterion "proof of transactions on TestNet or MainNet":** not met for a rental. Only the two Phase 0 transfers exist.
+- **One real rental has run on Algorand TestNet** (2026-12-26), outside the video: a single-provider rental through the same PAYG MCP tools, reserve → pay → activate → use → release. Payment: 0.05 TestNet USDC, fees sponsored by the facilitator, tx [`5EZLVJU5…7LWQ`](https://lora.algokit.io/testnet/transaction/5EZLVJU5ZGNXSWNWPM276ETQ2LTLRXBRXT4SUIQIIKHKVKQX7LWQ). PAYG labels it `testnet` after the indexer confirms it on chain. Keys stayed in encrypted keystores on the owner's machine.
+- **Judging criterion "proof of transactions on TestNet or MainNet":** met for one single-provider rental (above). Recursive packages, failure recovery and refunds have run only in MOCK. Nothing has run on MainNet and nothing is deployed.
 - Not available: renewal by agents, refund settlement (refunds are recorded as owed, not paid), and real third-party providers. Every demo provider is simulated.
 
 ## Try it

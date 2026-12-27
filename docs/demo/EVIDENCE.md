@@ -1,6 +1,6 @@
 # Evidence index
 
-Each product claim, with how to reproduce it and the recorded artifact. **All rental evidence is MOCK settlement**: the payments are simulated by a local mock facilitator, and nothing is sent to a blockchain. Commands assume `npm ci` has been run in a clone of this repository. Node ≥ 22.13 is required.
+Each product claim, with how to reproduce it and the recorded artifact. **All rental evidence is MOCK settlement unless the row says TestNet**: MOCK payments are simulated by a local mock facilitator, and nothing is sent to a blockchain. Commands assume `npm ci` has been run in a clone of this repository. Node ≥ 22.13 is required.
 
 ## The video
 
@@ -26,6 +26,7 @@ Each product claim, with how to reproduce it and the recorded artifact. **All re
 | Claude Code and Codex drive the same lifecycle and see the same state as the dashboard | `PAYG_RECORD_REAL_AGENTS=1 npm run demo:agent` | `apps/e2e/test/p1c-integration.test.ts` (C1–C6a) | [agent/README.md](agent/README.md) | Real LLM sessions, MOCK payment |
 | The dashboard is read-only and shows the agent's state | `npm run demo:dashboard` | `apps/e2e/test/p1b-dashboard.test.ts` | [dashboard/](dashboard/) | MOCK |
 | x402 USDC payment on Algorand TestNet | — (Phase 0 spike; the code is outside this repo) | — | [../research/phase0-results.md](../research/phase0-results.md): 2 transfers | **TestNet, bare transfer, not a rental** |
+| Single-provider rental lifecycle with x402 USDC payment on Algorand TestNet | — (owner-operated, Gate E1; keys never in the agent) | — | [../operations/evidence/e1/README.md](../operations/evidence/e1/README.md): tx [`5EZLVJU5…`](https://lora.algokit.io/testnet/transaction/5EZLVJU5ZGNXSWNWPM276ETQ2LTLRXBRXT4SUIQIIKHKVKQX7LWQ) | **TestNet, real rental, 2026-12-26** |
 
 ## Payment and lifecycle states, as used in the evidence
 
@@ -39,7 +40,7 @@ Each product claim, with how to reproduce it and the recorded artifact. **All re
 | refund | Recorded as owed (REFUND_DUE) only. **Refund settlement is not implemented in the MOCK runtime.** |
 
 ## Not claimed
-- No rental lifecycle has been settled on TestNet or MainNet, and nothing is deployed.
+- One single-provider rental has been settled on TestNet (row above). Recursive packages, failure recovery and refunds are MOCK only. Nothing has run on MainNet, and nothing is deployed.
 - Agents cannot renew a rental.
 - Refunds are not settled.
 - No real third-party providers are connected.

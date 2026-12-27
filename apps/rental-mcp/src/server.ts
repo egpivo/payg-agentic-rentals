@@ -25,8 +25,9 @@ const id = z
   .max(128)
   .regex(/^[A-Za-z0-9_.:-]+$/);
 
-/** Task 011.0: the mode marker on every tool result (MOCK until Gate E1). */
-export const modeMarkerOf = (m: PaymentMode) => m.toUpperCase() as Uppercase<PaymentMode>;
+/** Task 011.0: the mode marker on every tool result. Task 014A: live is always Algorand TestNet. */
+export type ModeMarker = "MOCK" | "TESTNET";
+export const modeMarkerOf = (m: PaymentMode): ModeMarker => (m === "live" ? "TESTNET" : "MOCK");
 
 export const serverInstructions = (mode: string) =>
   mode === "MOCK"
@@ -37,7 +38,14 @@ export const serverInstructions = (mode: string) =>
       "and only the owner can change the policy. When you tell the user about a price, payment, settlement, evidence or " +
       'refund, say it is MOCK (simulated), e.g. "0.2 (MOCK)"; never present it as a real or on-chain payment. Explain ' +
       "states in plain words (the payg-rentals skill has the vocabulary) instead of pasting raw JSON."
-    : `PAYG rental MCP in ${mode} mode. Every result carries "mode":"${mode}".`;
+    : mode === "TESTNET"
+      ? "PAYG rental MCP in TESTNET mode. Payments are REAL transactions on the Algorand TestNet with TestNet USDC " +
+        "(test funds with no monetary value), signed with the owner's TestNet account (held by the operator, never by the agent) and gated by the owner's " +
+        'spending policy. Never MainNet. Every result carries "mode":"TESTNET". A payment counts as settled on TestNet ' +
+        'only when its settlement label is "testnet" (provider-confirmed AND independently found on the TestNet indexer); ' +
+        "anything else is pending or unverified. Say TestNet whenever you mention a payment, and never call it real money. " +
+        "Refunds are recorded obligations only; no refund is ever sent."
+      : `PAYG rental MCP in ${mode} mode. Every result carries "mode":"${mode}".`;
 
 // Task 011.0: errors the MCP SDK produces itself (input validation before the handler runs, unknown
 // or disabled tool, JSON-RPC errors) are the SDK's own results and carry NO mode marker. That is a

@@ -996,3 +996,95 @@ Owner decisions: D1 real Claude Code session alongside the dashboard; D2 make th
 - 2026-12-23: the owner approved Take 5, including the thinking-time cuts. Nothing uploaded or published; repository visibility unchanged; PR #37 not merged.
 
 - 2026-12-23: final cut. The owner chose an AI voice (MiniMax, China region API; voice English_Trustworthy_Man), disclosed on the closing card. Captions burned into a band below a 90%-scaled picture. Title card 14 s, closing card 16 s. Total 2:55. Only narration text was sent to MiniMax; the key was read from a 0600 file and not logged. Nothing uploaded or published.
+
+## 2026-12-23 — Task 014 Rental Operations Console (Draft PR)
+
+- Branch `feat/014-ops-console` from main `58da054`. Product presentation only.
+- **Scope.**
+  - Dashboard page reorganised into Overview / Rentals / Payments / Activity. Wording and counting moved to the new pure module `public/present.js`.
+  - The server gains one static file on the allow-list (`/present.js`).
+  - No read-model, API, MCP, payment-core or GuardedSigner change. Diff for `apps/rental-mcp/src/payments/`: 0.
+- **Tests.**
+  - `dashboard-check.ts` now asserts Gates D1–D7 against the real topology: data integrity against the read model, recursive tree, outage / recovery / OUTDATED, payment honesty, zero side effects over repeated navigation, unchanged security checks, and no horizontal overflow at 1920, 1440 and 1366 px.
+  - New unit test `dashboard-present.test.ts`: fixtures are validated by the read-model schemas. It covers pending, unknown and rejected payments and the refund stages, which the demo run never reaches.
+- **Screenshots.** The Phase 1B screenshots were replaced by nine 1920×1080 screenshots of the console. README and the Task 012 assessment now point at `2-rental-explorer.png`.
+- **Not displayed (not recorded by the runtime):** payer/payee addresses, outage and recovery times, release request time. Documented in `rental-visibility.md` §7.1.
+- MOCK only. No TestNet, MainNet, wallet, key, signing, transaction or deployment. Gate E1 not authorized. Not merged.
+- **PR #38 review follow-up (metric scope).**
+  - "Active rentals" is renamed "Agent active rentals" and tagged **Global** (from `list_rentals` `counts.active`).
+  - Every other metric is tagged **Selected rental**.
+  - The overview context line states the split.
+  - New unit test with three rentals (two active, one ended, the ended one selected): the global count stays 2 while the selected-rental metrics show the ended rental. The Playwright check asserts the scope of every tile.
+  - No API, RentalReader, payment-core or GuardedSigner change.
+
+## Task 014A — Phase A: TestNet vertical-slice wiring (offline only) — 2026-12-25
+
+Owner approval: open a Phase A Draft PR, offline tests only (Task 014.1 specification). **No live step was executed.** No keystore, wallet, passphrase or private key was created, read or used outside throwaway test keystores with random seeds that are never funded. No algod, indexer or facilitator was contacted (algod/indexer are a fetch stub; the facilitator and chain on the provider side are the existing test mocks). Gate E1 remains **unauthorized**.
+
+- **Gate E1 code lock.** `packages/rental-domain/src/gate-e1.ts`: `GATE_E1_ACK` derives from the SHA-256 of `docs/operations/testnet-live-procedure.md`; a test pins them together. MCP needs `PAYG_PAYMENT_MODE=live` + `PAYG_LIVE_ACK`; provider needs `PROVIDER_LIVE_SETTLEMENT=testnet` + `PROVIDER_LIVE_ACK`; `createProviderInstance` re-checks the ack. MainNet has no ack and is refused.
+- **MCP live wiring.** `config.ts` live branch (https algod/indexer, absolute keystore path, declared payer, fd or FIFO passphrase channel — the MCP speaks JSON-RPC on stdin, so there is no prompt); `runtime/live-runtime.ts` `createLivePaymentRuntime` (KeystoreSigningBackend behind the unchanged GuardedSigner/PaymentCoordinator, with `chainEvidence` and `signerAudit` wired); `main.ts` live branch (allow-list guard, unlock before serving, key locked on exit, TestNet identity + USDC readiness or exit 5); `network-guard.ts` `installAllowListGuard` (loopback + exact algod/indexer hosts).
+- **Provider.** `providerSettlementEndpoints` (primitive rental-server only; composites stay MOCK); startup refuses (exit 5) unless the chain identity is TestNet; chain-confirmation budget 10 × 2 s; Lora TestNet explorer links for chain evidence.
+- **Evidence honesty.** New settlement labels `testnet` / `testnet_pending`: `testnet` needs provider confirmation **and** an independent indexer observation by the reader. Live readers refuse non-TESTNET provider views. Mode marker `TESTNET`. Dashboard wording, banner and explorer links follow the mode; only Lora TestNet transaction URLs are linked. `mcp:journal` derives its marker from the records.
+- **Security-test change (flagged for owner review).** `testnet-signer.test.ts` "no MCP tool or server entrypoint exposes the keystore…" previously forbade any keystore reference in `main.ts`/`config.ts`/`runtime/*`. Phase A must wire the keystore there, so the scan now exempts exactly `main.ts` and `runtime/live-runtime.ts` and adds stricter checks: KeystoreSigningBackend constructed only in `live-runtime.ts`; unlock and the live runtime reachable only behind `cfg.live`; no env var named like a passphrase/seed/key anywhere in `apps/rental-mcp/src`; config carries no passphrase field. Tool-name and read-tool invariants are unchanged.
+- **Validation.** 674/674 tests; typecheck, lint, build; `npm audit` 0 vulnerabilities; `git diff --check` clean; `demo:e2e` and `demo:dashboard` (MOCK) PASS; `git diff origin/main -- apps/rental-mcp/src/payments/` empty. Real-binary refusals: live without ack → exit 4; with ack and no passphrase channel → exit 3, before any network.
+- **Owner review fix (PR #39, after `eed6a05`): Gate A2 scan restored.** The wholesale exemption is replaced by `apps/rental-mcp/test/source-scan.ts`, with rules applied to comment-stripped source.
+  - **`config.ts`** is back under explicit scan, as a narrow allow-list. Allowed: the `PAYG_KEYSTORE` / `PAYG_UNLOCK_FD` / `PAYG_UNLOCK_FIFO` env names, `keystorePath`, the `unlock` descriptor, the `UNLOCK_*` / `KEYSTORE_PATH_REQUIRED` codes, and the noun "keystore" in two messages. Its other `env.*` reads must be one of 15 named variables, and dynamic env access is refused. Secret terms are rejected anywhere in code or strings: passphrase, password, mnemonic, seed / seed phrase, private / secret / signing / raw key, key material, `signMessage`, `UnlockedKey`, `unlockKeystore`, `KeystoreSigningBackend`. Env names matching PASS / PWD / SEED / MNEMONIC / PRIVATE / SECRET / SIGNING / KEY / SK are rejected too. The one exemption is the URL check that rejects credentials (`u.username || u.password`). Two messages were reworded to drop "passphrase" and "signing key".
+  - **`main.ts` and `runtime/live-runtime.ts`** are no longer exempt. Each sensitive reference is pinned by an exact count. Seeds, mnemonics, private keys, `signMessage` and any env access are forbidden. `new KeystoreSigningBackend(` exists in exactly two places: `runtime/live-runtime.ts` (once) and the existing opt-in CLI `payments/live/optin-run.ts` (PR #10, unchanged). The unlock and the live runtime are reachable only inside `if (cfg.live)` / `cfg.live && key`. The mock runtime is built with `(cfg, store, log, redactor)` only, and refuses non-mock mode.
+  - **Other `runtime/*` files, `server.ts`, `read-tools.ts` and the dashboard entrypoint** keep the original strict no-keystore / no-unlock / no-passphrase scan. The tool-name and read-tool invariants are unchanged.
+  - **Negative fixtures:** 24 invalid config sources and 8 invalid wiring sources, all rejected. Mutation check on the real files: a passphrase env var, a `seedPhrase` field, a signing-key env var, a key passed to the mock runtime and a second backend construction each fail the suite. Validation: 677/677 tests.
+- **Owner follow-up (PR #39, after `3a5bc87`).** The owner approved the two-file `KeystoreSigningBackend` construction list (`runtime/live-runtime.ts` and the PR #10 opt-in CLI `payments/live/optin-run.ts`). The wiring scanner was then extended; test files only, no production code changed.
+  - **Forbidden in `main.ts` and `live-runtime.ts`:** `password`, `passwd`, `pwd`, raw key, key material and secret key.
+  - **Pinned by exact count:** every other `secret` identifier. This covers the existing journal secrets store (`SecretsStore`, `registerJournalSecrets`, `secrets`, `EXIT_SECRETS`).
+  - **`process` in the wiring files** may only be followed by `.exit`, `.on`, `.pid` or `.getuid`. Also refused: `["env"]`, `Reflect.get`, `globalThis`, `Object.entries(process)` and destructuring of `process`.
+  - **`config.ts`** may use `process.env` only as `loadConfig`'s default argument. This closes a gap the new fixtures found: `const { X } = process.env` bypassed the env allow-list.
+  - **Passphrase path:** `readPassphraseFromFd` stays allowed at its pinned count only.
+  - **Fixtures:** 19 new invalid wiring fixtures and 5 new invalid config fixtures are rejected. 11 mutations planted in the real files each failed the suite. Validation: 677/677 tests.
+- **Owner follow-up: PR #39 final documentation review (docs plus the pinned hash only).**
+  - **Changes:**
+    - The procedure example now uses a full absolute `PAYG_KEYSTORE` path, because MCP clients do not expand `~` and `config.ts` refuses relative paths.
+    - `payment-authorization.md`: the `live` row now describes ack-gated live mode, and the Task 014A section is renumbered §6h (it had duplicated §6g).
+    - The `local-runtime.md` and `README.md` live-mode wording now mention the ack and that the TestNet path has not been run.
+  - **New Gate E1 ack:** the procedure changed, so its pinned SHA-256 in `gate-e1.ts` is now `22d5bd4cb2fce45bd4bb364505dff3691c0ba670fea4e418ced07f391ef58527`, giving ack `gate-e1:testnet:22d5bd4cb2fce45b`. The previous ack (`…a6326a579e12b248`) no longer unlocks live mode.
+  - **Scanner limitation (owner note):** `apps/rental-mcp/test/source-scan.ts` is a regex-based static scanner, not a TypeScript AST analysis. With its exact counts, negative fixtures and mutation checks it guards against the listed misuses, but it does not prove every code path safe. Further hardening should use AST-based checks rather than more regexes.
+
+## Gate E1-pre — facilitator read-only verification — 2026-12-25
+
+- **Request:** one `GET https://facilitator.goplausible.xyz/supported` at 2026-12-25T12:24:56Z. HTTP 200, `application/json`, 1370 bytes, SHA-256 `f00f0e6e2cb0c6dfa45e2d1f6e3ceaac7c4fea70a46462125a0f68a77e8d9d8e`. The raw response is stored unmodified in `docs/operations/evidence/e1-pre/`.
+- **Verified:** Algorand TestNet network support (`algorand:SGO1GKSzyE7IEPItTxCByw9x8FmnrCDe`) and x402 v2 `exact`.
+- **Advertised only:** the fee payer `ZMFK2OI7…A22AA`, the same address as in Phase 0. Whether it actually pays fees is unverified until a real payment.
+- **Unverified:** USDC ASA 10458941 support, because `/supported` does not list assets.
+- **Verdict:** PASS against procedure step 0.2.
+- **Unchanged:** the live procedure, the Gate E1 ack (`gate-e1:testnet:22d5bd4cb2fce45b`), source code and configuration.
+- **Not done:** no wallet, keystore, key, funding, opt-in, signing or transaction. Gate E1 remains unauthorized.
+
+## Gate E1-1 — TestNet accounts and approved endpoints — 2026-12-26
+
+- **Operator machine:** the owner's Mac. Never the Orca dev container (`orca-lab`), which agents can read and which has GitHub access.
+- **Accounts (E1-1, owner-run, offline):** two new keystores created with `apps/rental-mcp/src/cli/keystore-create.ts` under `~/.payg-signer/` (directory 0700, files 0600, outside the repository). The owner typed each passphrase at the no-echo prompt in their own terminal; no agent saw a passphrase, key or keystore content.
+  - payer: `JJKAINRZUJIYXIONO6LQMR5OIP7ZHF7T5X2CVMVDBNMFCORKD3UWQXEXUA`
+  - provider: `YB4JVEWAP3ORR63VPKMG6WGGW6SJGKUE3SCAGB3PQDO3IRNLIBLIBSBIRQ`
+  - Both verified by an operator check (not in the repository) that printed only results: regular owner-only file, outside the repository, only the expected fields, no plaintext key fields, TestNet only, AES-256-GCM, scrypt 2^17, wrong passphrase refused, decrypts with the passphrase, decrypted key matches the address, key locked afterwards.
+  - A first payer keystore (`Y632XX7L…CCXU4`) was deleted by the owner before any funding. It holds nothing and is not used.
+  - The Phase 0 wallet was not used or read.
+- **Approved public TestNet endpoints (procedure precondition 5).** These are the only endpoints to configure for Gate E1:
+  - algod: `https://testnet-api.algonode.cloud`
+  - indexer: `https://testnet-idx.algonode.cloud`
+  - facilitator: `https://facilitator.goplausible.xyz`
+- **Not done:** no network call, funding, opt-in, signing or transaction. E1-2 (funding) and every later step need separate owner approval.
+- **Unchanged:** the live procedure, the Gate E1 ack (`gate-e1:testnet:22d5bd4cb2fce45b`), source code and configuration.
+
+## Gate E1-2 to E1-5 — first TestNet rental — 2026-12-26
+
+Owner-approved step by step (E1-2a, E1-3, E1-2b, E1-4, E1-4b, E1-5). Operator machine: the owner's Mac. The owner typed every passphrase in their own terminal (no-echo prompt, or a FIFO written with `read -rs`); no agent saw a passphrase, key or keystore content. Raw evidence: `docs/operations/evidence/e1/`.
+
+- **E1-2a funding (ALGO):** each account received 10 TestNet ALGO from the dispenser (the procedure said ≤ 0.2; test funds, recorded as a deviation).
+- **E1-3 USDC opt-in:** payer `V2U5RUPE3MVCXPH6CE34XTGNZIN5S3NO3NNCPYFKEKBNKRZ7UZHA` (round 70586929), provider `BGL2QFZLSMGP7IXMS7OHP7PWGF4EQRCDIGWA2SJNKGL4ENO4Q7PQ` (round 70586947), fee 1000 µALGO each. The CLI reported `unknown` about 2 s after submission although both confirmed within seconds; a re-run of the same command recovered the journaled attempt without re-signing. One provider attempt stopped before signing (wrong passphrase).
+- **E1-2b funding (USDC):** the Circle faucet sent 20 TestNet USDC to the payer (the procedure said ≤ 0.10; recorded as a deviation; the run itself spent 0.05).
+- **E1-4 rental:** provider (`rental-server`, `PROVIDER_LIVE_SETTLEMENT=testnet`) and device-sim on 127.0.0.1; the real `rental-mcp` in live mode, ack `gate-e1:testnet:22d5bd4cb2fce45b`, policy maxPerTx 50000, recipient = provider only, TestNet USDC only.
+  - Rental `rnt_eb7f1b4c-69fb-4f01-8931-d385b02ba76d`, `dev-scope-01`, 300 s: HELD → ACTIVE → `measure` → ENDED (released).
+  - Payment `5EZLVJU5ZGNXSWNWPM276ETQ2LTLRXBRXT4SUIQIIKHKVKQX7LWQ`: 0.05 USDC payer → provider, **fee 0**, confirmed round 70587431, group `NjTvdH+eZRnUVBNoz2lSgeQS8399Gj46cDpCe1WvNhM=`, firstValid/lastValid 70587429/70587441. Journal `proposed → authorized → signed → submitted → confirmed`, one signature, one submission.
+  - **Verified now (open after E1-pre):** facilitator fee sponsorship (fee payer `ZMFK2OI7…` paid 2000 µALGO in the group) and TestNet USDC support.
+  - Provider record: `evidenceSource: chain`, Lora TestNet link. Balances after: payer 19.95 USDC, provider 0.05 USDC; ALGO unchanged on both.
+  - Two earlier MCP starts ended before any network access: the driver's 60 s connect timeout (one orphaned MCP blocked on the FIFO was stopped by the agent), and a wrong passphrase (`KEYSTORE_DECRYPT_FAILED`).
+- **E1-4b / finding:** the customer settlement label is `testnet_pending`, not `testnet` (procedure §8 lists this as an abort condition; it is recorded, not hidden). Cause: `apps/rental-mcp/src/payments/live/indexer.ts` refuses indexer answers carrying a `next-token`, which Algonode returns even for a single-result `txid` search, so the MCP's independent chain observation is `unknown`. Reproduced read-only. Fixing it touches `payments/` and needs owner approval.
+- **Unchanged:** source code, configuration, the live procedure and the Gate E1 ack. No MainNet contact. No deployment.

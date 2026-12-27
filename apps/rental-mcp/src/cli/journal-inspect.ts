@@ -7,7 +7,7 @@
 import { isAbsolute } from "node:path";
 import { normalizeProviderUrl } from "../config.ts";
 import { PaymentJournal, publicStatus } from "../payments/index.ts";
-import { settlementLabel } from "./settlement-label.ts";
+import { KEYSTORE_SIGNER_PREFIX, settlementLabel } from "./settlement-label.ts";
 
 const home = process.env.PAYG_MCP_HOME?.trim() || process.env.PAYG_RENTAL_HOME?.trim();
 const provider = process.env.PAYG_PROVIDER_URL;
@@ -24,4 +24,9 @@ const payments = (data?.payments ?? []).map((p) => ({
   settlement: settlementLabel(p),
   history: p.history.map((h) => ({ state: h.state, at: h.at, note: h.note })),
 }));
-process.stdout.write(`${JSON.stringify({ mode: "MOCK", providerUrl: data?.providerUrl ?? null, payments }, null, 2)}\n`);
+// Task 014A: the marker comes from the records' signers, never assumed. This offline CLI does not
+// query the chain, so a keystore-signed payment is at most "testnet_pending" here; the "testnet"
+// label needs the reader's independent indexer check (get_payment_evidence / dashboard).
+const live = payments.filter((p) => p.signerId?.startsWith(KEYSTORE_SIGNER_PREFIX)).length;
+const mode = live === 0 ? "MOCK" : live === payments.filter((p) => p.signerId !== null).length ? "TESTNET" : "MIXED";
+process.stdout.write(`${JSON.stringify({ mode, providerUrl: data?.providerUrl ?? null, payments }, null, 2)}\n`);

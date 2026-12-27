@@ -1,6 +1,8 @@
 // `npm run dashboard` (Task 011 Phase 1B): the local, read-only PAYG dashboard for ONE customer
 // MCP home. Same environment as the customer MCP:
-//   PAYG_PAYMENT_MODE=mock (live is refused until Gate E1), PAYG_PROVIDER_URL (loopback),
+//   PAYG_PAYMENT_MODE=mock, or live (Task 014A, TestNet; same env and Gate E1 ack as the MCP — the
+//   dashboard holds no signing key; it only reads the indexer for independent evidence),
+//   PAYG_PROVIDER_URL (loopback),
 //   PAYG_MCP_HOME (must already hold this MCP's secrets store; never created here),
 //   PAYG_MCP_CAPABILITY / PAYG_DEVICE_URL as for the MCP (only used to describe the policy).
 //   PAYG_DASHBOARD_PORT (default 8790; 0 = any free port), PAYG_DASHBOARD_HOST (only 127.0.0.1).
@@ -12,12 +14,14 @@ import type { AddressInfo } from "node:net";
 import { join } from "node:path";
 import { ConfigError, loadConfig } from "../config.ts";
 import { Redactor, stderrLogger } from "../log.ts";
-import { FilePolicySource, PaymentJournal, registerJournalSecrets } from "../payments/index.ts";
+import { FilePolicySource, IndexerChainEvidence, PaymentJournal, registerJournalSecrets } from "../payments/index.ts";
+import { HttpIndexerSearchClient } from "../payments/live/index.ts";
 import { ProviderClient } from "../provider-client.ts";
 import { RentalReader } from "../read-tools.ts";
 import { RentalAgent } from "../reservations.ts";
-import { installLoopbackOnlyGuard } from "../runtime/network-guard.ts";
+import { installAllowListGuard, installLoopbackOnlyGuard } from "../runtime/network-guard.ts";
 import { SecretsStore } from "../secrets-store.ts";
+import { modeMarkerOf } from "../server.ts";
 import { dashboardHandler } from "./server.ts";
 
 const redactor = new Redactor();
@@ -43,8 +47,10 @@ async function main() {
     log.warn("config.invalid", { code: "DASHBOARD_PORT_INVALID", message: "PAYG_DASHBOARD_PORT must be 0–65535" });
     process.exit(2);
   }
-  // Mock mode: no socket of this process may leave loopback.
-  installLoopbackOnlyGuard((h) => log.warn("network.refused", { mode: cfg.paymentMode, host: h }));
+  // Mock: no socket may leave loopback. Live: loopback + the TestNet indexer host only.
+  const onRefused = (h: string) => log.warn("network.refused", { mode: cfg.paymentMode, host: h });
+  if (cfg.live) installAllowListGuard([new URL(cfg.live.indexerUrl).hostname], onRefused);
+  else installLoopbackOnlyGuard(onRefused);
   // The dashboard only reads: it never creates the store (or anything else) in the home.
   if (!existsSync(join(cfg.home, "secrets.json"))) {
     log.warn("store.missing", { message: "no secrets store in PAYG_MCP_HOME; start the customer MCP first" });
@@ -65,16 +71,19 @@ async function main() {
     mode: cfg.paymentMode,
     capability: cfg.capability,
     log,
+    chainEvidence: cfg.live
+      ? new IndexerChainEvidence(new HttpIndexerSearchClient({ indexerUrl: cfg.live.indexerUrl, timeoutMs: cfg.timeoutMs }))
+      : undefined,
   });
   let bound = 0;
-  const server = createServer(dashboardHandler({ reader, mode: cfg.paymentMode.toUpperCase(), redactor, log, port: () => bound }));
+  const server = createServer(dashboardHandler({ reader, mode: modeMarkerOf(cfg.paymentMode), redactor, log, port: () => bound }));
   server.on("error", (e) => {
     log.warn("dashboard.listen_error", { code: (e as NodeJS.ErrnoException).code ?? "ERROR" });
     process.exit(1);
   });
   server.listen(port, host, () => {
     bound = (server.address() as AddressInfo).port;
-    log.info("dashboard.ready", { url: `http://127.0.0.1:${bound}/`, mode: cfg.paymentMode.toUpperCase(), provider: cfg.providerUrl });
+    log.info("dashboard.ready", { url: `http://127.0.0.1:${bound}/`, mode: modeMarkerOf(cfg.paymentMode), provider: cfg.providerUrl });
   });
   const stop = () => {
     server.closeAllConnections();

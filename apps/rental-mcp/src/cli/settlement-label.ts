@@ -11,7 +11,16 @@
 //                  verified chain evidence: this tool shows no round and no explorer link for any record.
 // A record matching none of the above (e.g. a confirmed record without provider evidence) is
 // "unlabeled" too: it is never upgraded to "mock".
-export type SettlementLabel = "mock" | "mock_pending" | "none" | "unlabeled";
+//   Task 014A (TestNet, keystore signer "keystore:<address>"):
+//   "testnet"         state "confirmed", outcome CONFIRMED with provider evidence, AND the caller
+//                     independently observed the txId on the TestNet indexer (chainPresent === true).
+//   "testnet_pending" keystore-signed but not (yet) all of the above: open outcome, or confirmed by
+//                     the provider without an independent chain observation. NEVER a settlement.
+export type SettlementLabel = "mock" | "mock_pending" | "testnet" | "testnet_pending" | "none" | "unlabeled";
+export const KEYSTORE_SIGNER_PREFIX = "keystore:";
+/** Task 014A: was this record signed by an operator keystore (TestNet), judged from the record only? */
+export const isTestnetSigned = (sig: { signerId?: string | null } | null | undefined) =>
+  !!sig?.signerId?.startsWith(KEYSTORE_SIGNER_PREFIX);
 
 export const MOCK_SIGNER_ID = "mock-ephemeral";
 
@@ -19,11 +28,19 @@ export interface LabelInput {
   state: string;
   signature?: { signerId?: string | null } | null;
   outcome?: { code?: string | null; evidence?: string | null } | null;
+  /** Task 014A: the txId was observed present on the TestNet indexer by this reader (never assumed). */
+  chainPresent?: boolean;
 }
 
 export function settlementLabel(p: LabelInput): SettlementLabel {
   if (p.state === "rejected") return "none";
   if (!p.signature) return "none"; // proposed / authorized: nothing was signed
+  const providerConfirmed = p.state === "confirmed" && p.outcome?.code === "CONFIRMED" && /^provider:\S+$/.test(p.outcome.evidence ?? "");
+  if (p.signature.signerId?.startsWith(KEYSTORE_SIGNER_PREFIX)) {
+    if (providerConfirmed && p.chainPresent === true) return "testnet";
+    if (["signed", "submitted", "unknown", "confirmed"].includes(p.state)) return "testnet_pending";
+    return "unlabeled";
+  }
   if (p.signature.signerId !== MOCK_SIGNER_ID) return "unlabeled";
   if (["signed", "submitted", "unknown"].includes(p.state)) return "mock_pending";
   if (p.state === "confirmed" && p.outcome?.code === "CONFIRMED" && /^provider:\S+$/.test(p.outcome.evidence ?? "")) return "mock";
