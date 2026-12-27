@@ -29,6 +29,8 @@
     "payg:preflight": "node --no-warnings=ExperimentalWarning --import tsx apps/e2e/src/cf6/preflight-main.ts",
     "payg:health": "node --no-warnings=ExperimentalWarning --import tsx apps/e2e/src/cf6/health-main.ts",
     "payg:reset": "node --no-warnings=ExperimentalWarning --import tsx apps/e2e/src/cf6/reset-main.ts",
+    "payg:cf-preflight": "node --no-warnings=ExperimentalWarning --import tsx apps/cloudflare/src/staging/preflight-main.ts",
+    "payg:cf-smoke": "node --no-warnings=ExperimentalWarning --import tsx --test --test-timeout=120000 apps/cloudflare/test/cf6w-staging.test.ts",
     "demo:holds": "node --no-warnings=ExperimentalWarning --import tsx apps/e2e/src/hold-check.ts",
     "demo:agent": "node --no-warnings=ExperimentalWarning --import tsx apps/e2e/src/record-agent-sessions.ts",
     "dashboard": "node --no-warnings=ExperimentalWarning --import tsx apps/rental-mcp/src/dashboard/main.ts",

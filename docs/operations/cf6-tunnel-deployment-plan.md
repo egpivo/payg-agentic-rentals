@@ -1,5 +1,7 @@
 # CF-6: Demo/Staging deployment through Cloudflare Tunnel (plan)
 
+> **Superseded for the cloud side (2026-12-27):** the staging deployment now targets Cloudflare Workers, MOCK only, as one Worker `payg-staging` on `payg.egpivo.dev` behind Access. See [`cf6w-workers-deploy.md`](cf6w-workers-deploy.md). The tunnel parts of this plan are not pursued; CF-6a (the host runtime) is unchanged.
+
 Status: **Draft.** The cloud side (tunnel, DNS, Access) is design only and nothing of it has been done. The host-side preparation **CF-6a** is implemented locally (MOCK only) in [`cf6a-local-runtime.md`](cf6a-local-runtime.md); it closes B-1 to B-4 (§11). No deploy, no Cloudflare account or API use, no DNS, Access or tunnel changes, no `cloudflared` installed, no secrets, keys or wallets created or handled. Payments stay **MOCK**. Gate E1 is not authorized and nothing here authorizes it. No change to `apps/rental-mcp/src/payments/`, GuardedSigner, the security tests or any ADR.
 
 Baseline: `main` at `ad44d30` (Task 015 CF-5, PR #52).
