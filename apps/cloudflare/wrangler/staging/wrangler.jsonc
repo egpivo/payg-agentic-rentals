@@ -44,6 +44,10 @@
       {
         "name": "FACILITATOR_DO",
         "class_name": "MockFacilitatorDO"
+      },
+      {
+        "name": "DEMO_RENTER",
+        "class_name": "DemoRenterDO"
       }
     ]
   },
@@ -55,6 +59,12 @@
         "CompositeDO",
         "DeviceDO",
         "MockFacilitatorDO"
+      ]
+    },
+    {
+      "tag": "v2",
+      "new_sqlite_classes": [
+        "DemoRenterDO"
       ]
     }
   ],
@@ -94,7 +104,8 @@
     "PAYG_DEPLOY_ENV": "staging",
     "PAYG_PAYMENT_MODE": "mock",
     "PUBLIC_ORIGIN": "https://payg.egpivo.dev",
-    "ACCESS_ALLOWED_EMAILS": "egpivo@gmail.com"
+    "ACCESS_ALLOWED_EMAILS": "egpivo@gmail.com",
+    "PAYG_DEMO_DATA": "1"
   },
   "keep_vars": false,
   "observability": {

@@ -16,9 +16,11 @@
 //     that the only route to this script is the custom domain, which Access protects (workers.dev and
 //     preview URLs are off). Defence in depth, not a second authentication.
 //   - The dashboard's static files (Workers Static Assets, run_worker_first, fixed allow-list).
-//   - `/api/*`: the dashboard's GET routes answer `RENTER_NOT_FOUND` (MOCK envelope). There is no
-//     renter here: the remote MCP (payg-mcp, RenterDO, OAuth) is not part of this deployment, so no
-//     rental can be created and nothing is read from a renter.
+//   - `/api/*`: the dashboard's GET routes. The remote MCP (payg-mcp, RenterDO, OAuth) is not part of
+//     this deployment. With PAYG_DEMO_DATA=1 (MOCK only) they are answered by the MOCK demo renter
+//     (demo-seed.ts: DemoRenterDO, seeded lazily by its own alarm on the first read, through the
+//     ordinary rental protocol of the providers in this script). Otherwise they answer
+//     `RENTER_NOT_FOUND` (MOCK envelope). Either way the front only reads: no route writes.
 //   - `/healthz`: a read of every primitive's and composite's catalogue through the router, as a fixed
 //     probe tenant, plus the mock facilitator's `supported` answer. It creates no rental and no payment.
 //   - Everything else, including every remote MCP / OAuth path (/mcp, /authorize, /token, /register,
@@ -27,13 +29,11 @@
 //   URL, signer or remote MCP setting, or a missing/short secret, refuses every request (503 + code).
 //   The fetch guard refuses every URL fetch at module load; the only outbound paths are the self
 //   service bindings and ASSETS.
-import type { Fetcher, Stub } from "cloudflare:workers";
-import { assertMockOnlyEnv, installFetchGuard, refusalResponse } from "../fetch-guard.ts";
+import { installFetchGuard, refusalResponse } from "../fetch-guard.ts";
 import { canonicalUrl, tenantConfinedFetch, tenantOf } from "../identity.ts";
-import { assertHostedMcpMockOnly } from "../mcp/renter-identity.ts";
-import type MockFacilitator from "../mock-facilitator-worker.ts";
-import { requireMaster } from "../secrets.ts";
 import { COMPOSITES, PROVIDERS } from "../topology.ts";
+import { DEMO_RENTER_NAME, type DemoRoute } from "./demo-seed.ts";
+import { assertStagingEnv, type StagingEnv } from "./staging-env.ts";
 
 export { CompositeDO, default as CompositeEntry } from "../composite-worker.ts";
 export { DeviceDO, default as DeviceEntry } from "../device-worker.ts";
@@ -43,44 +43,12 @@ export { default as Router } from "../router-worker.ts";
 
 installFetchGuard();
 
-export interface StagingEnv {
-  ROUTER: Fetcher;
-  FACILITATOR: Stub<MockFacilitator>;
-  ASSETS: Fetcher;
-  PAYG_DEPLOY_ENV: string;
-  PAYG_PAYMENT_MODE: string;
-  /** https://payg.egpivo.dev (Host check). */
-  PUBLIC_ORIGIN: string;
-  /** Comma-separated individual e-mail addresses (the Access policy's allow-list, repeated here). */
-  ACCESS_ALLOWED_EMAILS: string;
-  INTROSPECT_MASTER: string;
-  COMPOSITE_SEAL_SECRET: string;
-  [k: string]: unknown;
-}
+export { DemoRenterDO } from "./demo-seed.ts";
+export { assertStagingEnv, type StagingEnv } from "./staging-env.ts";
 
 const MODE = "MOCK";
-const ORIGIN_RE = /^https:\/\/[a-z0-9.-]+$/;
-const EMAIL_RE = /^[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}$/;
 const JWT_RE = /^[A-Za-z0-9_-]+\.([A-Za-z0-9_-]+)\.[A-Za-z0-9_-]+$/;
 const ID = /^[A-Za-z0-9_.:-]{1,128}$/;
-/**
- * Settings that belong to the remote MCP / OAuth (CF-4/CF-5 sign-in) or to signing. Their presence
- * means someone is trying to turn on what this deployment leaves out: refuse.
- */
-const NOT_IN_STAGING = [
-  "MCP_ORIGIN",
-  "IDP_AUTHORIZE_URL",
-  "IDP_ISSUER",
-  "OAUTH_KV",
-  "RENTER_DO",
-  "MCP_SESSION",
-  "MCP",
-  "IDP",
-  "RENTER_SEAL_SECRET",
-  "DASHBOARD_SESSION_SECRET",
-  "DASHBOARD_ORIGIN",
-];
-const SIGNER_KEY_RE = /MNEMONIC|SEED|PRIVATE_KEY|SIGNER|KMD|WALLET|PASSPHRASE|KEYSTORE|ALGOD_TOKEN/i;
 
 const SECURITY_HEADERS: Record<string, string> = {
   "Content-Security-Policy":
@@ -99,15 +67,6 @@ const STATIC: Record<string, { file: string; type: string }> = {
   "/app.css": { file: "/app.css", type: "text/css; charset=utf-8" },
 };
 
-class StagingConfigError extends Error {
-  constructor(
-    readonly code: "STAGING_CONFIG_INVALID" | "LIVE_MODE_NOT_AUTHORIZED" | "REMOTE_MCP_NOT_AUTHORIZED" | "SIGNER_NOT_ALLOWED",
-    message: string,
-  ) {
-    super(message);
-  }
-}
-
 function respond(status: number, type: string, body: string | ArrayBuffer | null, extra: Record<string, string> = {}) {
   return new Response(body, { status, headers: { ...SECURITY_HEADERS, ...(body === null ? {} : { "Content-Type": type }), ...extra } });
 }
@@ -115,29 +74,6 @@ const json = (status: number, body: unknown, extra: Record<string, string> = {})
   respond(status, "application/json; charset=utf-8", JSON.stringify(body), extra);
 const fail = (status: number, code: string, message: string, extra: Record<string, string> = {}) =>
   json(status, { ok: false, mode: MODE, code, message }, extra);
-
-/** Fail closed on anything but the reviewed MOCK staging configuration. Never echoes a value. */
-export function assertStagingEnv(env: StagingEnv): { origin: string; allowed: string[] } {
-  assertMockOnlyEnv(env);
-  assertHostedMcpMockOnly(env);
-  if (env.PAYG_DEPLOY_ENV !== "staging") throw new StagingConfigError("STAGING_CONFIG_INVALID", "PAYG_DEPLOY_ENV must be staging");
-  if (env.PAYG_PAYMENT_MODE !== "mock") throw new StagingConfigError("LIVE_MODE_NOT_AUTHORIZED", "PAYG_PAYMENT_MODE must be mock");
-  for (const k of NOT_IN_STAGING)
-    if (env[k] !== undefined) throw new StagingConfigError("REMOTE_MCP_NOT_AUTHORIZED", `${k} is not part of the staging deployment`);
-  for (const k of Object.keys(env))
-    if (SIGNER_KEY_RE.test(k)) throw new StagingConfigError("SIGNER_NOT_ALLOWED", `${k} is not allowed: staging is MOCK only`);
-  requireMaster(env.INTROSPECT_MASTER, "INTROSPECT_MASTER");
-  requireMaster(env.COMPOSITE_SEAL_SECRET, "COMPOSITE_SEAL_SECRET");
-  const origin = String(env.PUBLIC_ORIGIN ?? "");
-  if (!ORIGIN_RE.test(origin)) throw new StagingConfigError("STAGING_CONFIG_INVALID", "PUBLIC_ORIGIN must be an https origin");
-  const allowed = String(env.ACCESS_ALLOWED_EMAILS ?? "")
-    .split(",")
-    .map((e) => e.trim().toLowerCase())
-    .filter(Boolean);
-  if (allowed.length === 0 || !allowed.every((e) => EMAIL_RE.test(e)))
-    throw new StagingConfigError("STAGING_CONFIG_INVALID", "ACCESS_ALLOWED_EMAILS must list individual e-mail addresses");
-  return { origin, allowed };
-}
 
 function b64urlJson(segment: string): Record<string, unknown> | null {
   try {
@@ -167,15 +103,53 @@ export function accessAllowed(req: Request, allowed: string[], nowSec: number): 
   return true;
 }
 
-/** The dashboard's GET API routes (same paths as the Node dashboard). */
-function isApiRoute(path: string): boolean {
-  if (path === "/api/rentals" || path === "/api/policy") return true;
+/**
+ * The dashboard's GET API routes (same paths and query as the Node dashboard); null: not an API path.
+ * The query is validated by the demo renter (invalid: 400 BAD_REQUEST).
+ */
+function apiRoute(url: URL): DemoRoute | null {
+  const path = url.pathname;
+  if (path === "/api/policy") return { kind: "policy" };
+  if (path === "/api/rentals") {
+    const q = url.searchParams;
+    const limit = q.get("limit");
+    return {
+      kind: "rentals",
+      category: q.get("category") ?? undefined,
+      cursor: q.get("cursor") ?? undefined,
+      limit: limit === null ? undefined : /^[0-9]{1,2}$/.test(limit) ? Number(limit) : Number.NaN,
+    };
+  }
   const m = /^\/api\/rentals\/([^/]+)\/(composition|payments)$/.exec(path);
-  if (!m) return false;
+  if (!m) return null;
   try {
-    return ID.test(decodeURIComponent(m[1]));
+    const rentalId = decodeURIComponent(m[1]);
+    return ID.test(rentalId) ? { kind: m[2] as "composition" | "payments", rentalId } : null;
   } catch {
-    return false;
+    return null;
+  }
+}
+
+async function api(env: StagingEnv, demoData: boolean, route: DemoRoute): Promise<Response> {
+  if (!demoData)
+    return json(200, {
+      ok: false,
+      mode: MODE,
+      code: "RENTER_NOT_FOUND",
+      message: "no renter in staging: the remote MCP is not deployed and the MOCK demo renter is off (PAYG_DEMO_DATA)",
+      retryable: false,
+    });
+  try {
+    const r = await env.DEMO_RENTER.get(env.DEMO_RENTER.idFromName(DEMO_RENTER_NAME)).read(route);
+    return respond(r.status, "application/json; charset=utf-8", r.body);
+  } catch {
+    return json(503, {
+      ok: false,
+      mode: MODE,
+      code: "DEMO_RENTER_UNAVAILABLE",
+      message: "the demo renter did not answer",
+      retryable: true,
+    });
   }
 }
 
@@ -209,7 +183,7 @@ async function health(env: StagingEnv): Promise<Response> {
 }
 
 async function handle(req: Request, env: StagingEnv): Promise<Response> {
-  let cfg: { origin: string; allowed: string[] };
+  let cfg: { origin: string; allowed: string[]; demoData: boolean };
   try {
     cfg = assertStagingEnv(env);
   } catch (e) {
@@ -231,14 +205,8 @@ async function handle(req: Request, env: StagingEnv): Promise<Response> {
     return respond(200, st.type, await res.arrayBuffer());
   }
   if (path === "/healthz") return health(env);
-  if (isApiRoute(path))
-    return json(200, {
-      ok: false,
-      mode: MODE,
-      code: "RENTER_NOT_FOUND",
-      message: "no renter in staging: the remote MCP is not deployed, so no rental can exist here",
-      retryable: false,
-    });
+  const route = apiRoute(url);
+  if (route) return api(env, cfg.demoData, route);
   return fail(404, "NOT_FOUND", "no such route");
 }
 

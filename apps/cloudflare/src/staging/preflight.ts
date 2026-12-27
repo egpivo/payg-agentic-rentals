@@ -23,6 +23,8 @@
 //   CF6W_PAYMENT_CORE_IN_BUNDLE  the bundle carries the payer-side payment core, payg-mcp or OAuth
 //   CF6W_TEST_CODE_IN_BUNDLE     the bundle carries test-only debug code
 //   CF6W_BUNDLE_INVALID          the bundle does not define exactly the reviewed DO classes and entrypoints
+//   CF6W_DEMO_DATA_NOT_MOCK      the MOCK demo renter (PAYG_DEMO_DATA) is set outside MOCK staging, or to
+//                                a value other than 1 / 0
 //
 // No value is ever put into a report: details name keys, files and patterns only.
 import { createHash } from "node:crypto";
@@ -53,7 +55,8 @@ export type CfRefusalCode =
   | "CF6W_UNREVIEWED_SETTING"
   | "CF6W_PAYMENT_CORE_IN_BUNDLE"
   | "CF6W_TEST_CODE_IN_BUNDLE"
-  | "CF6W_BUNDLE_INVALID";
+  | "CF6W_BUNDLE_INVALID"
+  | "CF6W_DEMO_DATA_NOT_MOCK";
 
 export interface CfRefusal {
   code: CfRefusalCode;
@@ -178,6 +181,12 @@ export function checkConfig(cfg: unknown): CfRefusal[] {
   if (typeof vars !== "object" || Array.isArray(vars)) add(out, "CF6W_CONFIG_INVALID", "vars is not an object");
   if (vars.PAYG_PAYMENT_MODE !== "mock") add(out, "CF6W_LIVE_SETTING", "vars.PAYG_PAYMENT_MODE must be mock");
   if (vars.PAYG_DEPLOY_ENV !== "staging") add(out, "CF6W_LIVE_SETTING", "vars.PAYG_DEPLOY_ENV must be staging");
+  if (vars.PAYG_DEMO_DATA !== undefined) {
+    if (vars.PAYG_PAYMENT_MODE !== "mock" || vars.PAYG_DEPLOY_ENV !== "staging")
+      add(out, "CF6W_DEMO_DATA_NOT_MOCK", "vars.PAYG_DEMO_DATA is allowed only with PAYG_PAYMENT_MODE=mock in staging");
+    if (vars.PAYG_DEMO_DATA !== "1" && vars.PAYG_DEMO_DATA !== "0")
+      add(out, "CF6W_DEMO_DATA_NOT_MOCK", "vars.PAYG_DEMO_DATA must be 1 or 0");
+  }
   for (const k of Object.keys(vars)) {
     if (LIVE_VARS.includes(k)) add(out, "CF6W_LIVE_SETTING", `vars.${k}`);
     if (SETTLEMENT_VARS.includes(k)) add(out, "CF6W_SETTLEMENT_CONFIGURED", `vars.${k}`);
@@ -233,6 +242,12 @@ export function checkConfig(cfg: unknown): CfRefusal[] {
 /** Checks on the environment of the deploying shell (names only, values never reported). */
 export function checkEnv(env: Record<string, string | undefined>, label = "env"): CfRefusal[] {
   const out: CfRefusal[] = [];
+  const demo = env.PAYG_DEMO_DATA;
+  if (demo !== undefined && demo !== "" && demo !== "0") {
+    if (env.PAYG_PAYMENT_MODE !== undefined && env.PAYG_PAYMENT_MODE !== "" && env.PAYG_PAYMENT_MODE !== "mock")
+      add(out, "CF6W_DEMO_DATA_NOT_MOCK", `${label}.PAYG_DEMO_DATA with a PAYG_PAYMENT_MODE other than mock`);
+    if (demo !== "1") add(out, "CF6W_DEMO_DATA_NOT_MOCK", `${label}.PAYG_DEMO_DATA must be 1 or 0`);
+  }
   for (const [k, v] of Object.entries(env)) {
     if (v === undefined || v === "") continue;
     if (LIVE_VARS.includes(k)) add(out, "CF6W_LIVE_SETTING", `${label}.${k}`);
