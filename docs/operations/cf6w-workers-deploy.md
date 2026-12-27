@@ -7,6 +7,11 @@ has run `wrangler login`, `wrangler deploy` or any other command against the Clo
 Access, Worker, tunnel or secret has been created or changed. Payments stay **MOCK**; Gate E1 is not
 authorized and nothing here authorizes it. No change to `apps/rental-mcp/src/payments/` or GuardedSigner.
 
+**Update (demo renter).** The owner deployed #56 (commit `7986a7b`) as version `aee2fba4`; its dashboard
+showed `RENTER_NOT_FOUND` (open question 1). This revision adds a MOCK-only demo renter (`DemoRenterDO`,
+§1.1) so that the dashboard shows rentals. It is still MOCK only, read only over HTTP, with no remote MCP and
+no OAuth. The owner's redeploy steps are in §5.1. Nothing in this revision was deployed by anyone but the owner.
+
 Every step in §5 is run **by the owner** (`egpivo@gmail.com`) on their own machine, in this order.
 
 ## 1. What gets deployed
@@ -19,6 +24,7 @@ Cloudflare Access application that allows only `egpivo@gmail.com`.
 | `ProviderDO`, `DeviceDO` | the four primitive providers and their devices (CF-2) | `apps/cloudflare/src/provider-worker.ts`, `device-worker.ts` |
 | `CompositeDO` | the two D2 composites (CF-3) | `composite-worker.ts` |
 | `MockFacilitatorDO` | per-tenant MOCK ledger (CF-2/CF-3) | `mock-facilitator-worker.ts` |
+| `DemoRenterDO` | the MOCK demo renter that the dashboard API reads (§1.1) | `src/staging/demo-seed.ts` |
 | Router + role entrypoints | `Router`, `ProviderEntry`, `ProviderInternal`, `CompositeEntry`, `DeviceEntry`, `MockFacilitator` | re-exported by `src/staging/staging-worker.ts` |
 | Read-only front (default export) | dashboard page and static files (CF-5 assets), `/api/*`, `/healthz` | `src/staging/staging-worker.ts` |
 
@@ -35,7 +41,7 @@ cycle, which could not be deployed script by script into an empty account.
 | Path | Method | Answer |
 |---|---|---|
 | `/`, `/index.html`, `/app.js`, `/present.js`, `/app.css` | GET | the unchanged dashboard files (fixed allow-list) |
-| `/api/rentals`, `/api/policy`, `/api/rentals/:id/{composition,payments}` | GET | 200 `{"ok":false,"mode":"MOCK","code":"RENTER_NOT_FOUND",...}`: there is no renter without the remote MCP |
+| `/api/rentals`, `/api/policy`, `/api/rentals/:id/{composition,payments}` | GET | `PAYG_DEMO_DATA=1` (the reviewed config): the MOCK demo renter's data, same envelope and shapes as the MCP dashboard (`{"ok":true,"mode":"MOCK","data":...}`). `PAYG_DEMO_DATA` unset or `0`: 200 `{"ok":false,"mode":"MOCK","code":"RENTER_NOT_FOUND",...}` |
 | `/healthz` | GET | each primitive's and composite's catalogue through the router (probe tenant) + mock facilitator; 200 `ok:true` or 503 |
 | `/mcp`, `/authorize`, `/token`, `/register`, `/.well-known/oauth-*`, `/login`, `/callback`, anything else | GET | **404** |
 | any path | any other method, HEAD included | **405** (`Allow: GET`) |
@@ -52,13 +58,51 @@ it does **not verify the JWT signature**: that needs the team's public keys over
 fetch guard refuses. The guarantee is that the only way to reach the script is the custom domain, which
 Access protects (`workers_dev = false`, `preview_urls = false`, no other route). Follow-up F-2 (open question).
 
+### 1.1 The MOCK demo renter (`PAYG_DEMO_DATA=1`)
+
+Without the remote MCP nothing can create a rental. `DemoRenterDO` acts as one MOCK customer: it uses the
+ordinary rental protocol of the providers already in this script, through the `ROUTER` self binding, as one
+fixed demo tenant (not `/healthz`'s tenant, and never an Access identity's). Its plan, in order (the
+resources are exclusive and the campaign needs every primitive):
+
+1. `ads-provider/ad-slot-01`: reserve, then cancel the unpaid hold (`EXPIRED`, category `ended`);
+2. `venue-provider/room-01`: reserve, pay, activate, use (`unlock`, `status_check` on the device), release (`ENDED`);
+3. `media-campaign/campaign-01`, the rental of rentals: reserve, pay, activate. CompositeDO A rents B
+   (`event-production`) and `ads`; B rents venue, av and livestream, each paid in MOCK. Then it uses all four
+   operations through A and B, and leaves the rental `ACTIVE` until its 180 s rental period ends.
+
+- **Trigger: lazy, no write route.** The first `/api/*` read on an empty DO stores the plan and arms the DO's
+  own alarm, and the alarm runs the plan. The read answers at once, with `data.demo.status = "seeding"` and
+  whatever exists so far. In Miniflare the plan finishes about 0.5 s after the first read. The DO has no
+  `fetch` handler. Its only RPC method, `read`, is called only by the GET-only front, so every non-GET is
+  still 405. There is no cron trigger (the preflight still refuses `triggers`). `/healthz` and the static
+  files never seed.
+- **Idempotent.** One DO (`demo`). Each step is saved before the next one. Reservations carry an
+  `idempotencyKey` and their own renterKey. A signed payment is stored before it is presented and is
+  re-presented as is, never signed again. A token lost with a response is recovered with the token-rotation
+  route. A failed run is retried by the alarm (5 runs, 15 s × run backoff). A lost unpaid hold gets a new
+  reservation (3 tries per step). A finished plan never runs again. It restarts only if every provider has
+  forgotten the demo rentals (idle deletion after 7 days without dashboard reads).
+- **Payments.** The stock x402 client with the DO's own never-funded MOCK key (the composite's
+  `WorkersMockComponentPayer`), verified and settled only by `MockFacilitatorDO`. No payer-side payment core,
+  coordinator, journal or GuardedSigner. The dashboard's "customer" payment rows come from the DO's own
+  step records; the "provider" rows are what the provider reports now.
+- **At rest.** The whole state (renterKeys, tokens, signed payments, the MOCK key) is one AES-256-GCM sealed row,
+  keyed by HKDF(`COMPOSITE_SEAL_SECRET`, `payg/cf6w/demo-renter/v1`, tenant). If it cannot be opened (the
+  secret was rotated), it is dropped and the plan runs again. No answer contains a renterKey, token, signed
+  payment or key (smoke-tested).
+- **Fail closed.** `PAYG_DEMO_DATA` must be `1`, `0` or unset (anything else is 503 `STAGING_CONFIG_INVALID`).
+  `PAYG_DEMO_DATA=1` with `PAYG_PAYMENT_MODE` ≠ `mock` or `PAYG_DEPLOY_ENV` ≠ `staging` is 503
+  `DEMO_DATA_NOT_MOCK` on every route. The DO repeats the whole check in its constructor and refuses every
+  call, storing and seeding nothing. The name avoids `SEED`, which the signer-variable refusal matches.
+
 ### MOCK-only enforcement in the Worker
 
 Every request is refused (503 with a code, no value echoed) unless the env is the reviewed one:
 `PAYG_DEPLOY_ENV=staging`, `PAYG_PAYMENT_MODE=mock`, no live/settlement-URL variable (`assertMockOnlyEnv`,
 `assertHostedMcpMockOnly`), no remote MCP / OAuth variable (`MCP_ORIGIN`, `OAUTH_KV`, `RENTER_SEAL_SECRET`,
 `DASHBOARD_SESSION_SECRET`, ...), no signer-like variable, both secrets present and ≥ 32 characters, an
-https `PUBLIC_ORIGIN` and a non-empty allow-list. The fetch guard refuses every URL fetch at module load.
+https `PUBLIC_ORIGIN`, a non-empty allow-list, and `PAYG_DEMO_DATA` only in MOCK staging (§1.1). The fetch guard refuses every URL fetch at module load.
 
 ## 2. Deploy config
 
@@ -70,9 +114,10 @@ a test fails if the committed file differs). It holds:
   the bundle the preflight built and scanned), compatibility date `2026-12-01`, `nodejs_compat`;
 - `workers_dev = false`, `preview_urls = false`, `routes = [{ pattern = "payg.egpivo.dev", custom_domain = true }]`;
 - Static Assets (`run_worker_first`, `html_handling = none`, `not_found_handling = none`);
-- four SQLite DO classes, migration tag `v1`; six self service bindings;
+- five SQLite DO classes: migration `v1` (the four of the first deploy, unchanged) and `v2` (`DemoRenterDO`);
+  six self service bindings;
 - `vars`: `PAYG_DEPLOY_ENV=staging`, `PAYG_PAYMENT_MODE=mock`, `PUBLIC_ORIGIN=https://payg.egpivo.dev`,
-  `ACCESS_ALLOWED_EMAILS=egpivo@gmail.com`; `keep_vars = false` (dashboard-set vars are overwritten);
+  `ACCESS_ALLOWED_EMAILS=egpivo@gmail.com`, `PAYG_DEMO_DATA=1`; `keep_vars = false` (dashboard-set vars are overwritten);
 - `observability.enabled = true` (Workers Logs: the front logs method, status and duration only).
 
 It has **no `account_id`** and **no secret value**. The two Worker secrets, `INTROSPECT_MASTER` and
@@ -101,6 +146,7 @@ exit `1` = the check itself failed. One JSON line; no value is ever printed.
 | `CF6W_PAYMENT_CORE_IN_BUNDLE` | any `apps/rental-mcp` module beyond the mock facilitator's signature check (the same set the CF-2 scan allows) |
 | `CF6W_TEST_CODE_IN_BUNDLE` | test-only debug code or test files in the bundle |
 | `CF6W_BUNDLE_INVALID` | the bundle does not define and export exactly the reviewed DO classes and entrypoints; unexpected asset files |
+| `CF6W_DEMO_DATA_NOT_MOCK` | `PAYG_DEMO_DATA` set with `PAYG_PAYMENT_MODE` ≠ `mock` or `PAYG_DEPLOY_ENV` ≠ `staging` in the config, or with a non-mock `PAYG_PAYMENT_MODE` in the shell or `.dev.vars`; a value other than `1`/`0` |
 
 ## 4. Smoke test: `npm run payg:cf-smoke`
 
@@ -109,16 +155,23 @@ exit `1` = the check itself failed. One JSON line; no value is ever printed.
 in-memory DOs, random secrets per run, every outbound request recorded and refused):
 
 - the committed config is the rendered layout; MOCK vars, no secret value, no account, one custom domain;
-- the preflight passes on the real config and bundle and refuses each case of §3 (25 config mutations, the
+- the preflight passes on the real config and bundle and refuses each case of §3 (30 config mutations, the
   shell environment, `.dev.vars`, a non-JSON file, five bundle tamperings), without echoing a value;
 - the page and files with an Access identity; 403 without the headers, for another e-mail, an expired or
   inconsistent token; 405 for every non-GET method; Host and Origin checks;
-- every remote MCP / OAuth path is 404; the dashboard API answers `RENTER_NOT_FOUND` in the MOCK envelope;
+- every remote MCP / OAuth path is 404;
+- the demo renter (§1.1): the first API read seeds it; `/api/rentals` lists the three rentals (`EXPIRED`,
+  `ENDED`, `ACTIVE`); the campaign's composition has four ACTIVE leaves under A and B; the paid rentals'
+  payments are confirmed MOCK settlements that match the provider's records; later reads never seed again;
+  unknown ids and bad queries are refused; non-GET is still 405. On a fresh instance, `/healthz` and the
+  static files do not seed, the first read answers `seeding` with no items, and the alarm finishes the plan;
+- with `PAYG_DEMO_DATA=0` the dashboard API answers `RENTER_NOT_FOUND` in the MOCK envelope;
 - `/healthz`: all six instances (four primitives, two composites) answer their catalogue through the router,
   and the mock facilitator answers, i.e. the self service bindings and all four DO classes work in one script;
 - no outbound request escapes and no secret value appears in any answer;
-- ten non-MOCK configurations (live mode, production env, settlement URL, live settlement, keystore,
-  `MCP_ORIGIN`, a signer variable, a missing or short secret, an empty allow-list) are refused with 503 on every route.
+- thirteen non-MOCK configurations (live mode and production env, each with demo data on and off; settlement URL, live
+  settlement, keystore, `MCP_ORIGIN`, a signer variable, a missing or short secret, an empty allow-list, an
+  unreviewed `PAYG_DEMO_DATA`) are refused with 503 on every route.
 
 `wrangler dev` is not a dependency of the repo. To look at it by hand (optional, local only, no login needed):
 `npm run payg:cf-preflight`, put two random values for the secrets into a git-ignored
@@ -166,9 +219,9 @@ the config: the preflight refuses an unreviewed config).
 $W deploy --dry-run --config "$CFG" --outdir /tmp/payg-staging-dry-run
 ```
 
-It must list exactly: Durable Objects `PROVIDER_DO`, `COMPOSITE_DO`, `DEVICE_DO`, `FACILITATOR_DO`; services
-`ROUTER`, `PROVIDER`, `COMPOSITE`, `DEVICE`, `PROVIDER_INTERNAL`, `FACILITATOR` (all `payg-staging#<entrypoint>`);
-Assets `ASSETS`; the four vars. Nothing else (no KV, no D1, no secrets printed). Upload size is about 2.5 MB
+It must list exactly: Durable Objects `PROVIDER_DO`, `COMPOSITE_DO`, `DEVICE_DO`, `FACILITATOR_DO`, `DEMO_RENTER`;
+services `ROUTER`, `PROVIDER`, `COMPOSITE`, `DEVICE`, `PROVIDER_INTERNAL`, `FACILITATOR` (all
+`payg-staging#<entrypoint>`); Assets `ASSETS`; the five vars. Nothing else (no KV, no D1, no secrets printed). Upload size is about 2.5 MB
 raw, about 0.5 MB gzip.
 
 **O-5. Create the Access application first** (Zero Trust → Access → Applications → Add an application →
@@ -186,7 +239,7 @@ minute.
 npm run -s payg:cf-preflight && $W deploy --config "$CFG"
 ```
 
-This uploads the bundle, applies DO migration `v1`, and attaches the custom domain `payg.egpivo.dev`, which
+This uploads the bundle, applies DO migrations `v1` and `v2`, and attaches the custom domain `payg.egpivo.dev`, which
 creates the hostname's DNS record and certificate in zone `egpivo.dev` (only that one hostname). Until O-7
 the Worker answers every request with 503 `WORKER_SECRET_MISSING` (fail closed), behind Access.
 Note the version id it prints (rollback, §6).
@@ -216,9 +269,11 @@ dig +short payg.egpivo.dev; dig +short egpivo.dev                               
 ```
 
 In a browser, signed in through Access as `egpivo@gmail.com`:
-- `https://payg.egpivo.dev/` shows the dashboard page; its panels report `RENTER_NOT_FOUND` (expected: no MCP);
+- `https://payg.egpivo.dev/` shows the dashboard page with the MOCK demo renter's rentals (§1.1; the first load
+  may show none while `seeding`, reload after a few seconds);
 - `https://payg.egpivo.dev/healthz` → `{"ok":true,"mode":"MOCK","env":"staging",...}` with six instances at 200;
-- `https://payg.egpivo.dev/api/policy` → `"mode":"MOCK"`, `"code":"RENTER_NOT_FOUND"`;
+- `https://payg.egpivo.dev/api/rentals` → `"ok":true,"mode":"MOCK"`, `data.demo.status` `"done"`, three items;
+- `https://payg.egpivo.dev/api/policy` → `"ok":true,"mode":"MOCK"`, `"paymentsAllowed":false`;
 - `https://payg.egpivo.dev/mcp`, `/authorize`, `/token`, `/register`, `/login` → 404.
 
 With another e-mail address (private window): Access refuses at the login. In the dashboard, Worker
@@ -228,11 +283,39 @@ With another e-mail address (private window): Access refuses at the login. In th
 Optional (plan O-5): a zone WAF custom rule `(http.host eq "payg.egpivo.dev" and not http.request.method in {"GET"})`
 → Block. The Worker already answers 405.
 
+## 5.1 Redeploy with the demo renter (owner, after this PR is merged)
+
+The Worker `payg-staging` (version `aee2fba4`), its Access application and its two secrets already exist. The
+redeploy only uploads the new bundle, adds DO class `DemoRenterDO` (migration `v2`) and the var
+`PAYG_DEMO_DATA=1`. It does not touch DNS, Access or the secrets. From a clean checkout of the merged commit:
+
+```bash
+W="npx --yes wrangler@4.177.0"
+CFG=apps/cloudflare/wrangler/staging/wrangler.jsonc
+export WRANGLER_SEND_METRICS=false
+git status --short                                   # must be empty
+npm ci --no-audit --no-fund
+npm run -s payg:cf-preflight; echo "exit $?"         # must print "ok":true and exit 0
+$W whoami                                            # the egpivo@gmail.com account
+$W deploy --dry-run --config "$CFG" --outdir /tmp/payg-staging-dry-run   # adds DEMO_RENTER and PAYG_DEMO_DATA, nothing else
+npm run -s payg:cf-preflight && $W deploy --config "$CFG"               # note the new version id
+```
+
+Then verify as in O-8. In a browser behind Access, open `https://payg.egpivo.dev/` and reload after a few
+seconds: the dashboard lists three MOCK rentals. `$W tail payg-staging` shows `demo.seed_started` and
+`demo.seed_done` once, and no `demo.seed_retry`. Then `$W secret list --config "$CFG"` must still show only
+the two secret names.
+
+**Switch the demo renter off** without removing data: a reviewed change that sets `PAYG_DEMO_DATA` to `0` in
+`staging-layout.ts` (regenerate the config), then the same preflight + deploy. The API goes back to
+`RENTER_NOT_FOUND`. The demo DOs stay until idle deletion (providers) or a Worker delete.
+
 ## 6. Rollback, switch-off and delete
 
 - **Roll back code:** `$W deployments list --config "$CFG"`, then
   `$W rollback <version-id> --config "$CFG" --message "rollback: <reason>"`. A rollback does not undo DO
-  migrations or secrets (there is only `v1`).
+  migrations or secrets. After `v2`, Cloudflare may refuse a rollback to `aee2fba4` (a version from before
+  a DO migration). If so, switch the demo off as in §5.1, or switch the hostname off as below.
 - **Switch off quickly, keep everything:** Worker `payg-staging` → Settings → Domains & Routes → remove
   `payg.egpivo.dev` (the hostname disappears; the Worker, its DOs and the Access app stay). Re-attach with
   `npm run -s payg:cf-preflight && $W deploy --config "$CFG"`.
@@ -244,15 +327,18 @@ Optional (plan O-5): a zone WAF custom rule `(http.host eq "payg.egpivo.dev" and
 
 ## 7. How far from deploy
 
-Ready in the repo: config, preflight, smoke test, runbook. Left: review and merge of this PR, the owner's
-answers to the open questions below (none blocks a first deploy except 1 if an empty dashboard is not
-acceptable), then O-1 … O-8, roughly 30 minutes of owner time.
+First deploy done by the owner (version `aee2fba4`). For the demo renter: review and merge of this PR,
+then §5.1 (preflight, dry run, deploy, verify), roughly 10 minutes of owner time. None of the open questions
+below blocks it.
 
 ## 8. Open questions (owner)
 
-1. **Empty dashboard.** Without the remote MCP nothing can create a rental, so the dashboard shows
-   `RENTER_NOT_FOUND`; `/healthz` is the only live proof the DOs run. Accept for the first staging, or plan a
-   separate gate for either the CF-4 remote MCP (OAuth, `RenterDO`, D-2 conditions) or a MOCK demo seeder?
+1. **Empty dashboard: answered with a MOCK demo renter (§1.1).** Still open: (a) the campaign stays `ACTIVE`
+   only for its 180 s rental period, and the venue and livestream primitives are 300 s, so after a few minutes
+   every demo rental shows `ended`. Is a dashboard of finished MOCK rentals enough, or should the plan run
+   again on a schedule? That needs a cron trigger, which the preflight refuses today, or a re-run on read after N hours.
+   (b) The demo payments are made by the Worker's own MOCK payer, not by the MCP's payment core, so the
+   dashboard's "customer" rows are the seeder's records, not a `PaymentJournal`. Acceptable for staging?
 2. **Access JWT signature (F-2).** Accept header checks + "Access is the only route" for now, or add
    signature verification (needs either an allow-listed egress to `<team>.cloudflareaccess.com/cdn-cgi/access/certs`
    or a pinned key that rotates)?

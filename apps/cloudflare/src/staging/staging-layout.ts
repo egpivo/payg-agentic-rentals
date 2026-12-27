@@ -6,7 +6,7 @@
 // - what the preflight (staging/preflight.ts) accepts. Anything else in the deploy config is refused.
 //
 // | script       | DO classes                                                  | bindings |
-// | payg-staging | ProviderDO, CompositeDO, DeviceDO, MockFacilitatorDO        | self service bindings to its own role entrypoints, ASSETS, MOCK vars, INTROSPECT_MASTER + COMPOSITE_SEAL_SECRET (secrets) |
+// | payg-staging | ProviderDO, CompositeDO, DeviceDO, MockFacilitatorDO, DemoRenterDO | self service bindings to its own role entrypoints, ASSETS, MOCK vars, INTROSPECT_MASTER + COMPOSITE_SEAL_SECRET (secrets) |
 //
 // One script instead of the five role scripts of CF-2/CF-3 (D-4(b)): the role entrypoints are the
 // same classes, re-exported under names, and every binding between roles is a service binding of the
@@ -48,6 +48,8 @@ export const STAGING_ROLE = {
     COMPOSITE_DO: "CompositeDO",
     DEVICE_DO: "DeviceDO",
     FACILITATOR_DO: "MockFacilitatorDO",
+    /** The MOCK demo renter (demo-seed.ts); active only with PAYG_DEMO_DATA=1. */
+    DEMO_RENTER: "DemoRenterDO",
   } as Record<string, string>,
   /** binding -> own entrypoint (the CF-2/CF-3 binding names, unchanged). */
   selfBindings: {
@@ -67,11 +69,19 @@ export const STAGING_ROLE = {
     PAYG_PAYMENT_MODE: "mock",
     PUBLIC_ORIGIN: STAGING.origin,
     ACCESS_ALLOWED_EMAILS: STAGING.accessAllowedEmails.join(","),
+    /** The MOCK demo renter (owner request after the first deploy): seeded lazily on the first dashboard read. */
+    PAYG_DEMO_DATA: "1",
   } as Record<string, string>,
 } as const;
 
-/** The DO migration of the first deploy. Later class changes need a new tag (never edit v1). */
-export const STAGING_MIGRATIONS = [{ tag: "v1", new_sqlite_classes: Object.values(STAGING_ROLE.durableObjects) }];
+/**
+ * DO migrations. v1 is what the first deploy (version aee2fba4) applied: never edit it. Each later
+ * class gets its own tag, in order.
+ */
+export const STAGING_MIGRATIONS = [
+  { tag: "v1", new_sqlite_classes: ["ProviderDO", "CompositeDO", "DeviceDO", "MockFacilitatorDO"] },
+  { tag: "v2", new_sqlite_classes: ["DemoRenterDO"] },
+];
 
 export const STAGING_WRANGLER_DIR = join(SRC, "..", "..", "wrangler", "staging");
 export const STAGING_WRANGLER_FILE = join(STAGING_WRANGLER_DIR, "wrangler.jsonc");

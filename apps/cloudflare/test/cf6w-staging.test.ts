@@ -77,10 +77,18 @@ describe("Task 015 CF-6W: deploy config", () => {
     );
     assert.deepEqual(c.durable_objects.bindings.map((b: any) => b.class_name).sort(), [
       "CompositeDO",
+      "DemoRenterDO",
       "DeviceDO",
       "MockFacilitatorDO",
       "ProviderDO",
     ]);
+    // v1 is what the first deploy applied (version aee2fba4): unchanged. The demo renter is v2.
+    assert.deepEqual(c.migrations, [
+      { tag: "v1", new_sqlite_classes: ["ProviderDO", "CompositeDO", "DeviceDO", "MockFacilitatorDO"] },
+      { tag: "v2", new_sqlite_classes: ["DemoRenterDO"] },
+    ]);
+    assert.equal(c.vars.PAYG_DEMO_DATA, "1");
+    assert.equal(c.triggers, undefined, "no cron trigger: the demo renter is seeded lazily by its own alarm");
     for (const k of ["kv_namespaces", "d1_databases", "r2_buckets", "queues", "ai", "browser"]) assert.equal(c[k], undefined, k);
   });
 });
@@ -120,6 +128,11 @@ describe("Task 015 CF-6W: preflight (npm run payg:cf-preflight)", () => {
     ["unknown key", (c) => (c.placement = { mode: "smart" }), "CF6W_UNREVIEWED_SETTING"],
     ["allow-list widened", (c) => (c.vars.ACCESS_ALLOWED_EMAILS = "egpivo@gmail.com,someone@example.com"), "CF6W_UNREVIEWED_SETTING"],
     ["keep dashboard vars", (c) => (c.keep_vars = true), "CF6W_UNREVIEWED_SETTING"],
+    ["demo data with live payments", (c) => (c.vars.PAYG_PAYMENT_MODE = "live"), "CF6W_DEMO_DATA_NOT_MOCK"],
+    ["demo data outside staging", (c) => (c.vars.PAYG_DEPLOY_ENV = "production"), "CF6W_DEMO_DATA_NOT_MOCK"],
+    ["demo data with an unreviewed value", (c) => (c.vars.PAYG_DEMO_DATA = "yes"), "CF6W_DEMO_DATA_NOT_MOCK"],
+    ["the deployed v1 migration edited", (c) => c.migrations[0].new_sqlite_classes.push("DemoRenterDO"), "CF6W_UNREVIEWED_SETTING"],
+    ["a cron trigger", (c) => (c.triggers = { crons: ["*/5 * * * *"] }), "CF6W_NETWORK_CAPABILITY"],
   ];
   for (const [name, mutate, code] of cases)
     test(`refuses: ${name} -> ${code}`, () => {
@@ -151,6 +164,16 @@ describe("Task 015 CF-6W: preflight (npm run payg:cf-preflight)", () => {
       assert.ok(!JSON.stringify(r).includes(v), "no value in a report");
     }
     assert.deepEqual(checkEnv({ PATH: "/usr/bin", CLOUDFLARE_ACCOUNT_ID: "0".repeat(32), PAYG_PAYMENT_MODE: "mock" }), []);
+    assert.deepEqual(checkEnv({ PAYG_DEMO_DATA: "1", PAYG_PAYMENT_MODE: "mock" }), []);
+    for (const env of [
+      { PAYG_DEMO_DATA: "1", PAYG_PAYMENT_MODE: "testnet" },
+      { PAYG_DEMO_DATA: "1", PAYG_PAYMENT_MODE: "live" },
+      { PAYG_DEMO_DATA: "true" },
+    ])
+      assert.ok(
+        checkEnv(env).some((x) => x.code === "CF6W_DEMO_DATA_NOT_MOCK"),
+        JSON.stringify(env),
+      );
   });
 
   test("refuses a config file that is not plain JSON, and a .dev.vars with live settings", async () => {
@@ -278,17 +301,6 @@ describe("Task 015 CF-6W: payg-staging in Miniflare (smoke)", () => {
     }
   });
 
-  test("dashboard API: MOCK envelope, RENTER_NOT_FOUND (no renter exists without the remote MCP)", async () => {
-    for (const p of ["/api/rentals", "/api/policy", "/api/rentals/r-1/composition", "/api/rentals/r-1/payments"]) {
-      const r = await s.fetch(p, { headers: asOwner() });
-      assert.equal(r.status, 200, p);
-      const body = (await r.json()) as any;
-      assert.equal(body.mode, "MOCK");
-      assert.equal(body.ok, false);
-      assert.equal(body.code, "RENTER_NOT_FOUND");
-    }
-  });
-
   test("/healthz: every primitive and composite answers its catalogue through the router; the mock facilitator answers", async () => {
     const r = await s.fetch("/healthz", { headers: asOwner() });
     const body = (await r.json()) as any;
@@ -303,19 +315,201 @@ describe("Task 015 CF-6W: payg-staging in Miniflare (smoke)", () => {
     }
   });
 
+  // ---------------------------------------------------------------- MOCK demo renter (PAYG_DEMO_DATA=1)
+  const getJson = async (p: string) => {
+    const r = await s.fetch(p, { headers: asOwner() });
+    return { status: r.status, body: (await r.json()) as any };
+  };
+  let seeded: any[] = [];
+
+  test("demo renter: the first dashboard read seeds it (alarm), then /api/rentals lists the seeded rentals", async () => {
+    const started = Date.now();
+    let last: any = null;
+    for (;;) {
+      const { status, body } = await getJson("/api/rentals");
+      assert.equal(status, 200, JSON.stringify(body));
+      assert.equal(body.ok, true, JSON.stringify(body));
+      assert.equal(body.mode, "MOCK");
+      last = body.data;
+      if (last.demo.status !== "seeding") break;
+      assert.ok(Date.now() - started < 100_000, `still seeding: ${JSON.stringify(last)}`);
+      await new Promise((r) => setTimeout(r, 1000));
+    }
+    console.log(
+      `demo renter seeded in ${Date.now() - started} ms: ${JSON.stringify(last.items.map((x: any) => [x.resourceId, x.state, x.category]))}`,
+    );
+    assert.equal(last.demo.status, "done", JSON.stringify(last));
+    seeded = last.items;
+    const by = (resourceId: string) => seeded.filter((x) => x.resourceId === resourceId);
+    assert.equal(seeded.length, 3, JSON.stringify(seeded));
+    // reserve, then cancel the unpaid hold
+    assert.equal(by("ad-slot-01").length, 1);
+    assert.deepEqual(
+      [by("ad-slot-01")[0].state, by("ad-slot-01")[0].category, by("ad-slot-01")[0].activation],
+      ["EXPIRED", "ended", "none"],
+    );
+    // reserve, pay, activate, use, release
+    assert.deepEqual([by("room-01")[0].state, by("room-01")[0].category, by("room-01")[0].activation], ["ENDED", "ended", "released"]);
+    // the rental of rentals through CompositeDO, still ACTIVE
+    const c = by("campaign-01")[0];
+    assert.deepEqual([c.state, c.category, c.activation, c.compositeState], ["ACTIVE", "active", "active", "ACTIVE"]);
+    for (const x of seeded) {
+      assert.equal(x.freshness, "LIVE");
+      assert.equal(x.reservation, "reserved");
+      assert.match(x.rentalId, /^[A-Za-z0-9_.:-]+$/);
+    }
+    assert.deepEqual(last.counts, { active: 1, ended: 2 });
+  });
+
+  test("demo renter: composition of the rental of rentals (A -> B -> venue/av/livestream, A -> ads), all ACTIVE", async () => {
+    const c = seeded.find((x) => x.resourceId === "campaign-01");
+    const { status, body } = await getJson(`/api/rentals/${c.rentalId}/composition`);
+    assert.equal(status, 200);
+    assert.equal(body.ok, true, JSON.stringify(body));
+    const root = body.data.root;
+    assert.equal(root.kind, "composite");
+    assert.equal(root.rentalStatus, "ACTIVE");
+    assert.equal(body.data.summary.leaves, 4);
+    assert.equal(body.data.summary.activeLive, 4);
+    const leaves: any[] = [];
+    const walk = (n: any) => (n.children.length ? n.children.forEach(walk) : leaves.push(n));
+    walk(root);
+    assert.deepEqual(leaves.map((l) => l.resourceId).sort(), ["ad-slot-01", "room-01", "room-01", "stream-slot-01"]);
+    // primitive composition (released venue rental)
+    const v = seeded.find((x) => x.resourceId === "room-01");
+    const pv = await getJson(`/api/rentals/${v.rentalId}/composition`);
+    assert.equal(pv.body.ok, true);
+    assert.equal(pv.body.data.root.kind, "primitive");
+    assert.equal(pv.body.data.root.rentalStatus, "ENDED");
+  });
+
+  test("demo renter: payments are MOCK settlements; the customer's row matches the provider's confirmed record", async () => {
+    for (const resourceId of ["campaign-01", "room-01"]) {
+      const it = seeded.find((x) => x.resourceId === resourceId);
+      const { body } = await getJson(`/api/rentals/${it.rentalId}/payments`);
+      assert.equal(body.ok, true, JSON.stringify(body));
+      assert.equal(body.data.customer.length, 1, resourceId);
+      const cust = body.data.customer[0];
+      assert.equal(cust.state, "confirmed");
+      assert.equal(cust.settlement, "mock");
+      assert.deepEqual(
+        cust.history.map((h: any) => h.state).filter((x: string) => x !== "submitted"),
+        ["signed", "confirmed"],
+      );
+      assert.equal(body.data.provider.freshness, "LIVE");
+      const prov = body.data.provider.payments.find((p: any) => p.txId === cust.txId);
+      assert.ok(prov, `${resourceId}: provider record for the customer's txId`);
+      assert.equal(prov.status, "confirmed");
+      assert.equal(prov.evidenceSource, "mock");
+      assert.equal(prov.explorerUrl, null);
+      assert.match(body.data.note, /^MOCK:/);
+    }
+    const ads = seeded.find((x) => x.resourceId === "ad-slot-01");
+    const none = await getJson(`/api/rentals/${ads.rentalId}/payments`);
+    assert.deepEqual(none.body.data.customer, [], "the cancelled hold was never paid");
+    const policy = await getJson("/api/policy");
+    assert.equal(policy.body.ok, true);
+    assert.equal(policy.body.mode, "MOCK");
+    assert.equal(policy.body.data.paymentsAllowed, false);
+    assert.equal(policy.body.data.capability, "readonly");
+  });
+
+  test("demo renter: idempotent (later reads never seed again), unknown ids and bad queries refused, still GET only", async () => {
+    for (let i = 0; i < 3; i++) {
+      const { body } = await getJson("/api/rentals");
+      assert.equal(body.data.demo.status, "done");
+      assert.deepEqual(body.data.items.map((x: any) => x.rentalId).sort(), seeded.map((x) => x.rentalId).sort());
+    }
+    const unknown = await getJson("/api/rentals/rnt_unknown/composition");
+    assert.equal(unknown.body.code, "NO_CREDENTIAL");
+    for (const q of ["?category=nope", "?limit=0", "?limit=51", "?cursor=nope%2F"]) {
+      const r = await getJson(`/api/rentals${q}`);
+      assert.ok(r.status === 400 || r.body.code === "BAD_CURSOR", `${q}: ${JSON.stringify(r.body)}`);
+    }
+    const active = await getJson("/api/rentals?category=active");
+    assert.deepEqual(
+      active.body.data.items.map((x: any) => x.resourceId),
+      ["campaign-01"],
+    );
+    for (const method of ["POST", "PUT", "DELETE", "PATCH"]) {
+      const r = await s.fetch("/api/rentals", { method, headers: asOwner(), ...(method === "DELETE" ? {} : { body: "{}" }) });
+      assert.equal(r.status, 405, method);
+      await r.arrayBuffer();
+    }
+    const after = await getJson("/api/rentals");
+    assert.equal(after.body.data.items.length, 3, "a write attempt changed nothing");
+  });
+
   test("no outbound request escaped, and no secret value in any answer", async () => {
     assert.deepEqual(s.outbound, []);
-    for (const p of ["/", "/healthz", "/api/rentals", "/mcp", "/nope"]) {
+    const paths = ["/", "/healthz", "/api/rentals", "/api/policy", "/mcp", "/nope"];
+    for (const x of seeded) paths.push(`/api/rentals/${x.rentalId}/composition`, `/api/rentals/${x.rentalId}/payments`);
+    for (const p of paths) {
       const text = await (await s.fetch(p, { headers: asOwner() })).text();
       for (const v of s.secretValues) assert.ok(!text.includes(v), p);
+      // No renterKey, access token, signed payment or sealed value of the demo renter is ever returned.
+      assert.ok(!/renterKey|accessToken|"header"|enc:v1:|PAYMENT-SIGNATURE|key_b64/i.test(text), p);
+    }
+  });
+});
+
+describe("Task 015 CF-6W: demo renter lazy trigger (fresh instance)", () => {
+  test("/healthz and static files do not seed; the first API read starts the plan and answers at once; the alarm finishes it", async () => {
+    const s = await startStaging();
+    try {
+      for (const p of ["/", "/healthz", "/app.js"]) await (await s.fetch(p, { headers: asOwner() })).arrayBuffer();
+      const first = (await (await s.fetch("/api/rentals", { headers: asOwner() })).json()) as any;
+      assert.equal(first.ok, true);
+      assert.equal(first.data.demo.status, "seeding", JSON.stringify(first));
+      assert.deepEqual(first.data.items, [], "nothing existed before the first read");
+      const started = Date.now();
+      let body: any = first;
+      while (body.data.demo.status === "seeding") {
+        assert.ok(Date.now() - started < 100_000, "seeding did not finish");
+        await new Promise((r) => setTimeout(r, 500));
+        body = (await (await s.fetch("/api/rentals", { headers: asOwner() })).json()) as any;
+      }
+      console.log(`fresh instance: demo renter seeded ${Date.now() - started} ms after the first read`);
+      assert.equal(body.data.demo.status, "done");
+      assert.equal(body.data.items.length, 3);
+      assert.deepEqual(s.outbound, []);
+    } finally {
+      await s.close();
+    }
+  });
+});
+
+describe("Task 015 CF-6W: PAYG_DEMO_DATA=0 (demo renter off)", () => {
+  let s: Awaited<ReturnType<typeof startStaging>>;
+  before(async () => {
+    s = await startStaging({ env: { PAYG_DEMO_DATA: "0" } });
+  });
+  after(() => s?.close());
+
+  test("dashboard API: MOCK envelope, RENTER_NOT_FOUND (no renter without the remote MCP or the demo renter)", async () => {
+    for (const p of ["/api/rentals", "/api/policy", "/api/rentals/r-1/composition", "/api/rentals/r-1/payments"]) {
+      const r = await s.fetch(p, { headers: asOwner() });
+      assert.equal(r.status, 200, p);
+      const body = (await r.json()) as any;
+      assert.equal(body.mode, "MOCK");
+      assert.equal(body.ok, false);
+      assert.equal(body.code, "RENTER_NOT_FOUND");
     }
   });
 });
 
 describe("Task 015 CF-6W: payg-staging refuses non-MOCK configuration (503, every route)", () => {
   const cases: [string, { env?: Record<string, string>; secrets?: Record<string, string> }, string][] = [
-    ["PAYG_PAYMENT_MODE=live", { env: { PAYG_PAYMENT_MODE: "live" } }, "LIVE_MODE_NOT_AUTHORIZED"],
-    ["PAYG_DEPLOY_ENV=production", { env: { PAYG_DEPLOY_ENV: "production" } }, "STAGING_CONFIG_INVALID"],
+    // With the reviewed PAYG_DEMO_DATA=1, a non-MOCK setting is refused as a demo renter outside MOCK.
+    ["PAYG_PAYMENT_MODE=live (demo data on)", { env: { PAYG_PAYMENT_MODE: "live" } }, "DEMO_DATA_NOT_MOCK"],
+    ["PAYG_DEPLOY_ENV=production (demo data on)", { env: { PAYG_DEPLOY_ENV: "production" } }, "DEMO_DATA_NOT_MOCK"],
+    ["PAYG_PAYMENT_MODE=live (demo data off)", { env: { PAYG_PAYMENT_MODE: "live", PAYG_DEMO_DATA: "0" } }, "LIVE_MODE_NOT_AUTHORIZED"],
+    [
+      "PAYG_DEPLOY_ENV=production (demo data off)",
+      { env: { PAYG_DEPLOY_ENV: "production", PAYG_DEMO_DATA: "0" } },
+      "STAGING_CONFIG_INVALID",
+    ],
+    ["PAYG_DEMO_DATA with an unreviewed value", { env: { PAYG_DEMO_DATA: "yes" } }, "STAGING_CONFIG_INVALID"],
     ["FACILITATOR_URL", { env: { FACILITATOR_URL: "https://x.example" } }, "SETTLEMENT_URL_NOT_ALLOWED"],
     ["PROVIDER_LIVE_SETTLEMENT", { env: { PROVIDER_LIVE_SETTLEMENT: "1" } }, "LIVE_MODE_NOT_AUTHORIZED"],
     ["PAYG_KEYSTORE", { env: { PAYG_KEYSTORE: "/k" } }, "LIVE_MODE_NOT_AUTHORIZED"],
