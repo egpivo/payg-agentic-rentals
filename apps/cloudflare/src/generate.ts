@@ -3,15 +3,17 @@
 // - src/bundled-composites.json: the D2 composites with component URLs mapped to instance ids
 //   (composite-refs.ts), from config/providers and config/composites;
 // - wrangler/<script>.toml: local-dev wrangler files rendered from the Miniflare layout
-//   (wrangler-config.ts).
+//   (wrangler-config.ts);
+// - wrangler/mcp/<script>.toml (CF-4): payg-mcp and the local stub IdP (mcp/mcp-wrangler.ts).
 // Tests compare the committed files with this output (cf3-units, cf3-wrangler-config).
 //   node --import tsx apps/cloudflare/src/generate.ts --write
-import { writeFileSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import eventProduction from "../../../config/composites/event-production.example.json" with { type: "json" };
 import mediaCampaign from "../../../config/composites/media-campaign.example.json" with { type: "json" };
 import { compositeRefs } from "./composite-refs.ts";
+import { MCP_WRANGLER_DIR, MCP_WRANGLER_NAMES, mcpWranglerFile, renderMcpWranglerToml } from "./mcp/mcp-wrangler.ts";
 import { ROLES } from "./miniflare-options.ts";
 import { PROVIDERS } from "./topology-providers.ts";
 import { renderWranglerToml, wranglerFile } from "./wrangler-config.ts";
@@ -27,4 +29,7 @@ export function renderBundledComposites(): string {
 if (process.argv[1] && basename(process.argv[1]) === basename(fileURLToPath(import.meta.url)) && process.argv.includes("--write")) {
   writeFileSync(BUNDLED_COMPOSITES_FILE, renderBundledComposites());
   for (const name of Object.keys(ROLES)) writeFileSync(wranglerFile(name), renderWranglerToml(name));
+  // CF-4: the remote MCP and the local stub IdP (wrangler/mcp/).
+  mkdirSync(MCP_WRANGLER_DIR, { recursive: true });
+  for (const name of MCP_WRANGLER_NAMES) writeFileSync(mcpWranglerFile(name), renderMcpWranglerToml(name));
 }

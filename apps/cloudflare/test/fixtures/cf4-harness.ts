@@ -13,10 +13,10 @@
 import { randomBytes } from "node:crypto";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import type { OAuthClientProvider } from "@modelcontextprotocol/sdk/client/auth.js";
 import { UnauthorizedError } from "@modelcontextprotocol/sdk/client/auth.js";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import type { OAuthClientInformationMixed, OAuthClientMetadata, OAuthTokens } from "@modelcontextprotocol/sdk/shared/auth.js";
 import { convertV4MiniflareOptions, Miniflare } from "miniflare";
 import { privateTempDir } from "../../../rental-server/test/helpers.ts";
@@ -253,7 +253,12 @@ export async function reconnect(cf: Cf4, provider: TestOAuthProvider): Promise<M
 }
 
 /** Full remote sign-in: DCR + PKCE + consent (profile) + stub IdP (user), then an MCP session. */
-export async function connect(cf: Cf4, user: string, profile: "demo" | "readonly", provider = new TestOAuthProvider()): Promise<McpSession> {
+export async function connect(
+  cf: Cf4,
+  user: string,
+  profile: "demo" | "readonly",
+  provider = new TestOAuthProvider(),
+): Promise<McpSession> {
   const first = new StreamableHTTPClientTransport(new URL(`${MCP}/mcp`), { authProvider: provider, fetch: cf.fetch as any });
   const c0 = new Client({ name: "cf4-test-client", version: "0.0.0" });
   try {

@@ -110,7 +110,13 @@ async function api(req: Request, env: McpEnv, ctx: ApiCtx): Promise<Response> {
   headers.set(H_RENTER, renter);
   headers.set(H_CAPABILITY, capability);
   headers.set(H_SESSION, sessionId);
-  const stub = env.MCP_SESSION.get(env.MCP_SESSION.idFromString(sessionId));
+  let id: ReturnType<McpEnv["MCP_SESSION"]["idFromString"]>;
+  try {
+    id = env.MCP_SESSION.idFromString(sessionId); // ids are namespace-checked: a forged id does not parse
+  } catch {
+    return Response.json({ jsonrpc: "2.0", error: { code: -32001, message: "session not found" }, id: null }, { status: 404 });
+  }
+  const stub = env.MCP_SESSION.get(id);
   return stub.fetch(new Request("https://payg-mcp.internal/session", { method: req.method, headers, body }));
 }
 

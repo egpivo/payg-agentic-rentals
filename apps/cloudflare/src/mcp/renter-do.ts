@@ -129,7 +129,10 @@ export class RenterDO extends DurableObject<McpEnv> {
   private recovering: Promise<void> | null = null;
   /** Coordinators this instance built (D-2 condition 3 evidence; at most one). */
   coordinatorsBuilt = 0;
-  private readonly test: TestControls = { providerDown: false, holdNextSign: false, signHeld: false, releaseSign: null, logs: [] };
+  // Test-build only: folded to `null` (and the field names dropped) in a deployable bundle.
+  private readonly test: TestControls = (__PAYG_TEST_BUILD__
+    ? { providerDown: false, holdNextSign: false, signHeld: false, releaseSign: null, logs: [] }
+    : null) as unknown as TestControls;
 
   constructor(ctx: DurableObjectState, env: McpEnv) {
     super(ctx, env);
@@ -182,11 +185,13 @@ export class RenterDO extends DurableObject<McpEnv> {
 
   private confinedFetch(tenant: string): FetchFn {
     const inner = tenantConfinedFetch(tenant, (input, init) => this.env.ROUTER.fetch(input, init));
-    if (!__PAYG_TEST_BUILD__) return inner;
-    return async (input, init) => {
-      if (this.test.providerDown) throw new TypeError("test: provider unreachable");
-      return inner(input, init);
-    };
+    if (__PAYG_TEST_BUILD__) {
+      return async (input, init) => {
+        if (this.test.providerDown) throw new TypeError("test: provider unreachable");
+        return inner(input, init);
+      };
+    }
+    return inner;
   }
 
   /** The sealed-key row (one per DO). Never holds plaintext. */
@@ -222,7 +227,10 @@ export class RenterDO extends DurableObject<McpEnv> {
     const id = parseRenterName(renter);
     if (!id) throw Object.assign(new Error("invalid renter"), { code: "BAD_REQUEST" });
     claimName(this.db, renter);
-    const home = `durable-object:renter/${renter}/${this.incarnation()}`;
+    // Per incarnation (a reset or idle deletion starts a new one) AND per DO instance: an evicted
+    // instance can leave its registration behind in a reused isolate (measured), and must never share
+    // a home with its successor.
+    const home = `durable-object:renter/${renter}/${this.incarnation()}/${this.instanceId}`;
     registerDoHome(home, this.db);
     const providerUrl = canonicalUrl(id.tenant, "p", CUSTOMER_PROVIDER_ID);
     const fetchImpl = this.confinedFetch(id.tenant) as typeof fetch;
@@ -296,27 +304,30 @@ export class RenterDO extends DurableObject<McpEnv> {
       });
       this.db.prepare("UPDATE renter_mock_key SET address = ? WHERE id = 1").run(backend.address);
     }
-    if (!__PAYG_TEST_BUILD__) return backend;
-    // Test build only: park the next signature (reset-mid-sign drill).
-    const t = this.test;
-    return {
-      id: backend.id,
-      address: backend.address,
-      get signatures() {
-        return backend.signatures;
-      },
-      async sign(req: Parameters<typeof backend.sign>[0]) {
-        if (t.holdNextSign) {
-          t.holdNextSign = false;
-          t.signHeld = true;
-          await new Promise<void>((r) => {
-            t.releaseSign = r;
-          });
-          t.signHeld = false;
-        }
-        return backend.sign(req);
-      },
-    };
+    // Test build only (written as a positive branch so esbuild drops it from a deployable bundle):
+    // park the next signature (reset-mid-sign drill).
+    if (__PAYG_TEST_BUILD__) {
+      const t = this.test;
+      return {
+        id: backend.id,
+        address: backend.address,
+        get signatures() {
+          return backend.signatures;
+        },
+        async sign(req: Parameters<typeof backend.sign>[0]) {
+          if (t.holdNextSign) {
+            t.holdNextSign = false;
+            t.signHeld = true;
+            await new Promise<void>((r) => {
+              t.releaseSign = r;
+            });
+            t.signHeld = false;
+          }
+          return backend.sign(req);
+        },
+      };
+    }
+    return backend;
   }
 
   private serverFor(w: Wired, capability: Capability) {

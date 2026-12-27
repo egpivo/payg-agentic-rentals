@@ -18,7 +18,20 @@ interface HarnessEnv {
 }
 
 const json = (v: unknown, status = 200) => Response.json(v ?? null, { status });
-const RENTER_OPS = ["dumpTables", "alarmState", "stats", "holdNextSign", "releaseSign", "setProviderDown", "logs", "evict", "egress", "payer", "reset", "handle"];
+const RENTER_OPS = [
+  "dumpTables",
+  "alarmState",
+  "stats",
+  "holdNextSign",
+  "releaseSign",
+  "setProviderDown",
+  "logs",
+  "evict",
+  "egress",
+  "payer",
+  "reset",
+  "handle",
+];
 
 export default class Cf4Harness extends WorkerEntrypoint<HarnessEnv> {
   async fetch(req: Request): Promise<Response> {
