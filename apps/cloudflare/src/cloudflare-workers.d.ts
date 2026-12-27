@@ -1,4 +1,4 @@
-// Minimal type declarations for the parts of the Workers runtime that the CF-2/CF-3 scripts use
+// Minimal type declarations for the parts of the Workers runtime that the CF-2/CF-3/CF-4 scripts use
 // (Task 015). A hand-written subset instead of `@cloudflare/workers-types`, so CF-2 adds no type
 // package; every name below exists in workerd (`cloudflare:workers` module, DO storage API).
 // The bundler keeps `cloudflare:workers` external; workerd provides it at runtime.
@@ -53,6 +53,10 @@ declare module "cloudflare:workers" {
 
   export interface DurableObjectNamespace<T = unknown> {
     idFromName(name: string): DurableObjectId;
+    /** CF-4: a random, unguessable id (MCP session ids). */
+    newUniqueId(): DurableObjectId;
+    /** CF-4: parse an id from newUniqueId().toString(); throws on a malformed id. */
+    idFromString(id: string): DurableObjectId;
     get(id: DurableObjectId): Stub<T>;
   }
 

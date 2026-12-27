@@ -25,6 +25,30 @@ export const SCRIPTS = {
 
 export type ScriptName = keyof typeof SCRIPTS;
 
+/**
+ * CF-4 (design §2.1, §3): the remote MCP. Kept out of SCRIPTS on purpose: the five role scripts carry
+ * no payer-side payment module and no storage binding other than their DOs (CF-2/CF-3 scans), while
+ * payg-mcp is the one script that holds the payment core (inside RenterDO), OAUTH_KV and a public
+ * surface. payg-stub-idp is the LOCAL stand-in for the upstream IdP (never deployable).
+ */
+export const MCP_SCRIPTS = {
+  "payg-mcp": join(SRC, "mcp", "mcp-worker.ts"),
+  "payg-stub-idp": join(SRC, "mcp", "stub-idp-worker.ts"),
+} as const;
+
+const RENTAL_MCP_SRC = resolve(SRC, "../../rental-mcp/src");
+/**
+ * payg-mcp only (CF-4, outside apps/rental-mcp/src/payments/, which is bundled unchanged):
+ * - protected-file.ts -> the RenterDO storage implementation (design §4.2; CF-0 D-8 recommendation);
+ * - payments/index.ts -> the MOCK-only module list (CF-0 F-2: no keystore/unlock/live-evidence);
+ * - payments/keystore.ts -> its public network identifiers only (provider-submitter.ts needs one).
+ */
+export const MCP_ALIASES: Record<string, string> = {
+  [join(RENTAL_MCP_SRC, "protected-file.ts")]: join(SRC, "mcp", "do-protected-file.ts"),
+  [join(RENTAL_MCP_SRC, "payments", "index.ts")]: join(SRC, "mcp", "payments-mock.ts"),
+  [join(RENTAL_MCP_SRC, "payments", "keystore.ts")]: join(SRC, "mcp", "keystore-constants.ts"),
+};
+
 export interface BuiltScript {
   name: string;
   path: string;
@@ -42,6 +66,8 @@ export interface BuildOptions {
   extra?: Record<string, string>;
   /** Test builds only: replacement module for `node:test`. */
   nodeTestShim?: string;
+  /** Module path -> replacement (absolute paths), applied to relative imports (payg-mcp, CF-4). */
+  aliases?: Record<string, string>;
 }
 
 function substitutions(opts: BuildOptions): Plugin {
@@ -50,6 +76,12 @@ function substitutions(opts: BuildOptions): Plugin {
     setup(b) {
       b.onResolve({ filter: /^node:sqlite$/ }, () => ({ path: join(SRC, "node-sqlite-unavailable.ts") }));
       if (opts.testBuild && opts.nodeTestShim) b.onResolve({ filter: /^node:test$/ }, () => ({ path: opts.nodeTestShim! }));
+      const aliases = opts.aliases;
+      if (aliases)
+        b.onResolve({ filter: /^\.\.?\// }, (args) => {
+          const target = aliases[resolve(args.resolveDir, args.path)];
+          return target ? { path: target } : undefined;
+        });
     },
   };
 }
@@ -78,6 +110,15 @@ async function bundleOne(name: string, entry: string, opts: BuildOptions): Promi
     ...new Set(Object.values(r.metafile.outputs).flatMap((o) => o.imports.filter((i) => i.external).map((i) => i.path))),
   ].sort();
   return { name, path, inputs, externals };
+}
+
+/** CF-4: build payg-mcp and the local stub IdP (plus test fixtures in a test build) with the MCP aliases. */
+export async function buildMcpWorkers(opts: BuildOptions): Promise<Record<string, BuiltScript>> {
+  mkdirSync(opts.outDir, { recursive: true });
+  const entries: Record<string, string> = { ...MCP_SCRIPTS, ...(opts.testBuild ? (opts.extra ?? {}) : {}) };
+  const out: Record<string, BuiltScript> = {};
+  for (const [name, entry] of Object.entries(entries)) out[name] = await bundleOne(name, entry, { ...opts, aliases: MCP_ALIASES });
+  return out;
 }
 
 export async function buildWorkers(opts: BuildOptions): Promise<Record<string, BuiltScript>> {
