@@ -1,4 +1,4 @@
-// Minimal type declarations for the parts of the Workers runtime that the CF-2 scripts use
+// Minimal type declarations for the parts of the Workers runtime that the CF-2/CF-3 scripts use
 // (Task 015). A hand-written subset instead of `@cloudflare/workers-types`, so CF-2 adds no type
 // package; every name below exists in workerd (`cloudflare:workers` module, DO storage API).
 // The bundler keeps `cloudflare:workers` external; workerd provides it at runtime.
@@ -19,6 +19,10 @@ declare module "cloudflare:workers" {
     readonly sql: SqlStorage;
     transactionSync<T>(fn: () => T): T;
     deleteAll(): Promise<void>;
+    /** The DO's single alarm slot (CF-3, design §1.6). */
+    getAlarm(): Promise<number | null>;
+    setAlarm(scheduledTime: number | Date): Promise<void>;
+    deleteAlarm(): Promise<void>;
   }
 
   export interface DurableObjectId {
@@ -30,6 +34,8 @@ declare module "cloudflare:workers" {
     readonly id: DurableObjectId;
     readonly storage: DurableObjectStorage;
     blockConcurrencyWhile<T>(fn: () => Promise<T>): Promise<T>;
+    /** Reset this DO instance (in-memory state is dropped; storage is kept). Used by test drills. */
+    abort(reason?: string): void;
   }
 
   export interface ExecutionContext {

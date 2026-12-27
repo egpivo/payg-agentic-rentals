@@ -1,7 +1,14 @@
 // Wires one Composite Provider instance (Task 007.3): discovery → catalogue → customer-facing
 // RentalService (stock rental-server code, hooks only) → orchestrator → ordinary protocol app +
 // manifest endpoint + access gateway. Used by main.ts and by tests.
-import { createApp, createProviderInstance, type InstanceDeps, type ServiceHooks } from "@payg/rental-server";
+import {
+  createApp,
+  createProviderInstance,
+  type InstanceDeps,
+  type InstanceWiring,
+  type ServiceHooks,
+  type wireProviderInstance,
+} from "@payg/rental-server";
 import { type CatalogEntry, discover, type Margins, selfProviderId } from "./catalog.ts";
 import { type FetchLike, ProtocolClient } from "./client.ts";
 import { BUDGET_HEADER, DEPTH_HEADER, readComposition, readLimits } from "./composition.ts";
@@ -24,14 +31,32 @@ export interface CompositeDeps extends Omit<InstanceDeps, "hooks" | "settlementM
 /** The orchestration store lives next to the customer rental DB, in its own file. */
 export const orchestrationDbPath = (dbPath: string) => `${dbPath}.orchestration`;
 
+/** Opens the customer-facing provider instance (stock rental-server wiring) once the catalogue is known. */
+export type OpenBaseInstance = (settings: InstanceWiring, deps: InstanceDeps) => ReturnType<typeof wireProviderInstance>;
+
 export async function createCompositeProvider(cfg: CompositeInstance, deps: CompositeDeps) {
+  const store = new CompositeStore(orchestrationDbPath(cfg.dbPath), deps.clock, { secretsKeyFile: cfg.secretsKeyFile });
+  return wireCompositeProvider(cfg, deps, store, (settings, d) => createProviderInstance({ ...settings, dbPath: cfg.dbPath }, d));
+}
+
+/**
+ * Wire a composite on an already opened orchestration store and a caller-supplied way to open the
+ * customer-facing provider instance (Task 015 CF-3: the Workers `CompositeDO` passes its Durable
+ * Object storage ports; `cfg.dbPath` and `cfg.secretsKeyFile` are not used here). One discovery attempt, then the last verified catalogue snapshot, exactly
+ * as `createCompositeProvider`; a failed attempt throws (the caller decides when to retry).
+ */
+export async function wireCompositeProvider(
+  cfg: CompositeInstance,
+  deps: CompositeDeps,
+  store: CompositeStore,
+  openBase: OpenBaseInstance,
+) {
   const margins: Margins = {
     settleSafetySec: cfg.timing.settleSafetySec,
     activationBudgetSec: cfg.composition.activationBudgetSec,
     skewSec: cfg.composition.skewSec,
   };
   const client = new ProtocolClient(`composite:${cfg.providerId}`.slice(0, 64), deps.fetchImpl);
-  const store = new CompositeStore(orchestrationDbPath(cfg.dbPath), deps.clock, { secretsKeyFile: cfg.secretsKeyFile });
   let catalog: Map<string, CatalogEntry>;
   try {
     catalog = await discover(cfg, client, margins, deps.clock());
@@ -68,10 +93,9 @@ export async function createCompositeProvider(cfg: CompositeInstance, deps: Comp
     payer = new MockComponentPayer(store.loadMockPayerKey(newMockPayerKey), deps.algodUrl);
   }
   const hooks: ServiceHooks = {};
-  const base = createProviderInstance(
+  const base = openBase(
     {
       payTo: cfg.payTo,
-      dbPath: cfg.dbPath,
       introspectSecret: cfg.introspectSecret,
       timing: cfg.timing,
       resources: [...catalog.values()].map((e) => e.resource),

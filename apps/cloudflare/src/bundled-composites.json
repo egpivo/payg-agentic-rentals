@@ -1,0 +1,143 @@
+[
+  {
+    "cfg": {
+      "providerId": "event-production",
+      "displayName": "Example Event Production Package (simulated composite, TestNet example)",
+      "payTo": "IVLEKTSUKBJE6RCFLBAU2UCMIVCVMRKOKRIFET2EIVMECTKQJRCWSTYIRY",
+      "port": 8442,
+      "dbPath": "../../data/event-production.sqlite",
+      "introspectSecretEnv": "EVENT_PRODUCTION_INTROSPECT_SECRET",
+      "timing": {
+        "settleSafetySec": 15,
+        "renewSafetySec": 45,
+        "quoteSec": 60
+      },
+      "composition": {
+        "activationBudgetSec": 20,
+        "skewSec": 5,
+        "obsWindowSec": 30,
+        "acquisitionDeadlineSec": 120,
+        "quoteTtlSec": 60
+      },
+      "settlement": {
+        "mode": "mock"
+      },
+      "resources": [
+        {
+          "resourceId": "event-package-01",
+          "type": "event-package",
+          "title": "Room + AV kit + livestream slot (simulated composite)",
+          "price": "150000",
+          "durationSec": 240,
+          "holdSec": 50,
+          "resaleAllowed": true,
+          "components": [
+            {
+              "role": "venue",
+              "provider": {
+                "role": "p",
+                "id": "venue-provider"
+              },
+              "access": {
+                "role": "d",
+                "id": "venue-provider"
+              },
+              "resourceId": "room-01",
+              "durationSec": 300
+            },
+            {
+              "role": "av",
+              "provider": {
+                "role": "p",
+                "id": "av-provider"
+              },
+              "access": {
+                "role": "d",
+                "id": "av-provider"
+              },
+              "resourceId": "room-01",
+              "durationSec": 300
+            },
+            {
+              "role": "livestream",
+              "provider": {
+                "role": "p",
+                "id": "livestream-provider"
+              },
+              "access": {
+                "role": "d",
+                "id": "livestream-provider"
+              },
+              "resourceId": "stream-slot-01",
+              "durationSec": 300
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "cfg": {
+      "providerId": "media-campaign",
+      "displayName": "Example Media Campaign Package (simulated depth-two composite, TestNet example)",
+      "payTo": "JVCUISKBINAU2UCBJFDU4RKYIFGUKRCJIFBUCTKQIFEUOTSFLBA2EX5L4Y",
+      "port": 8462,
+      "dbPath": "../../data/media-campaign.sqlite",
+      "introspectSecretEnv": "MEDIA_CAMPAIGN_INTROSPECT_SECRET",
+      "timing": {
+        "settleSafetySec": 15,
+        "renewSafetySec": 45,
+        "quoteSec": 60
+      },
+      "composition": {
+        "activationBudgetSec": 10,
+        "skewSec": 5,
+        "obsWindowSec": 30,
+        "acquisitionDeadlineSec": 120,
+        "quoteTtlSec": 60
+      },
+      "settlement": {
+        "mode": "mock"
+      },
+      "resources": [
+        {
+          "resourceId": "campaign-01",
+          "type": "media-campaign",
+          "title": "Event production package + advertising distribution (simulated composite of a composite)",
+          "price": "200000",
+          "durationSec": 180,
+          "holdSec": 25,
+          "resaleAllowed": false,
+          "components": [
+            {
+              "role": "event",
+              "provider": {
+                "role": "p",
+                "id": "event-production"
+              },
+              "access": {
+                "role": "p",
+                "id": "event-production"
+              },
+              "resourceId": "event-package-01",
+              "durationSec": 240
+            },
+            {
+              "role": "ads",
+              "provider": {
+                "role": "p",
+                "id": "ads-provider"
+              },
+              "access": {
+                "role": "d",
+                "id": "ads-provider"
+              },
+              "resourceId": "ad-slot-01",
+              "durationSec": 300
+            }
+          ]
+        }
+      ]
+    }
+  }
+]

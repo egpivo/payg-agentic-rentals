@@ -13,6 +13,8 @@ export interface FacilitatorRpc {
   verify(tenant: string, body: { paymentPayload: unknown; paymentRequirements: unknown }): Promise<VerifyResponse>;
   settle(tenant: string, body: { paymentPayload: unknown; paymentRequirements: unknown }): Promise<SettleResponse>;
   lookup(tenant: string, txId: string): Promise<TxLookup>;
+  /** CF-3: the mock algod's suggested-params answer (the composite's MOCK payer, component-payer.ts). */
+  params(tenant: string): Promise<{ lastRound: number }>;
 }
 
 /** RPC arguments must be structured-cloneable: drop class instances/functions by a JSON round trip. */

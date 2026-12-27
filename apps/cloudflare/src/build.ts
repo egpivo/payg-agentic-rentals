@@ -1,4 +1,4 @@
-// Bundler for the CF-2 Worker scripts (Task 015, design §2.1): one ES module per role, built with
+// Bundler for the Workers role scripts (Task 015, design §2.1): one ES module per role, built with
 // esbuild exactly as the CF-0 spike did (platform node, `workerd` conditions, `cloudflare:*` and
 // `node:*` external for workerd's nodejs_compat). Node-only tooling: never part of a Worker bundle.
 //
@@ -14,10 +14,11 @@ import { build, type Plugin } from "esbuild";
 const SRC = dirname(fileURLToPath(import.meta.url));
 export const REPO_ROOT = resolve(SRC, "../../..");
 
-/** The CF-2 role scripts (D-4(b): one script per role). */
+/** The role scripts (D-4(b): one script per role; payg-composite added in CF-3). */
 export const SCRIPTS = {
   "payg-router": join(SRC, "router-worker.ts"),
   "payg-provider": join(SRC, "provider-worker.ts"),
+  "payg-composite": join(SRC, "composite-worker.ts"),
   "payg-device": join(SRC, "device-worker.ts"),
   "payg-mock-facilitator": join(SRC, "mock-facilitator-worker.ts"),
 } as const;
@@ -65,6 +66,9 @@ async function bundleOne(name: string, entry: string, opts: BuildOptions): Promi
     conditions: ["workerd", "worker", "import"],
     external: ["cloudflare:*", "node:*"],
     define: { __PAYG_TEST_BUILD__: opts.testBuild ? "true" : "false" },
+    // Constant folding + dead-branch removal, so `if (__PAYG_TEST_BUILD__) { ... }` test-only code is
+    // dropped from normal builds (identifiers and whitespace are kept readable).
+    minifySyntax: true,
     plugins: [substitutions(opts)],
     metafile: true,
     logLevel: "warning",

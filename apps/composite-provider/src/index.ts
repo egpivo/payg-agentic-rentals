@@ -8,7 +8,14 @@ export {
   loadCompositeConfig,
   parseCompositeConfig,
 } from "./config.ts";
-export { type CompositeDeps, type CompositeProvider, createCompositeProvider, orchestrationDbPath } from "./instance.ts";
+export {
+  type CompositeDeps,
+  type CompositeProvider,
+  createCompositeProvider,
+  type OpenBaseInstance,
+  orchestrationDbPath,
+  wireCompositeProvider,
+} from "./instance.ts";
 export { DEFAULT_ACQUISITION_DEADLINE_SEC, type FaultHook, type FaultPoint, Orchestrator } from "./orchestrator.ts";
 export { CompositeProtocol } from "./protocol.ts";
 export { assertPrivateFile, InsecureFileError, loadOrCreateKeyFile, SecretBox, SecretKeyError } from "./secrets.ts";
