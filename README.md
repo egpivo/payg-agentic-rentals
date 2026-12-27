@@ -1,6 +1,6 @@
 # PAYG Agentic Rentals
 
-> **Status: local prototype, simulated (MOCK) settlement.** Every payment in the demos below is simulated. No PAYG rental has been settled on a blockchain yet. See [Current limitations](#9-current-limitations).
+> **Status: local prototype.** The demos below use simulated (MOCK) settlement. Separately, one real single-provider rental has run end to end on Algorand TestNet with real USDC: see [Verified on Algorand TestNet](#verified-on-algorand-testnet). The full product (recursive packages, failure recovery, refunds) has not run on chain. See [Current limitations](#9-current-limitations).
 
 ## 1. What is PAYG?
 
@@ -62,7 +62,7 @@ Then install the `payg-rentals` plugin in Claude Code or Codex ([guide](docs/int
 
 ## 5. Evidence and verification
 
-Each claim below is backed by a test or a recorded run that you can re-run yourself. All of it is **MOCK settlement**.
+Each claim below is backed by a test or a recorded run that you can re-run yourself. Everything except the TestNet section is **MOCK settlement**.
 
 | Claim | How to check | Recorded result |
 |---|---|---|
@@ -75,13 +75,28 @@ Each claim below is backed by a test or a recorded run that you can re-run yours
 | Real Claude Code and Codex sessions, checked against the dashboard on every turn | `PAYG_RECORD_REAL_AGENTS=1 npm run demo:agent` (sends prompts to Anthropic/OpenAI) | [docs/demo/agent/](docs/demo/agent/README.md) |
 | The dashboard shows the same state as the agent | `npm run demo:dashboard` | [docs/demo/dashboard/](docs/demo/dashboard/) |
 
+### Verified on Algorand TestNet
+
+On 2026-12-26 one real rental ran end to end on Algorand TestNet through the PAYG MCP tools: reserve → policy check → pay → activate → use → release. Anyone can check it on a public explorer.
+
+| What | Value |
+|---|---|
+| Rental | `rnt_eb7f1b4c-69fb-4f01-8931-d385b02ba76d`, one provider, state HELD → ACTIVE → ENDED |
+| Payment | 0.05 TestNet USDC (ASA 10458941), payer `JJKA…XEXUA` → provider `YB4J…BIRQ`: [`5EZLVJU5…7LWQ`](https://lora.algokit.io/testnet/transaction/5EZLVJU5ZGNXSWNWPM276ETQ2LTLRXBRXT4SUIQIIKHKVKQX7LWQ), round 70587431 |
+| Fees | Paid by the facilitator's fee payer (sponsored); the payer's fee is 0 |
+| USDC opt-ins | [payer](https://lora.algokit.io/testnet/transaction/V2U5RUPE3MVCXPH6CE34XTGNZIN5S3NO3NNCPYFKEKBNKRZ7UZHA), [provider](https://lora.algokit.io/testnet/transaction/BGL2QFZLSMGP7IXMS7OHP7PWGF4EQRCDIGWA2SJNKGL4ENO4Q7PQ) |
+| PAYG settlement label | `testnet` (chain presence confirmed by the indexer) |
+
+Raw indexer responses with SHA-256 hashes, the MCP run log and the re-read after the indexer fix: [docs/operations/evidence/e1/README.md](docs/operations/evidence/e1/README.md). Keys stayed in encrypted keystores on the owner's machine; the agent never held a key or passphrase.
+
 **MOCK, TestNet and MainNet:**
 
 | | Status |
 |---|---|
 | Local full rental lifecycle, MOCK settlement | **Verified** (above) |
 | Bare USDC payment over x402 on Algorand TestNet | Two transfers in the Phase 0 spike. The spike code is outside this repo and the transfers were not part of a rental: [phase0-results.md](docs/research/phase0-results.md) |
-| Full rental lifecycle on TestNet | **Not demonstrated.** The live signing path is built and tested offline only. |
+| Single-provider rental lifecycle on TestNet (reserve → pay → activate → use → release) | **Verified once**, 2026-12-26: [evidence](docs/operations/evidence/e1/README.md) |
+| Recursive packages, failure recovery and refunds on TestNet | **Not demonstrated.** MOCK only. |
 | MainNet paid service | **Not deployed** |
 
 In MOCK mode every result carries `"mode": "MOCK"`, and payment evidence has `explorerUrl: null`. Words such as "signed" or "confirmed" in the demos describe the simulated flow, not a blockchain.
@@ -99,7 +114,7 @@ Composite provider ──► composite provider ──► independent providers
       │
 Dashboard (read-only, same read model as the agent tools)
 
-* local mock facilitator today; the Algorand TestNet path is built but not executed
+* local mock facilitator for the demos; the Algorand TestNet path has run once for a single-provider rental (GoPlausible facilitator, sponsored fees)
 ```
 
 Details: [system architecture](docs/architecture/system-architecture.md) · [agent ↔ provider and tools](docs/architecture/agent-provider-interaction.md) · [domain model](docs/architecture/rental-domain-model.md) · [payment authorization](docs/architecture/payment-authorization.md) · [decisions](docs/decisions/product-architecture-decisions.md)
@@ -123,7 +138,7 @@ One `payg-rentals` plugin works in both clients. They share one guide that tells
 
 ## 9. Current limitations
 
-- **Settlement is simulated.** No rental lifecycle has run on TestNet or MainNet, and nothing is deployed. Live mode is refused without the Gate E1 acknowledgement (`LIVE_MODE_NOT_AUTHORIZED`). The TestNet path is wired and tested offline only and has not been run.
+- **Settlement in the demos is simulated.** One single-provider rental has run on TestNet with owner authorization (see [Verified on Algorand TestNet](#verified-on-algorand-testnet)). Recursive packages, failure recovery and refunds have run only in MOCK. Nothing has run on MainNet and nothing is deployed. Live mode is refused without the Gate E1 acknowledgement (`LIVE_MODE_NOT_AUTHORIZED`).
 - **Providers are simulated:** a simulated device, venue, AV, livestream and ads slot. No real third-party provider is connected.
 - **Refunds are recorded, not paid, in the MOCK runtime.** When a package fails after the customer has paid, PAYG records a refund obligation (*REFUND_DUE*). Refund settlement is not implemented in the MOCK runtime: the running package uses a manual refund backend that never submits a refund. So no refund is ever *submitted* or *confirmed with evidence* in the demos. Those two states exist in the data model, and only tests with a mock refund backend reach them (`apps/composite-provider/test/refund-evidence-011.test.ts`).
 - **Only some rental types are demonstrated.** The demos rent exclusive, time-bound slots (a simulated device, venue, AV, livestream and ads slot) and a package built from them. The other PAYG rental models (space, digital access, subscription) are possible application areas. They are not implemented as distinct models.
@@ -136,6 +151,7 @@ One `payg-rentals` plugin works in both clients. They share one guide that tells
 
 - **Done (MOCK):** the rental lifecycle, recursive packages, payment authorization and crash recovery, agent tools, dashboard, Claude Code and Codex plugin. See the [implementation roadmap](docs/product/implementation-roadmap.md).
 - **Next:** product presentation (demo video, landing page, submission).
-- **Open decision:** whether, and when, to run a full rental lifecycle on Algorand TestNet (Gate E1). It is not authorized. This README will say so until it happens.
+- **Done (TestNet, once):** one single-provider rental with real TestNet USDC and sponsored fees.
+- **Open decision:** whether to run recursive packages on TestNet. Each further TestNet run needs separate owner authorization.
 
 Assessment behind this README: [Task 012 positioning assessment](docs/product/task-012-positioning-assessment.md). Hackathon context: [requirements](docs/research/hackathon-requirements.md). Research history: `docs/research/`, `logs/development/`.
