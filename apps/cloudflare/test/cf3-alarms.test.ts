@@ -14,7 +14,7 @@ import { after, before, describe, test } from "node:test";
 import { newKey, newRenterKey } from "../../rental-server/test/helpers.ts";
 import { alarmConfig, DEFAULT_IDLE_TTL_MS, DEFAULT_RECONCILE_INTERVAL_MS } from "../src/alarms.ts";
 import { tenantOf } from "../src/identity.ts";
-import { type Cf3, P, startCf3, until } from "./fixtures/cf3-harness.ts";
+import { type Cf3, P, startCf3, until, untilWallClock } from "./fixtures/cf3-harness.ts";
 
 const RECONCILE = 200;
 const IDLE = 1500;
@@ -30,7 +30,10 @@ after(async () => {
   await cf?.close();
 });
 
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+// "IDLE + 1000 ms later" means 1 s past a DO-reported idle deadline. Those deadlines are wall-clock
+// instants and workerd fires alarms on the wall clock, so the wait is measured on that clock too
+// (untilWallClock), not with a monotonic sleep that a host wall-clock step can outrun.
+const pastIdle = (...idleDeadlines: number[]) => untilWallClock(Math.max(...idleDeadlines) + 1000);
 
 describe("Task 015 CF-3: alarm configuration", () => {
   test("defaults (5 s reconcile, 7-day idle TTL) and fail-closed parsing", () => {
@@ -68,7 +71,7 @@ describe("Task 015 CF-3: multiplexed alarm on ProviderDO", () => {
     const st = await cf.op("provider", T2, "venue-provider", "alarmState");
     assert.ok(st.alarmAt - Date.now() <= RECONCILE + 50, `reconcile deadline armed (${st.alarmAt - Date.now()} ms)`);
     assert.ok(st.alarmAt < st.idleDeadline);
-    await sleep(IDLE + 1000);
+    await pastIdle(st.idleDeadline);
     const d = await cf.dump("provider", T2, "venue-provider");
     assert.equal(d.rentals?.length, 1, "a DO with pending work is not deleted after its idle deadline");
     const st2 = await cf.op("provider", T2, "venue-provider", "alarmState");
@@ -109,9 +112,10 @@ describe("Task 015 CF-3: multiplexed alarm on CompositeDO and the facilitator le
     assert.equal(r.status, 201, await r.clone().text());
     const rentalId = ((await r.json()) as any).rentalId as string;
     await cf.evidence(T3); // touch the tenant's ledger DO
+    const ledger = await cf.op("facilitator", T3, "", "alarmState");
     const st = await cf.op("composite", T3, "event-production", "alarmState");
     assert.ok(st.alarmAt - Date.now() <= RECONCILE + 50, "pending work: reconcile deadline armed");
-    await sleep(IDLE + 1000);
+    await pastIdle(st.idleDeadline, ledger.idleDeadline);
     assert.equal((await cf.dump("composite", T3, "event-production")).composite_rentals?.length, 1, "not deleted while pending");
     // The ledger has no pending work: it is gone after its idle deadline.
     assert.equal(Object.keys(await cf.op("facilitator", T3, "", "dumpTables")).length, 0, "idle tenant ledger deleted");

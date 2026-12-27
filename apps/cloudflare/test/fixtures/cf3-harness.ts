@@ -110,8 +110,11 @@ export type Cf3 = Awaited<ReturnType<typeof startCf3>>;
 export const P = (tenant: string, id: string) => canonicalUrl(tenant, "p", id);
 export const D = (tenant: string, id: string) => canonicalUrl(tenant, "d", id);
 
+// The timeout is a budget of real elapsed time, so it is measured on the monotonic clock
+// (performance.now()): a step of the host wall clock (seen on WSL2 hosts, where CLOCK_REALTIME is
+// periodically stepped by about a second, sometimes by several) must not cut the wait short.
 export async function until<T>(what: string, fn: () => T | Promise<T>, timeoutMs = 30_000, everyMs = 100): Promise<NonNullable<T>> {
-  const end = Date.now() + timeoutMs;
+  const end = performance.now() + timeoutMs;
   let last: unknown;
   for (;;) {
     try {
@@ -120,7 +123,21 @@ export async function until<T>(what: string, fn: () => T | Promise<T>, timeoutMs
     } catch (e) {
       last = e;
     }
-    if (Date.now() > end) throw new Error(`timed out waiting for ${what}${last ? `: ${String(last)}` : ""}`);
+    if (performance.now() > end) throw new Error(`timed out waiting for ${what}${last ? `: ${String(last)}` : ""}`);
     await new Promise((r) => setTimeout(r, everyMs));
+  }
+}
+
+/**
+ * Wait until the wall clock reaches `deadlineMs` (an epoch-ms instant reported by a DO, e.g. its
+ * idle deadline). workerd fires DO alarms on wall-clock time, so a wait for "this deadline has
+ * passed" must be measured on the same clock: a monotonic sleep of the same nominal length ends
+ * early when the host wall clock is stepped backwards. `capMs` bounds the real time spent.
+ */
+export async function untilWallClock(deadlineMs: number, capMs = 30_000, everyMs = 50): Promise<void> {
+  const cap = performance.now() + capMs;
+  while (Date.now() < deadlineMs) {
+    if (performance.now() > cap) throw new Error(`wall clock did not reach ${deadlineMs} within ${capMs} ms`);
+    await new Promise((r) => setTimeout(r, Math.min(everyMs, Math.max(1, deadlineMs - Date.now()))));
   }
 }
