@@ -3,7 +3,10 @@
 // unchanged). Labels, decided from the actual record, never from names:
 //   "mock"         state "confirmed" AND outcome CONFIRMED with provider evidence ("provider:<rentalId>",
 //                  written only when the provider reported this exact txId confirmed — the provider
-//                  confirms only after its mock-ledger lookup matched) AND signed by the mock signer.
+//                  confirms only after its mock-ledger lookup matched) AND signed by a mock signer.
+//                  Mock signers: the Node runtime's ephemeral key ("mock-ephemeral") and, Task 015
+//                  CF-4/CF-5, the hosted MCP's persistent, sealed, never-funded per-renter MOCK key
+//                  ("mock-persistent", runtime/persistent-mock-signing.ts; D-2 decided with conditions).
 //   "mock_pending" signed by the mock signer, outcome open (signed / submitted / unknown). NOT settled.
 //   "none"         nothing settled: never signed (proposed / authorized), or rejected (policy denial,
 //                  or a definitive refusal after signing). Never implies a settlement.
@@ -23,6 +26,9 @@ export const isTestnetSigned = (sig: { signerId?: string | null } | null | undef
   !!sig?.signerId?.startsWith(KEYSTORE_SIGNER_PREFIX);
 
 export const MOCK_SIGNER_ID = "mock-ephemeral";
+/** Task 015 CF-4/CF-5: the signer id of PersistentMockSigningBackend (hosted MCP, MOCK only). */
+export const PERSISTENT_MOCK_SIGNER_ID = "mock-persistent";
+const MOCK_SIGNER_IDS: ReadonlySet<string> = new Set([MOCK_SIGNER_ID, PERSISTENT_MOCK_SIGNER_ID]);
 
 export interface LabelInput {
   state: string;
@@ -41,7 +47,7 @@ export function settlementLabel(p: LabelInput): SettlementLabel {
     if (["signed", "submitted", "unknown", "confirmed"].includes(p.state)) return "testnet_pending";
     return "unlabeled";
   }
-  if (p.signature.signerId !== MOCK_SIGNER_ID) return "unlabeled";
+  if (!MOCK_SIGNER_IDS.has(p.signature.signerId ?? "")) return "unlabeled";
   if (["signed", "submitted", "unknown"].includes(p.state)) return "mock_pending";
   if (p.state === "confirmed" && p.outcome?.code === "CONFIRMED" && /^provider:\S+$/.test(p.outcome.evidence ?? "")) return "mock";
   return "unlabeled";

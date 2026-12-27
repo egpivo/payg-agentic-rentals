@@ -35,7 +35,7 @@ import { ALGORAND_TESTNET, USDC_TESTNET_ASA } from "@payg/rental-domain";
 import topo from "../../../../config/demo/d2-topology.json" with { type: "json" };
 import { Redactor, stderrLogger } from "../../../rental-mcp/src/log.ts";
 import { ProviderClient } from "../../../rental-mcp/src/provider-client.ts";
-import { RentalReader } from "../../../rental-mcp/src/read-tools.ts";
+import { type RentalCategory, RentalReader } from "../../../rental-mcp/src/read-tools.ts";
 import { RentalAgent, ToolError } from "../../../rental-mcp/src/reservations.ts";
 import { createHostedMockPaymentRuntime, type HostedMockRuntime } from "../../../rental-mcp/src/runtime/hosted-mock-runtime.ts";
 import { EphemeralMockSigningBackend } from "../../../rental-mcp/src/runtime/mock-signing.ts";
@@ -75,6 +75,13 @@ const META_DDL =
 
 /** Tools that exist only with the `reserve` capability (computed from server.ts, not hard-coded). */
 let writeToolNames: Set<string> | null = null;
+
+/** CF-5: one dashboard API read (validated by payg-dashboard and again by DashboardApi). */
+export type DashboardReadRoute =
+  | { kind: "rentals"; category?: string; cursor?: string; limit?: number }
+  | { kind: "composition"; rentalId: string }
+  | { kind: "payments"; rentalId: string }
+  | { kind: "policy" };
 
 /** Result of one forwarded JSON-RPC message (structured-cloneable over RPC). */
 export type HandleResult =
@@ -447,6 +454,74 @@ export class RenterDO extends DurableObject<McpEnv> {
     } finally {
       await this.alarms!.armAfterRequest(this.pending() || !this.recovered);
     }
+  }
+
+  /**
+   * CF-5 (design §2.1, §3.1 "Dashboard reads", D-10(a)): does this renter identity exist? Read only:
+   * a renter is created by its first MCP call, never by the dashboard.
+   */
+  async dashboardExists(renter: string): Promise<boolean> {
+    if (this.refusal) return false;
+    this.ensureSchema();
+    const recorded = this.db.prepare("SELECT name FROM payg_do_instance").get();
+    return recorded !== undefined && recorded !== null && String(recorded.name) === renter;
+  }
+
+  /**
+   * CF-5: one GET of the dashboard API, answered by the SAME RentalReader the MCP read tools use, in
+   * the same envelope as the Node dashboard (`{ok, mode, data}` / `{ok:false, mode, code, message,
+   * retryable}`) and redacted with the renter's redactor. Read only: it never creates the renter (no
+   * key, policy or records; RENTER_NOT_FOUND instead, like the Node dashboard's refusal without a
+   * secrets store), never calls the coordinator, never runs recovery and is not activity for the
+   * idle alarm.
+   */
+  async dashboardRead(renter: string, route: DashboardReadRoute): Promise<{ status: number; body: string }> {
+    const mode = modeMarkerOf("mock");
+    const fail = (status: number, code: string, message: string, retryable: boolean) => ({
+      status,
+      body: JSON.stringify({ ok: false, mode, code, message, retryable }),
+    });
+    if (this.refusal) return fail(503, this.refusal.code, this.refusal.message, false);
+    if (!parseRenterName(renter)) return fail(400, "BAD_REQUEST", "invalid renter", false);
+    this.ensureSchema();
+    const recorded = this.db.prepare("SELECT name FROM payg_do_instance").get();
+    if (!recorded) return fail(200, "RENTER_NOT_FOUND", "no rentals for this profile yet: use the MCP with this profile first", false);
+    if (String(recorded.name) !== renter) return fail(409, "DO_NAME_MISMATCH", "renter identity mismatch", false);
+    let w: Wired;
+    try {
+      w = await this.wire(renter);
+    } catch (e) {
+      const code = (e as { code?: string }).code ?? (e instanceof StoreError ? e.code : "RENTER_UNAVAILABLE");
+      return fail(503, code, "renter identity unavailable", true);
+    }
+    const r = w.reader;
+    const read = (): Promise<unknown> => {
+      switch (route?.kind) {
+        case "rentals":
+          return r.listRentals({ category: route.category as RentalCategory | undefined, cursor: route.cursor, limit: route.limit });
+        case "composition":
+          return r.getComposition(String(route.rentalId));
+        case "payments":
+          return r.getPaymentEvidence(String(route.rentalId));
+        case "policy":
+          return r.getPolicy();
+        default:
+          return Promise.reject(new ToolError("BAD_REQUEST", "unknown dashboard route", false));
+      }
+    };
+    let status = 200;
+    let body: unknown;
+    try {
+      body = { ok: true, mode, data: await read() };
+    } catch (e) {
+      if (e instanceof ToolError) body = { ok: false, mode, code: e.code, message: e.message, retryable: e.retryable };
+      else {
+        this.log(w.redactor).warn("dashboard.internal_error", { error: (e as Error)?.name ?? "Error" });
+        status = 500;
+        body = { ok: false, mode, code: "INTERNAL", message: "internal error", retryable: true };
+      }
+    }
+    return { status, body: w.redactor.redact(JSON.stringify(body)) };
   }
 
   /** The renter's public payer address (null for `readonly`). Never the key. */

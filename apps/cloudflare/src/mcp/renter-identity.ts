@@ -18,6 +18,12 @@ import { MIN_MASTER_LENGTH } from "../secrets.ts";
 export const SCOPE_READ = "rentals:read";
 export const SCOPE_RESERVE = "rentals:reserve";
 export const SCOPES_SUPPORTED = [SCOPE_READ, SCOPE_RESERVE] as const;
+/**
+ * CF-5 (design §3.2 scopes table, D-10(a)): the dashboard API scope. Granted ONLY to the first-party
+ * dashboard client (never to a registered MCP client, never together with a rental scope) and not
+ * advertised in the server metadata (RFC 8414 §2 allows a server to omit supported scope values).
+ */
+export const SCOPE_DASHBOARD = "dashboard:read";
 
 export type Profile = "demo" | "readonly";
 export type Capability = "readonly" | "reserve";
