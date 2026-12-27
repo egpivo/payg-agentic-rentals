@@ -44,6 +44,16 @@ export const DASHBOARD_SCRIPTS = {
   "payg-dashboard": join(SRC, "dashboard", "dashboard-worker.ts"),
 } as const;
 
+/**
+ * CF-6W (docs/operations/cf6w-workers-deploy.md): the ONE deployable Worker of the MOCK staging
+ * environment. It composes the CF-2/CF-3 role entrypoints and DO classes into a single script with
+ * self service bindings, plus a read-only, Access-gated front. No payg-mcp, no OAuth, no RenterDO and
+ * no payer-side payment core.
+ */
+export const STAGING_SCRIPTS = {
+  "payg-staging": join(SRC, "staging", "staging-worker.ts"),
+} as const;
+
 const RENTAL_MCP_SRC = resolve(SRC, "../../rental-mcp/src");
 /** The Node dashboard's static files, served unchanged as Workers Static Assets (CF-5). */
 export const DASHBOARD_PUBLIC_DIR = join(RENTAL_MCP_SRC, "dashboard", "public");
@@ -146,6 +156,19 @@ export async function buildDashboardWorker(opts: BuildOptions): Promise<{ script
   const scripts: Record<string, BuiltScript> = {};
   for (const [name, entry] of Object.entries(entries)) scripts[name] = await bundleOne(name, entry, opts);
   return { scripts, assetsDir };
+}
+
+/**
+ * CF-6W: build payg-staging and copy the dashboard's static files into `<outDir>/payg-dashboard-assets/`.
+ * The bundle is `<outDir>/payg-staging.mjs`. A deployable build is never a test build.
+ */
+export async function buildStagingWorker(opts: BuildOptions): Promise<{ script: BuiltScript; assetsDir: string }> {
+  mkdirSync(opts.outDir, { recursive: true });
+  const assetsDir = join(opts.outDir, DASHBOARD_ASSETS_DIRNAME);
+  mkdirSync(assetsDir, { recursive: true });
+  for (const f of DASHBOARD_ASSET_FILES) copyFileSync(join(DASHBOARD_PUBLIC_DIR, f), join(assetsDir, f));
+  const script = await bundleOne("payg-staging", STAGING_SCRIPTS["payg-staging"], opts);
+  return { script, assetsDir };
 }
 
 export async function buildWorkers(opts: BuildOptions): Promise<Record<string, BuiltScript>> {

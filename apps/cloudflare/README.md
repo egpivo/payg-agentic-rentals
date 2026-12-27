@@ -107,7 +107,23 @@ module and no storage binding:
 - `dashboard:read` is granted only to the dashboard client, never with a rental scope, and is not
   advertised in the server metadata (RFC 8414 §2).
 
-Not here: deploying is CF-6, which is not authorized.
+## Staging deploy config (CF-6W)
+
+`src/staging/` prepares the MOCK-only staging deployment; nothing is deployed from the repo. Owner runbook,
+HTTP surface and open questions: `docs/operations/cf6w-workers-deploy.md`.
+
+- `payg-staging` (`src/staging/staging-worker.ts`): ONE script with ProviderDO, CompositeDO, DeviceDO and
+  MockFacilitatorDO and the CF-2/CF-3 role entrypoints (re-exported), bound to each other by self service
+  bindings, plus a read-only front behind Cloudflare Access: the dashboard files, `/api/*` answering
+  `RENTER_NOT_FOUND` (no payg-mcp, no OAuth, no RenterDO in this deployment), `/healthz`, GET only, every
+  MCP/OAuth path 404.
+- `wrangler/staging/wrangler.jsonc`: the deploy config, generated from `src/staging/staging-layout.ts`
+  (MOCK vars only, no account, no secret value, `workers_dev = false`, one custom domain `payg.egpivo.dev`).
+- `npm run payg:cf-preflight` (`src/staging/preflight.ts`): fail-closed check of the config, the shell
+  environment and the built bundle (`dist/staging/`) for any live signer, settlement, network, payment or
+  remote MCP capability. `npm run payg:cf-smoke`: `test/cf6w-staging.test.ts` in Miniflare.
+
+Deploying is done only by the owner, following the runbook.
 
 ## Tests (`node:test` + Miniflare, D-9(a))
 
