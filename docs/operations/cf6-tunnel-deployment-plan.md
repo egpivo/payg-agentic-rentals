@@ -1,8 +1,17 @@
 # CF-6: Demo/Staging deployment through Cloudflare Tunnel (plan)
 
-Status: **Draft, design only.** Nothing in this document has been done. No deploy, no Cloudflare account or API use, no DNS, Access or tunnel changes, no `cloudflared` installed, no secrets, keys or wallets created or handled. Payments stay **MOCK**. Gate E1 is not authorized and nothing here authorizes it. No change to `apps/rental-mcp/src/payments/`, GuardedSigner, the security tests or any ADR.
+Status: **Draft.** The cloud side (tunnel, DNS, Access) is design only and nothing of it has been done. The host-side preparation **CF-6a** is implemented locally (MOCK only) in [`cf6a-local-runtime.md`](cf6a-local-runtime.md); it closes B-1 to B-4 (§11). No deploy, no Cloudflare account or API use, no DNS, Access or tunnel changes, no `cloudflared` installed, no secrets, keys or wallets created or handled. Payments stay **MOCK**. Gate E1 is not authorized and nothing here authorizes it. No change to `apps/rental-mcp/src/payments/`, GuardedSigner, the security tests or any ADR.
 
 Baseline: `main` at `ad44d30` (Task 015 CF-5, PR #52).
+
+Owner decisions on this plan (**2026-12-27**):
+
+| # | Decision |
+|---|---|
+| A-1 | Use the documented architecture (this plan), **with no remote MCP** at first (§5) |
+| A-2 | **Persistent** demo state: SQLite, journals, runtime data and logs survive host and process restarts, plus an explicit, safe demo **reset** procedure (option (a); implemented in CF-6a) |
+| A-3 | **Cloudflare Access with individual e-mail identities only**: no shared login, no shared account; **owner only** at first (§4.3, §10) |
+| A-4 | Proceed with CF-6a (local only, MOCK only) |
 
 Owner decisions this plan builds on (**D-15, decided by the owner 2026-12-27**):
 
@@ -48,7 +57,7 @@ This changes the runtime that [Task 015](../product/task-015-cloudflare-design.m
 - **MCP is not exposed in this step** (no remote MCP); stdio MCP is never exposed.
 - Providers, composites, devices, the mock facilitator and all `POST` routes stay on loopback.
 - **MOCK only**, enforced by the existing code refusals plus a preflight refusal check (§9).
-- Three blockers must be closed before start (§11): persistence across restarts (B-1), the dashboard Host/Origin check behind the tunnel (B-2), and process supervision on this host (B-3).
+- Four blockers had to be closed before start (§11): persistence across restarts (B-1), the dashboard Host/Origin check behind the tunnel (B-2), process supervision on this host (B-3) and the MOCK preflight (B-4). CF-6a closes them locally; B-3 still needs the owner to install the supervision (cf6a-local-runtime.md §4).
 
 ---
 
@@ -85,10 +94,10 @@ The Workers code (CF-2 to CF-5) is **not removed**. It remains a tested, local-o
 | D-7 Profile mapping | (a) scopes on one `/mcp` | not applicable (no remote MCP) | revisit with remote MCP |
 | D-8 Payment-core exception | try shims outside `payments/` | not applicable. The Node payment core runs unchanged | none |
 | D-9 Workers test runner | Miniflare from `node:test` | unchanged (tests still run) | none |
-| D-10 Dashboard authentication | (a) same OAuth as MCP, session cookie | **Superseded for CF-6 by option (b), Cloudflare Access in front** | **owner approval needed** (step A-3 in §12) |
-| D-11 Tenancy | (a) per-principal sandbox | **Superseded for CF-6.** One shared demo renter identity (the `demo` profile home); every Access-approved viewer sees the same rentals | **owner approval needed** (A-3). Mitigation: Access allows only listed e-mails |
+| D-10 Dashboard authentication | (a) same OAuth as MCP, session cookie | **Superseded for CF-6 by option (b), Cloudflare Access in front** | **approved by the owner 2026-12-27 (A-3)** |
+| D-11 Tenancy | (a) per-principal sandbox | **Revisited for CF-6 (A-3).** Access admits **individual e-mail identities only** (no shared login), and only the owner at first. Behind Access the dashboard still shows one MOCK renter dataset (the `demo` profile home of the host); per-viewer tenancy is not built | decided 2026-12-27 (A-3). Adding a second person to the Access list is a new owner decision, because they would see the same MOCK rentals |
 | D-12 Dependencies | dev now, runtime at CF-4 | no new npm dependency. `cloudflared` is a host package, not an npm dependency | owner installs it (§12 O-1) |
-| D-13 Data lifecycle | disposable, 7-day idle deletion, `reset` | **Needs revisiting.** Today `payg:up` deletes all state on stop (§7); a demo host needs a defined lifetime | **owner decision needed** (B-1, A-2) |
+| D-13 Data lifecycle | disposable, 7-day idle deletion, `reset` | **Decided for CF-6 (A-2):** persistent state kept across restarts; explicit, safe reset (`npm run payg:reset`); no automatic deletion | implemented in CF-6a (B-1) |
 | D-14 Keep the local runtime | (a) Node is the reference | **Reinforced.** Node is now also the deployed runtime | none |
 | D-15 Deploy authorization | deferred | **Decided 2026-12-27** (table above) | record in Task 015 §6 |
 
@@ -117,13 +126,13 @@ The Workers code (CF-2 to CF-5) is **not removed**. It remains a tested, local-o
 `payg:up` (`apps/e2e/src/payg-up.ts` → `payg.ts` → `topology.ts`) starts every process below as a child, each with an environment built from scratch (`PATH` plus explicit MOCK values; `topology.ts:93-96`, `payg.ts:159-169`), so ambient shell variables are not inherited.
 
 | Service | Entry | Listens on | Port | Exposed through tunnel? |
-|---|---|---|---|---|
+|---|---|---|---|---|---|
 | Dashboard (demo profile) | `apps/rental-mcp/src/dashboard/main.ts` | `127.0.0.1` only (`main.ts:40` refuses anything else) | **8790** (fixed, `PAYG_DASHBOARD_PORT`) | **Yes, the only one**, behind Access |
-| Mock facilitator + mock algod/indexer | `apps/rental-mcp/src/runtime/mock-facilitator-main.ts` | `127.0.0.1` | ephemeral (`MOCK_FACILITATOR_PORT=0`) | **Never.** It accepts `POST /verify` and `/settle` |
-| Primitive providers ×4 (`venue`, `av`, `livestream`, `ads`) | `apps/rental-server/src/main.ts` via `launch-providers.ts` | `127.0.0.1` (`bindHost`, `BIND_HOST_NOT_LOOPBACK`) | ephemeral (the 84x2 ports in `config/providers/*.example.json` are rewritten per run) | **Never.** `POST /rentals`, `/activate`, `/release`, `/cancel`, `/renewals`, `/access-token/rotate`, `/internal/introspect` |
-| Device simulators ×3 | `apps/device-sim/src/main.ts` | `127.0.0.1` | ephemeral | **Never.** `POST /device/:id/operations` |
-| Composite B `event-production` | `apps/composite-provider/src/main.ts` | `127.0.0.1` | ephemeral | **Never** |
-| Composite A `media-campaign` | same | `127.0.0.1` | ephemeral | **Never** (this is the customer target the agents rent from) |
+| Mock facilitator + mock algod/indexer | `apps/rental-mcp/src/runtime/mock-facilitator-main.ts` | `127.0.0.1` | ephemeral under `payg:up`; **8800** under `payg:serve` (CF-6a) | **Never.** It accepts `POST /verify` and `/settle` |
+| Primitive providers ×4 (`venue`, `av`, `livestream`, `ads`) | `apps/rental-server/src/main.ts` via `launch-providers.ts` | `127.0.0.1` (`bindHost`, `BIND_HOST_NOT_LOOPBACK`) | ephemeral under `payg:up` (the 84x2 ports in `config/providers/*.example.json` are rewritten per run); **8801/8803/8805/8807** under `payg:serve` | **Never.** `POST /rentals`, `/activate`, `/release`, `/cancel`, `/renewals`, `/access-token/rotate`, `/internal/introspect` |
+| Device simulators ×4 | `apps/device-sim/src/main.ts` | `127.0.0.1` | ephemeral; **8802/8804/8806/8808** under `payg:serve` | **Never.** `POST /device/:id/operations` |
+| Composite B `event-production` | `apps/composite-provider/src/main.ts` | `127.0.0.1` | ephemeral; **8811** under `payg:serve` | **Never** |
+| Composite A `media-campaign` | same | `127.0.0.1` | ephemeral; **8812** under `payg:serve` | **Never** (this is the customer target the agents rent from) |
 | Customer MCP (`demo`, `readonly`) | `apps/rental-mcp/src/main.ts` | **stdio**, no socket | n/a | **Never** |
 | Admin / owner tools (`mcp:journal`, keystore and unlock CLIs, `check:providers`) | `apps/rental-mcp/src/cli/*`, `apps/rental-server/src/check-instances.ts` | local CLI, no socket | n/a | **Never** |
 | `cloudflared` metrics | `cloudflared --metrics` | must be `127.0.0.1` | e.g. 20241 (pick at install) | **Never** |
@@ -203,14 +212,14 @@ Routes of the Node dashboard (`apps/rental-mcp/src/dashboard/server.ts`), all at
 - There is **no** payment, reservation, activation, release, policy-write or admin route on the dashboard. Every state change lives on the providers and the MCP, which are never exposed.
 - Every API body passes the redactor (renterKeys, access tokens, signed bytes). Static files come from a fixed list; no filesystem path is derived from the URL, so `..`, `.sqlite`, `.jsonl` or any other file cannot be requested.
 - Security headers on every response: strict CSP (`default-src 'none'`, `frame-ancestors 'none'`), `nosniff`, `no-referrer`, `DENY` framing, `no-store`.
-- **Host check (B-2).** The dashboard accepts only `Host: 127.0.0.1:8790` or `localhost:8790` (`server.ts:78`) and answers 403 `FORBIDDEN_HOST` otherwise. Behind the tunnel the browser sends `Host: payg.egpivo.dev`, so the ingress rewrites it (`httpHostHeader: 127.0.0.1:8790`). This needs no code change and must be verified (V-4).
-- **Origin check (B-2).** A request carrying `Origin` other than the loopback authority is refused 403 (`server.ts:84`). Browsers normally send no `Origin` on same-origin `GET` fetches, so the page should work. If a browser does send `Origin: https://payg.egpivo.dev`, the dashboard fails closed (403), which is safe but breaks the page; the fix would be a small code change (an allow-listed public origin from configuration) in the CF-6a task. Verify in V-4.
+- **Host check (B-2).** The dashboard accepts only `Host: 127.0.0.1:8790` or `localhost:8790` (`server.ts:78`) and answers 403 `FORBIDDEN_HOST` otherwise. Behind the tunnel the browser sends `Host: payg.egpivo.dev`, so the ingress rewrites it (`httpHostHeader: 127.0.0.1:8790`). This needs no code change. **Verified locally in CF-6a** with an ingress emulator (Host rewritten, Cloudflare headers added): pages and `/api/*` 200, other methods 405, files 404, and 403 without the rewrite (cf6a-local-runtime.md §6). The real tunnel is still checked in V-4.
+- **Origin check (B-2).** A request carrying `Origin` other than the loopback authority is refused 403 (`server.ts:84`). Browsers normally send no `Origin` on same-origin `GET` fetches, so the page should work. If a browser does send `Origin: https://payg.egpivo.dev`, the dashboard fails closed (403), which is safe but breaks the page; the fix would be a small code change (an allow-listed public origin from configuration). CF-6a confirmed locally that an explicit `Origin: https://payg.egpivo.dev` is refused (fail closed) and that the page's own requests are same-origin GETs without custom headers; no change was made. A real browser through the real tunnel is checked in V-4.
 
 ### 4.3 Cloudflare Access
 
 - One **self-hosted** Access application covering `payg.egpivo.dev` (all paths).
-- Policy: **Allow**, include = an explicit list of e-mail addresses chosen by the owner (the owner, plus named reviewers if wanted). No "everyone", no e-mail domain rules, no "bypass" and no "service auth" policies.
-- Login method: one-time PIN to e-mail, or a Google login if the owner prefers. Auth0 (D-6) is not needed for this step.
+- Policy: **Allow**, include = an explicit list of **individual** e-mail addresses (A-3). At first the list holds **only the owner's address**. No shared login or shared mailbox, no group or distribution-list address, no "everyone", no e-mail domain rules, no "bypass" and no "service auth" policies. Each person logs in as themselves, so Access logs name a person. Adding anyone later is a separate owner decision (D-11).
+- Login method: one-time PIN to the person's own e-mail, or that person's own Google login if the owner prefers. Auth0 (D-6) is not needed for this step.
 - Session duration: 24 h (owner may shorten). "Enable automatic cloudflared authentication" is not needed.
 - **Order matters:** the Access application is created **before** the public hostname is added, so `payg.egpivo.dev` is never reachable without Access, not even for a minute (§12 O-3 before O-4).
 - Access cannot restrict HTTP methods. Method restriction comes from the dashboard (405) and, optionally, a zone WAF custom rule: `(http.host eq "payg.egpivo.dev" and not http.request.method in {"GET"})` → Block (O-5).
@@ -222,7 +231,7 @@ Routes of the Node dashboard (`apps/rental-mcp/src/dashboard/server.ts`), all at
 
 - **First step: no remote MCP.** The Node MCP (`apps/rental-mcp/src/main.ts`) only speaks stdio and has no HTTP transport. Adding one would be new code with authentication, scopes and the custody questions of D-2 and ADR-A1. It is not part of this plan.
 - **stdio MCP is never exposed**: not through the tunnel, not through `socat`, `ttyd`, a web terminal or any MCP-over-HTTP proxy (`mcp-proxy`, `supergateway` and similar). The plan's verification includes a check that no such process listens (V-6).
-- Agents on this host keep using the plugin launcher (`integrations/payg-rentals/bin/payg.mjs`) with the `demo` and `readonly` profiles that `payg:up` writes to `~/.payg/profiles/`. The MCP key stays agent-side and ephemeral (ADR-A1).
+- Agents on this host keep using the plugin launcher (`integrations/payg-rentals/bin/payg.mjs`) with the `demo` and `readonly` profiles that `payg:up` (development) or `payg:serve` (this deployment, CF-6a) writes to `~/.payg/profiles/`. The MCP key stays agent-side and ephemeral (ADR-A1).
 - Later options, each needing its own owner gate: (a) the CF-4 Workers remote MCP (OAuth, `RenterDO`, sealed MOCK key, D-2 conditions), or (b) a Streamable HTTP transport for the Node MCP behind Access with service tokens. Neither is recommended for this step.
 
 ---
@@ -240,7 +249,7 @@ There is no dedicated `/healthz` route today. Adding one is a code change (follo
 | Public path protected | from outside, without login: `curl -sI https://payg.egpivo.dev/` | `302` to `*.cloudflareaccess.com` (never `200`) |
 | Edge to origin | after Access login, open `https://payg.egpivo.dev/` | dashboard page, mode badge MOCK |
 
-A watchdog (systemd `ExecStartPost`/timer, §8) may run the first check every minute and restart the PAYG unit after 3 consecutive failures. Cloudflare Health Checks/Notifications are optional and owner-only.
+CF-6a: `payg:serve` runs the first check itself every 20 s and exits (exit 1, so systemd or the supervisor restarts it) after 3 consecutive failures; `npm run payg:health` runs it by hand. No separate timer is needed. Cloudflare Health Checks/Notifications are optional and owner-only.
 
 ---
 
@@ -255,7 +264,10 @@ A watchdog (systemd `ExecStartPost`/timer, §8) may run the first check every mi
 
 So a restart today is a **fresh, empty demo**: all MOCK rentals are gone, and an old MCP home could not be reused anyway because its provider URL would change. This is fine for a demo that resets on restart; it is not "persistent".
 
-### 7.2 Target layout (needs the CF-6a code change, B-1)
+### 7.2 Target layout (implemented in CF-6a, B-1)
+
+Implemented as `npm run payg:serve` with `PAYG_RUNTIME_DIR` (layout, fixed ports and reset in cf6a-local-runtime.md §2 and §5). The proposal below is kept for reference; under systemd the directory is `/var/lib/payg-demo` (`StateDirectory=`), with `state/`, `logs/`, `run/` and `archive/` inside.
+
 
 | Path (proposal) | Content | Mode |
 |---|---|---|
@@ -273,7 +285,7 @@ Requirements for CF-6a: a persistent mode for `payg:up` (fixed base directory in
 - Nightly (owner-enabled timer): a consistent copy of each SQLite file with `VACUUM INTO '/var/backups/payg-demo/<date>/<name>.sqlite'` (or the SQLite online backup API), plus a copy of the MCP homes preserving `0600`. Retention 7 days, matching D-13's 7-day window.
 - Backups contain only MOCK data, but the MCP homes hold renterKeys and access tokens, so the backup directory is treated like the data directory: `0700`, never in git, never synced to a shared or cloud location without a separate owner decision.
 - Restore: stop the PAYG unit, replace the directory from a backup, start. A restore across a port change is not possible (bound provider URLs), another reason for fixed ports.
-- If the owner chooses "demo resets on restart" (A-2 option b), backups are unnecessary and not set up.
+- The owner chose persistent state (A-2(a)). Automated backups are not part of CF-6a; a manual stop-copy-start backup is in cf6a-local-runtime.md §5.
 
 ### 7.4 Never served
 
@@ -295,7 +307,7 @@ Two units, both owner-installed and owner-enabled (sudo), proposed as systemd sy
 
 `payg:up` already stops all children when it receives `SIGTERM` (`payg-up.ts:25`, `payg.ts` `stop()`), so `systemctl stop` is clean. If one child dies, the topology does not restart that child by itself; the watchdog (§6) restarts the whole unit.
 
-**B-3:** this host reports WSL2. systemd in WSL needs `[boot] systemd=true` in `/etc/wsl.conf`, and WSL must be kept running by Windows (it stops when idle unless configured). If the owner does not want systemd in WSL, the alternative is a supervisor started by the owner's login (e.g. a `tmux`/`screen` session or a user-level process manager), which is weaker: no restart after reboot. Running `cloudflared` as a Windows service that points to the WSL loopback is possible but adds a cross-OS hop and is not recommended.
+**B-3 (CF-6a):** unit template `deploy/cf6/payg-demo.service`, supervisor `deploy/cf6/payg-supervise.sh` (no systemd), and the exact owner commands (systemd in WSL, keepalive / boot task) are in cf6a-local-runtime.md §4. Background: this host reports WSL2. systemd in WSL needs `[boot] systemd=true` in `/etc/wsl.conf`, and WSL must be kept running by Windows (it stops when idle unless configured). If the owner does not want systemd in WSL, the alternative is a supervisor started by the owner's login (e.g. a `tmux`/`screen` session or a user-level process manager), which is weaker: no restart after reboot. Running `cloudflared` as a Windows service that points to the WSL loopback is possible but adds a cross-OS hop and is not recommended.
 
 ### 8.2 Logging
 
@@ -336,7 +348,9 @@ Two units, both owner-installed and owner-enabled (sudo), proposed as systemd sy
 
 Note: the Gate E1 TestNet path exists in the code (Task 014A) and is unlocked only by the ack constant. The deployment must make sure that path can never be reached, which is what §9.2 adds.
 
-### 9.2 Preflight refusal check (to implement in CF-6a; design only here)
+### 9.2 Preflight refusal check (implemented in CF-6a)
+
+Implemented as `npm run payg:preflight` / the first step of `payg:serve` (`apps/e2e/src/cf6/preflight.ts`), with more checks than listed below (signer and settlement resolved through the services' own config functions, provider configs, profiles, port conflicts); the codes and tests are in cf6a-local-runtime.md §3. The original design:
 
 A script run as `ExecStartPre` of `payg-demo.service` and by hand before any start. It **refuses to start** (non-zero exit, typed code, nothing launched) if:
 
@@ -363,20 +377,20 @@ Tests for CF-6a (local, no network): each refusal case above fails the preflight
 - **Minimal exposure.** One hostname, one origin, GET only, Access in front, catch-all 404, no private-network routes, no remote MCP.
 - **Zone safety.** No change to the apex, other records, zone-wide HSTS or zone-wide settings beyond an optional WAF rule scoped to `payg.egpivo.dev`.
 - **Least privilege on the host.** Separate `payg` and `cloudflared` users; neither can read the other's files; neither has sudo.
-- **Shared demo identity.** All allowed viewers see the same MOCK rentals (D-11 superseded). Do not add people to the Access list who should not see each other's demo activity.
+- **Individual identities only (A-3).** Access admits listed individual e-mail addresses only, no shared login; at first only the owner. The dashboard behind it shows one MOCK renter dataset, so anyone added later would see the same demo rentals: adding a person is a separate owner decision.
 
 ---
 
 ## 11. Deployment blockers
 
-| # | Blocker | Why it blocks | Resolution | Who |
+| # | Blocker | Why it blocks | Resolution | Who | Status (2026-12-27) |
 |---|---|---|---|---|
-| B-1 | `payg:up` state is temporary and its ports are ephemeral (§7.1) | "persistent" deployment and backups are impossible; every restart is a fresh demo | either (a) CF-6a persistent mode (fixed dir, fixed ports, no delete on stop, `reset`), or (b) owner accepts "demo resets on restart" for the first step | owner decides (A-2); agent implements (a) locally, MOCK |
-| B-2 | dashboard Host and Origin checks (`server.ts:78`, `:84`) | without the Host rewrite every tunnel request is 403 | `httpHostHeader: 127.0.0.1:8790` in ingress (config); verify locally with a `Host`/`Origin` test; code change only if a browser sends `Origin` | agent verifies locally; owner sets the ingress option |
-| B-3 | process supervision on a WSL2 host | `cloudflared` and PAYG must survive logout and restart | owner confirms systemd in WSL (`/etc/wsl.conf`) and that WSL stays running; else accept a weaker supervisor | owner only |
-| B-4 | MOCK preflight refusal does not exist yet (§9.2) | the plan requires a refusal check before start | CF-6a implements it with tests | agent (local), owner approves |
-| B-5 | no `/healthz` route | health checks use `/api/policy` instead | acceptable for the first step; F-1 optional | none required |
-| B-6 | `cloudflared` not installed; no tunnel, Access app or DNS record | cannot start | owner steps O-1 to O-6 | owner only |
+| B-1 | `payg:up` state is temporary and its ports are ephemeral (§7.1) | "persistent" deployment and backups are impossible; every restart is a fresh demo | either (a) CF-6a persistent mode (fixed dir, fixed ports, no delete on stop, `reset`), or (b) owner accepts "demo resets on restart" for the first step | owner decides (A-2); agent implements (a) locally, MOCK | **closed locally (CF-6a)**: `payg:serve` persistent mode, fixed ports, `payg:reset`; restart/kill -9 drills pass |
+| B-2 | dashboard Host and Origin checks (`server.ts:78`, `:84`) | without the Host rewrite every tunnel request is 403 | `httpHostHeader: 127.0.0.1:8790` in ingress (config); verify locally with a `Host`/`Origin` test; code change only if a browser sends `Origin` | agent verifies locally; owner sets the ingress option | **verified locally (CF-6a)** with an ingress emulator; owner still sets `httpHostHeader` and checks V-4 |
+| B-3 | process supervision on a WSL2 host | `cloudflared` and PAYG must survive logout and restart | owner confirms systemd in WSL (`/etc/wsl.conf`) and that WSL stays running; else accept a weaker supervisor | owner only | **prepared (CF-6a)**: unit template, WSL supervisor, owner commands; **owner must install** (cf6a-local-runtime.md §4) |
+| B-4 | MOCK preflight refusal does not exist yet (§9.2) | the plan requires a refusal check before start | CF-6a implements it with tests | agent (local), owner approves | **closed (CF-6a)**: preflight + post-check with a test per refusal |
+| B-5 | no `/healthz` route | health checks use `/api/policy` instead | acceptable for the first step; F-1 optional | none required | open, not required (F-1) |
+| B-6 | `cloudflared` not installed; no tunnel, Access app or DNS record | cannot start | owner steps O-1 to O-6 | owner only | open, owner only (CF-6b) |
 
 Follow-ups (not blockers): F-1 `/healthz` on the dashboard; F-2 validate `Cf-Access-Jwt-Assertion` (Access team domain + AUD) at the origin; F-3 decide whether and how to expose MCP remotely (new gate).
 
@@ -390,11 +404,11 @@ Legend: **OWNER ONLY** = needs the Cloudflare account, sudo on the host, or a se
 
 | # | Approval | Who |
 |---|---|---|
-| A-1 | Approve this plan (review of this Draft PR) | **OWNER ONLY** |
-| A-2 | B-1 choice: (a) persistent demo state (CF-6a persistent mode, 7-day backups) or (b) demo resets on restart for the first step | **OWNER ONLY** |
-| A-3 | Accept for CF-6: D-10 → Cloudflare Access (instead of the OAuth session cookie); D-11 → one shared demo identity; D-1 superseded for CF-6 (Node runtime behind a tunnel) | **OWNER ONLY** |
-| A-4 | Authorize task **CF-6a** (code, local only, MOCK only, Draft PR): preflight refusal + post-check with tests (§9.2), persistent mode if A-2(a), local verification of the Host rewrite and Origin behaviour (B-2), systemd unit **templates without secrets**, optional F-1 | **OWNER ONLY** to approve; AGENT implements |
-| A-5 | The Access allow-list: exact e-mail addresses and login method | **OWNER ONLY** |
+| A-1 | Approve this plan (review of this Draft PR) | **OWNER ONLY** — **decided 2026-12-27**: documented architecture, no remote MCP at first |
+| A-2 | B-1 choice: (a) persistent demo state or (b) demo resets on restart | **OWNER ONLY** — **decided 2026-12-27: (a)** persistent, with an explicit safe reset |
+| A-3 | Accept for CF-6: D-10 → Cloudflare Access (instead of the OAuth session cookie); D-11 → Access with individual e-mail identities only, no shared login, owner only at first; D-1 superseded for CF-6 (Node runtime behind a tunnel) | **OWNER ONLY** — **decided 2026-12-27** |
+| A-4 | Authorize task **CF-6a** (code, local only, MOCK only, Draft PR): preflight refusal + post-check with tests (§9.2), persistent mode if A-2(a), local verification of the Host rewrite and Origin behaviour (B-2), systemd unit **templates without secrets**, optional F-1 | **OWNER ONLY** — **authorized 2026-12-27**; implemented (Draft PR) |
+| A-5 | The Access allow-list: exact e-mail addresses and login method | **OWNER ONLY** — owner only at first (A-3); the owner enters the address in Access |
 
 ### Steps (after CF-6a is merged)
 
@@ -432,11 +446,13 @@ Legend: **OWNER ONLY** = needs the Cloudflare account, sudo on the host, or a se
 ### ADR-CF5 — Demo/Staging runs the Node runtime behind Cloudflare Tunnel
 - Status: **Proposed** (D-15 decided by the owner 2026-12-27; this ADR is not yet accepted).
 - Decision: the CF-6 Demo/Staging deployment runs the existing Node runtime (`payg:up`) on the Orca server. Cloudflare provides DNS (`payg.egpivo.dev` only), TLS at the edge, a named tunnel and Access. The only public origin is the read-only dashboard on `127.0.0.1:8790`, behind an Access Allow policy; every other service stays on loopback. No remote MCP in this step; stdio MCP is never exposed. MOCK only, enforced by the code refusals and a preflight refusal check. Secrets (the tunnel token) are owner-managed and never readable by agents. The Workers implementation (CF-2 to CF-5) remains a local, tested target and needs its own gate to be deployed.
-- Consequences: D-10 and D-11 are superseded for CF-6 (Access, one shared demo identity); D-13 needs a CF-6 lifetime choice; ADR-A1 is unaffected (MCP stays agent-side); ADR-CF3's "no public route to providers" holds through loopback binding and a single-origin ingress.
+- Consequences: D-10 and D-11 are superseded for CF-6 (Access with individual e-mail identities, no shared login, owner only at first; one MOCK renter dataset behind it); D-13 is decided as persistent state with an explicit reset (A-2); ADR-A1 is unaffected (MCP stays agent-side); ADR-CF3's "no public route to providers" holds through loopback binding and a single-origin ingress.
 
 ---
 
 ## 14. Safety declaration for this task
+
+(For the plan as first written, PR #53. CF-6a has its own declaration in its PR; it updated this file for the owner decisions of 2026-12-27.)
 
 - Documentation only: this file is the only change.
 - No deploy, no Cloudflare account, API, DNS, Access, WAF or tunnel action; `cloudflared` not installed or run. Network use: `git push` of this feature branch and the Draft PR.

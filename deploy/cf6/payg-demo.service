@@ -1,0 +1,59 @@
+# Task 015 CF-6a: systemd unit TEMPLATE for the persistent MOCK runtime (option A in
+# docs/operations/cf6a-local-runtime.md §4). Owner-installed (sudo); agents never install it.
+# No secret here and none needed: the runtime is MOCK only and builds every child environment itself.
+#
+# Replace the three placeholders before installing:
+#   @REPO@   absolute path of a checkout at the reviewed commit, readable by the service user
+#   @USER@   the dedicated, unprivileged service user (proposal: payg)
+#   @NODE_DIR@  directory holding the `node` (>= 22.13) binary, e.g. /usr/bin or /home/payg/.nvm/versions/node/v22.x/bin
+#
+# Install (owner):
+#   sudo install -m 0644 payg-demo.service /etc/systemd/system/payg-demo.service
+#   sudo systemctl daemon-reload && sudo systemctl enable --now payg-demo.service
+[Unit]
+Description=PAYG Agentic Rentals demo runtime (MOCK only, 127.0.0.1 only)
+After=network.target
+# A refusal loop (ExecStartPre exiting 3 again and again) ends here: the unit goes to "failed".
+StartLimitIntervalSec=300
+StartLimitBurst=5
+
+[Service]
+Type=simple
+User=@USER@
+Group=@USER@
+WorkingDirectory=@REPO@
+# The ONLY environment: no PAYG_* live variable, no endpoint, no key (the preflight refuses them).
+Environment=PATH=@NODE_DIR@:/usr/local/bin:/usr/bin:/bin
+Environment=PAYG_RUNTIME_DIR=/var/lib/payg-demo
+# systemd creates /var/lib/payg-demo owned by @USER@ with mode 0700.
+StateDirectory=payg-demo
+StateDirectoryMode=0700
+UMask=0077
+# §9.2: the MOCK preflight before anything starts (payg:serve runs it again itself).
+ExecStartPre=@NODE_DIR@/node --no-warnings=ExperimentalWarning --import tsx apps/e2e/src/cf6/preflight-main.ts
+ExecStart=@NODE_DIR@/node --no-warnings=ExperimentalWarning --import tsx apps/e2e/src/cf6/serve-main.ts
+# Stop: SIGTERM to payg:serve, which stops every child; anything left in the cgroup is killed.
+KillMode=mixed
+KillSignal=SIGTERM
+TimeoutStopSec=45
+# Crash (exit 1, a child died, the dashboard hung, killed): restart. Safety refusal (3) or a
+# non-MOCK dashboard (5): never restart. 75 (port still in use) is retried.
+Restart=on-failure
+RestartSec=5
+RestartPreventExitStatus=3 5
+# Hardening. The runtime only needs its state directory and the profiles directory.
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=read-only
+ReadWritePaths=/var/lib/payg-demo /home/@USER@/.payg
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+
+[Install]
+WantedBy=multi-user.target

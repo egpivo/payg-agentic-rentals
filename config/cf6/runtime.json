@@ -1,0 +1,18 @@
+{
+  "description": "Task 015 CF-6a: persistent MOCK runtime for the Demo/Staging host (docs/operations/cf6a-local-runtime.md). Fixed loopback ports so provider URLs (and the MCP homes bound to them) survive restarts. No secrets, no paths: the runtime directory comes from PAYG_RUNTIME_DIR. Only the dashboard (8790) is ever named by the tunnel ingress.",
+  "mode": "mock",
+  "topology": "config/demo/d2-topology.json",
+  "agentHolds": true,
+  "reconcileIntervalMs": 2000,
+  "ports": {
+    "dashboard": 8790,
+    "mockFacilitator": 8800,
+    "primitives": {
+      "venue-provider": { "server": 8801, "device": 8802 },
+      "av-provider": { "server": 8803, "device": 8804 },
+      "livestream-provider": { "server": 8805, "device": 8806 },
+      "ads-provider": { "server": 8807, "device": 8808 }
+    },
+    "composites": { "event-production": 8811, "media-campaign": 8812 }
+  }
+}
