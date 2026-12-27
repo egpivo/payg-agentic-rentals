@@ -6,7 +6,7 @@
 // - `node:sqlite` -> node-sqlite-unavailable.ts (Workers storage is DoSqlPort; see that file).
 // - test builds only: `node:test` -> the caller's shim (the SqlPort contract runs inside workerd).
 // `__PAYG_TEST_BUILD__` is false in a normal build, so test-only routes are compiled out.
-import { mkdirSync } from "node:fs";
+import { copyFileSync, mkdirSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { build, type Plugin } from "esbuild";
@@ -36,7 +36,19 @@ export const MCP_SCRIPTS = {
   "payg-stub-idp": join(SRC, "mcp", "stub-idp-worker.ts"),
 } as const;
 
+/**
+ * CF-5 (design §2.1): the dashboard. Its own script and build: it holds no DO, no payment module and
+ * no storage binding; its only bindings are MCP (RPC to payg-mcp's DashboardApi entrypoint) and ASSETS.
+ */
+export const DASHBOARD_SCRIPTS = {
+  "payg-dashboard": join(SRC, "dashboard", "dashboard-worker.ts"),
+} as const;
+
 const RENTAL_MCP_SRC = resolve(SRC, "../../rental-mcp/src");
+/** The Node dashboard's static files, served unchanged as Workers Static Assets (CF-5). */
+export const DASHBOARD_PUBLIC_DIR = join(RENTAL_MCP_SRC, "dashboard", "public");
+export const DASHBOARD_ASSET_FILES = ["index.html", "app.js", "present.js", "app.css"] as const;
+export const DASHBOARD_ASSETS_DIRNAME = "payg-dashboard-assets";
 /**
  * payg-mcp only (CF-4, outside apps/rental-mcp/src/payments/, which is bundled unchanged):
  * - protected-file.ts -> the RenterDO storage implementation (design §4.2; CF-0 D-8 recommendation);
@@ -119,6 +131,21 @@ export async function buildMcpWorkers(opts: BuildOptions): Promise<Record<string
   const out: Record<string, BuiltScript> = {};
   for (const [name, entry] of Object.entries(entries)) out[name] = await bundleOne(name, entry, { ...opts, aliases: MCP_ALIASES });
   return out;
+}
+
+/**
+ * CF-5: build payg-dashboard (plus test fixtures in a test build) and copy the static files into
+ * `<outDir>/payg-dashboard-assets/` (the Static Assets directory). Returns the scripts and that directory.
+ */
+export async function buildDashboardWorker(opts: BuildOptions): Promise<{ scripts: Record<string, BuiltScript>; assetsDir: string }> {
+  mkdirSync(opts.outDir, { recursive: true });
+  const assetsDir = join(opts.outDir, DASHBOARD_ASSETS_DIRNAME);
+  mkdirSync(assetsDir, { recursive: true });
+  for (const f of DASHBOARD_ASSET_FILES) copyFileSync(join(DASHBOARD_PUBLIC_DIR, f), join(assetsDir, f));
+  const entries: Record<string, string> = { ...DASHBOARD_SCRIPTS, ...(opts.testBuild ? (opts.extra ?? {}) : {}) };
+  const scripts: Record<string, BuiltScript> = {};
+  for (const [name, entry] of Object.entries(entries)) scripts[name] = await bundleOne(name, entry, opts);
+  return { scripts, assetsDir };
 }
 
 export async function buildWorkers(opts: BuildOptions): Promise<Record<string, BuiltScript>> {

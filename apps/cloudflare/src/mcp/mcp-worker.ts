@@ -17,10 +17,16 @@
 // - MOCK only (D-2 condition 1): any live/TestNet/settlement-URL setting or a missing
 //   RENTER_SEAL_SECRET refuses every request before the OAuth layer (503 with the code). The fetch
 //   guard refuses every URL fetch at module load.
-import OAuthProvider, { AuthorizationError, authorizationErrorRedirect, insufficientScope } from "@cloudflare/workers-oauth-provider";
+import OAuthProvider, {
+  AuthorizationError,
+  authorizationErrorRedirect,
+  insufficientScope,
+  type OAuthProviderOptions,
+} from "@cloudflare/workers-oauth-provider";
 import { egressProbe } from "../egress-probe.ts";
 import { assertMockOnlyEnv, installFetchGuard, refusalResponse } from "../fetch-guard.ts";
 import { isTenant, tenantOf } from "../identity.ts";
+import { isDashboardClient } from "./dashboard-api.ts";
 import type { McpEnv } from "./env.ts";
 import {
   assertHostedMcpMockOnly,
@@ -31,12 +37,14 @@ import {
   profileFor,
   renterName,
   requireRenterSealSecret,
+  SCOPE_DASHBOARD,
   SCOPE_READ,
   SCOPE_RESERVE,
   SCOPES_SUPPORTED,
 } from "./renter-identity.ts";
 import { H_CAPABILITY, H_RENTER, H_SESSION } from "./session-do.ts";
 
+export { DashboardApi } from "./dashboard-api.ts";
 export { RenterDO } from "./renter-do.ts";
 export { McpSessionDO } from "./session-do.ts";
 
@@ -136,6 +144,20 @@ ${loopback ? "<p><strong>This sends access to an app on your computer.</strong> 
 </form>`;
 }
 
+/** CF-5 (D-10(a)): the consent page of the first-party dashboard client: read-only, no profile choice. */
+function dashboardConsentPage(redirectHost: string, handle: string): string {
+  return `<!doctype html>
+<meta charset="utf-8">
+<title>PAYG sandbox: sign in to the dashboard</title>
+<h1>Sign in to the PAYG dashboard?</h1>
+<p>The read-only PAYG dashboard at <strong>${htmlEscape(redirectHost)}</strong> will show your MOCK rentals (${SCOPE_DASHBOARD}). It cannot reserve, pay, operate or release anything.</p>
+<form method="post">
+  <input type="hidden" name="handle" value="${htmlEscape(handle)}">
+  <input type="hidden" name="profile" value="dashboard">
+  <p><button name="decision" value="approve">Allow</button> <button name="decision" value="deny">Deny</button></p>
+</form>`;
+}
+
 async function site(req: Request, env: McpEnv): Promise<Response> {
   const url = new URL(req.url);
   const oauth = env.OAUTH_PROVIDER;
@@ -145,9 +167,10 @@ async function site(req: Request, env: McpEnv): Promise<Response> {
       const details = await oauth.describeConsent(request);
       const consent = await oauth.beginConsent(request);
       consent.headers.set("Content-Type", "text/html; charset=utf-8");
-      return new Response(consentPage(details.clientName, details.redirectHost, details.redirectIsLoopback, consent.handle), {
-        headers: consent.headers,
-      });
+      const page = (await isDashboardClient(env, request.clientId))
+        ? dashboardConsentPage(details.redirectHost, consent.handle)
+        : consentPage(details.clientName, details.redirectHost, details.redirectIsLoopback, consent.handle);
+      return new Response(page, { headers: consent.headers });
     }
     if (url.pathname === "/authorize" && req.method === "POST") {
       const form = await req.formData();
@@ -156,9 +179,17 @@ async function site(req: Request, env: McpEnv): Promise<Response> {
         const denied = await oauth.denyConsent(req, handle);
         return new Response(null, { status: 302, headers: denied.headers });
       }
+      // CF-5: the dashboard's consent form posts profile=dashboard; dashboard:read is approved only for
+      // the dashboard client, and the dashboard client never gets a rental scope (re-checked at /callback).
+      const forDashboard = form.get("profile") === "dashboard";
       const profile = form.get("profile") === "readonly" ? "readonly" : "demo";
-      const scope = grantScopes(profile === "demo" ? [SCOPE_READ, SCOPE_RESERVE] : [SCOPE_READ]);
+      const scope = forDashboard ? [SCOPE_DASHBOARD] : grantScopes(profile === "demo" ? [SCOPE_READ, SCOPE_RESERVE] : [SCOPE_READ]);
       const approved = await oauth.approveConsent(req, handle, { scope });
+      if (forDashboard !== (await isDashboardClient(env, approved.request.clientId)))
+        return new Response("authorization failed: invalid_request", {
+          status: 400,
+          headers: { "Content-Type": "text/plain; charset=utf-8" },
+        });
       const { state, headers } = await oauth.beginUpstream(approved.request, { headers: approved.headers });
       const to = new URL(env.IDP_AUTHORIZE_URL);
       to.searchParams.set("client_id", "payg-mcp");
@@ -179,11 +210,26 @@ async function site(req: Request, env: McpEnv): Promise<Response> {
         headers.set("Location", authorizationErrorRedirect(original, "access_denied", "sign-in failed"));
         return new Response(null, { status: 302, headers });
       }
-      const scope = grantScopes(original.scope);
+      // The authoritative scope decision (CF-5): the dashboard client gets dashboard:read and nothing
+      // else; every other client gets rental scopes only (grantScopes never yields dashboard:read).
+      const dashboard = await isDashboardClient(env, original.clientId);
+      const scope = dashboard ? (original.scope.includes(SCOPE_DASHBOARD) ? [SCOPE_DASHBOARD] : []) : grantScopes(original.scope);
+      if (scope.length === 0) {
+        headers.set("Location", authorizationErrorRedirect(original, "invalid_scope"));
+        return new Response(null, { status: 302, headers });
+      }
+      // A dashboard grant carries no rental scope, so its "readonly" profile never opens /mcp
+      // (capabilityFor() is null and requiredScopes refuses it).
       const profile = profileFor(scope);
       const tenant = tenantOf(who.iss, who.sub);
       const props: GrantProps = { tenant, profile };
-      const { redirectTo } = await oauth.completeAuthorization({ request: original, userId: tenant, metadata: { profile }, scope, props });
+      const { redirectTo } = await oauth.completeAuthorization({
+        request: original,
+        userId: tenant,
+        metadata: { profile: dashboard ? "dashboard" : profile },
+        scope,
+        props,
+      });
       headers.set("Location", redirectTo);
       return new Response(null, { status: 302, headers });
     }
@@ -205,10 +251,9 @@ async function site(req: Request, env: McpEnv): Promise<Response> {
 const providers = new Map<string, OAuthProvider<McpEnv>>();
 const ORIGIN_RE = /^https:\/\/[a-z0-9.-]+(:[0-9]{1,5})?$/;
 
-function providerFor(origin: string): OAuthProvider<McpEnv> {
-  const cached = providers.get(origin);
-  if (cached) return cached;
-  const p = new OAuthProvider<McpEnv>({
+/** The authorization server's options for one public origin (shared with DashboardApi, CF-5). */
+export function oauthOptions(origin: string): OAuthProviderOptions<McpEnv> {
+  return {
     resourceMetadata: { resource: `${origin}/mcp`, authorization_servers: [origin], resource_name: "PAYG rental MCP (MOCK sandbox)" },
     apiRoute: ["/mcp"],
     apiHandler: { fetch: (req: Request, env: McpEnv, ctx: any) => api(req, env, ctx) } as any,
@@ -216,12 +261,33 @@ function providerFor(origin: string): OAuthProvider<McpEnv> {
     authorizeEndpoint: "/authorize",
     tokenEndpoint: "/oauth/token",
     clientRegistrationEndpoint: "/oauth/register",
-    scopesSupported: [...SCOPES_SUPPORTED],
+    // dashboard:read is supported (CF-5) but not advertised: see hideDashboardScope().
+    scopesSupported: [...SCOPES_SUPPORTED, SCOPE_DASHBOARD],
     requiredScopes: [SCOPE_READ],
     accessTokenTTL: 3600,
-  });
+  };
+}
+
+export function providerFor(origin: string): OAuthProvider<McpEnv> {
+  const cached = providers.get(origin);
+  if (cached) return cached;
+  const p = new OAuthProvider<McpEnv>(oauthOptions(origin));
   providers.set(origin, p);
   return p;
+}
+
+/**
+ * CF-5: the first-party dashboard scope is not offered to registered MCP clients, so the metadata
+ * documents leave it out (RFC 8414 §2: a server MAY omit supported scope values). Grants enforce it
+ * independently (site() /callback).
+ */
+async function hideDashboardScope(res: Response): Promise<Response> {
+  if (!res.ok || !(res.headers.get("content-type") ?? "").includes("application/json")) return res;
+  const doc = (await res.json()) as Record<string, unknown>;
+  if (Array.isArray(doc.scopes_supported)) doc.scopes_supported = doc.scopes_supported.filter((x) => x !== SCOPE_DASHBOARD);
+  const headers = new Headers(res.headers);
+  headers.delete("content-length");
+  return new Response(JSON.stringify(doc), { status: res.status, headers });
 }
 
 export default {
@@ -238,7 +304,9 @@ export default {
     } catch (e) {
       return refusalResponse(e);
     }
-    if (new URL(req.url).origin !== origin) return jsonError(404, "NOT_FOUND", "unknown host");
-    return (providerFor(origin) as any).fetch(req, env, ctx);
+    const url = new URL(req.url);
+    if (url.origin !== origin) return jsonError(404, "NOT_FOUND", "unknown host");
+    const res: Response = await (providerFor(origin) as any).fetch(req, env, ctx);
+    return url.pathname.startsWith("/.well-known/") ? hideDashboardScope(res) : res;
   },
 };

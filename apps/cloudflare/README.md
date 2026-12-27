@@ -1,12 +1,13 @@
-# apps/cloudflare: PAYG on Cloudflare Workers (Task 015, CF-2 to CF-4)
+# apps/cloudflare: PAYG on Cloudflare Workers (Task 015, CF-2 to CF-5)
 
-Status: **CF-4, local Miniflare only. MOCK only.** No deploy, no `wrangler login`/`deploy`, no
+Status: **CF-5, local Miniflare only. MOCK only.** No deploy, no `wrangler login`/`deploy`, no
 Cloudflare account, no remote bindings. Design: `docs/product/task-015-cloudflare-design.md` (§1.6,
-§2, §3, §5.2 CF-2/CF-3/CF-4). CF-0 evidence: `spikes/cf0/REPORT.md`.
+§2, §3, §5.2 CF-2 to CF-5). CF-0 evidence: `spikes/cf0/REPORT.md`.
 
 The Node + stdio runtime is still the reference runtime (D-14). This directory adds Workers scripts
 for the provider side of the topology: primitives (CF-2) and recursive composites (CF-3), and the
-remote MCP server for renters (CF-4). It does not change how the Node runtime behaves.
+remote MCP server for renters (CF-4) and the read-only dashboard (CF-5). It does not change how the
+Node runtime behaves.
 
 ## Scripts (D-4(b): one script per role)
 
@@ -80,7 +81,33 @@ bundle that carries the payment core:
 At bundle time `payments/index.ts` is replaced by `src/mcp/payments-mock.ts` and `payments/keystore.ts`
 by `src/mcp/keystore-constants.ts` (CF-0 F-2), so no keystore, unlock or live code is in the bundle.
 
-Not here (later phases): the dashboard is CF-5. Deploying is CF-6, which is not authorized.
+## Dashboard (CF-5, D-10(a))
+
+Built separately as well (`buildDashboardWorker`, `wrangler/dashboard/`); it holds no DO, no payment
+module and no storage binding:
+
+- `payg-dashboard` (`src/dashboard/dashboard-worker.ts`): the Workers port of the Node dashboard
+  (`apps/rental-mcp/src/dashboard/server.ts`). The unchanged files of
+  `apps/rental-mcp/src/dashboard/public/` are Workers Static Assets, served only through the Worker
+  (`run_worker_first`, fixed allow-list). Same GET-only `/api` routes, envelopes and security headers;
+  HEAD and every other method 405; the Host must be `DASHBOARD_ORIGIN`; a cross-origin `Origin` is 403.
+- Sign-in: `GET /login` starts authorization code + PKCE (S256) against payg-mcp's authorization
+  server as its first-party client, scope `dashboard:read`. payg-mcp shows a dashboard consent page
+  (no profile choice). `GET /callback` checks the signed login cookie (state, verifier); payg-mcp
+  redeems the code in-process over the `MCP` binding (`src/mcp/dashboard-api.ts`, entrypoint
+  `DashboardApi`), revokes the grant at once and returns only the tenant. The token never reaches
+  payg-dashboard or the browser.
+- Session (`src/dashboard/session.ts`): a signed, `HttpOnly`, `Secure`, `SameSite=Strict`
+  `__Host-payg_session` cookie with the tenant, the selected profile and the expiry (1 h). MAC keys
+  are HKDF'd from the `DASHBOARD_SESSION_SECRET` Worker secret. The profile defaults to `demo`; with
+  both renter identities the page gets a profile switcher (`GET /profile?p=...`, same expiry).
+- Reads: `DashboardApi.read` -> `RenterDO.dashboardRead`, the same `RentalReader` as the MCP read
+  tools, redacted there. Read only: it never creates a renter (`RENTER_NOT_FOUND`), never calls the
+  coordinator, never runs recovery and is not activity for the idle alarm.
+- `dashboard:read` is granted only to the dashboard client, never with a rental scope, and is not
+  advertised in the server metadata (RFC 8414 §2).
+
+Not here: deploying is CF-6, which is not authorized.
 
 ## Tests (`node:test` + Miniflare, D-9(a))
 
@@ -119,6 +146,16 @@ CF-4:
   destruction on reset and idle deletion, redaction, one coordinator per renter.
 - `cf4-bundle-scan.test.ts` and `cf4-units.test.ts`: what the payg-mcp bundle may contain, the sealed
   key, the bundle-time substitutes, scopes, and the `wrangler/mcp` files.
+
+CF-5:
+
+- `cf5-dashboard-check.test.ts` (exit criterion): the port of `apps/e2e/src/dashboard-check.ts`, Gates
+  D1–D7, with a headless Chromium against payg-dashboard in Miniflare (differences listed in
+  `test/fixtures/cf5-dashboard-check.ts`). Needs Playwright's Chromium, as in CI.
+- `cf5-dashboard-session.test.ts`: sign-in, PKCE, cookie attributes, forged/tampered/expired cookies,
+  replay, a stolen code, tenant and profile isolation, the GET-only and Host/Origin rules, static
+  files, the profile switcher, MOCK-only refusals.
+- `cf5-units.test.ts`: cookie helpers, the `wrangler/dashboard` file and the payg-dashboard bundle scan.
 
 Test-only code is compiled only into the Miniflare test build (`__PAYG_TEST_BUILD__`). That covers
 `dumpTables()`, the alarm state, `ctx.abort()` resets, the provider "down" switch, the settle and sign
