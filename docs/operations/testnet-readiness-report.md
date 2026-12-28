@@ -160,7 +160,7 @@ ls -l ~/.payg-signer/e1-6/mcp-home/policy.json   # expect -rw-------
 
 - There is no `assetOptIn` field: opt-ins stay denied.
 - The limits follow the exposure decision. With the fresh-payer alternative, keep the §5 values.
-- Check the provider URL format against an existing `policy.json` before starting the MCP. A policy that is refused or does not match makes `activate_rental` fail with a policy reason before anything is signed. That is safe; fix the file and start again.
+- `allowedProviders` must equal the normalized `PAYG_PROVIDER_URL` exactly: `http://127.0.0.1:8402`, with no trailing slash (`config.ts` `normalizeProviderUrl`). Otherwise the MCP denies with `PROVIDER_NOT_ALLOWED` before signing. That is safe; fix the file and start again.
 
 ## E1-6.4 Start the provider and device (owner, terminals A and A2) — **LIVE (provider contacts algod, indexer and facilitator; approval required)**
 
@@ -236,7 +236,7 @@ Run steps 6 and 7 **before** stopping the provider. In E1 the re-read after the 
    ```
    PAYG_MCP_HOME=$HOME/.payg-signer/e1-6/mcp-home PAYG_PROVIDER_URL=http://127.0.0.1:8402 npm run -s mcp:journal > "$EV/journal.json"
    ```
-   `mcp:journal` never prints signed bytes, keys or tokens. It does not query the chain, so it shows `testnet_pending` at most. That is expected, and the `testnet` label comes from step 6.7. Still check the file for `signedTxnB64`; it must not be there.
+   `mcp:journal` never prints signed bytes, keys or tokens. It does not query the chain, so it shows `testnet_pending` at most. That is expected, and the `testnet` label comes from E1-6.6 item 7. Still check the file for `signedTxnB64`; it must not be there.
 3. Chain evidence — **LIVE (GET only; covered by the E1-6.2 approval)**. Put the txId, round and group from step 6 into `T`, `R` and `G`. `FV` and `LV` are firstValid and lastValid from `payment-tx.json`.
    ```
    cap payment-tx.json   "https://testnet-idx.algonode.cloud/v2/transactions/$T"
