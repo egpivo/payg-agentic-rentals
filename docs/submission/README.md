@@ -7,15 +7,30 @@ For the AlgoBharat Regional Hackathons, Agentic Commerce (x402 & Agentic Payment
 | Repository | https://github.com/egpivo/payg-agentic-rentals *(private today; it becomes public only with owner approval)* |
 | Live dashboard (MOCK) | https://payg.egpivo.dev *(MOCK data only; behind Cloudflare Access today, public only if the owner decides; see [Dashboard](#the-public-dashboard))* |
 | TestNet rental, on a public explorer | [`5EZLVJU5…7LWQ`](https://lora.algokit.io/testnet/transaction/5EZLVJU5ZGNXSWNWPM276ETQ2LTLRXBRXT4SUIQIIKHKVKQX7LWQ) (PR [#45](https://github.com/egpivo/payg-agentic-rentals/pull/45)) |
+| x402 endpoint | `POST /rentals/:rentalId/activate` on each provider ([`apps/rental-server/src/app.ts:75`](../../apps/rental-server/src/app.ts)); see [x402 endpoint](#x402-endpoint) |
+| TestNet tx id | [`5EZLVJU5ZGNXSWNWPM276ETQ2LTLRXBRXT4SUIQIIKHKVKQX7LWQ`](https://lora.algokit.io/testnet/transaction/5EZLVJU5ZGNXSWNWPM276ETQ2LTLRXBRXT4SUIQIIKHKVKQX7LWQ) |
 | Demo script (3 min) | [demo-script.md](demo-script.md) |
 | Evidence for every claim | [evidence-map.md](evidence-map.md) |
 | Demo video | *(owner)* YouTube link; the video and its notes are in Draft PR [#37](https://github.com/egpivo/payg-agentic-rentals/pull/37) |
 
 ## One line
 
+Most x402 projects make one call payable. PAYG manages what an agent rents: hold → pay → use → release, even when the rental is built from other rentals.
+
 **PAYG lets AI agents rent resources, including rentals built from other rentals, with payment tied to activation and every release accounted for.**
 
 Short form for the form's tagline field: *Renting is a lifecycle, not a payment.*
+
+## x402 endpoint
+
+| | |
+|---|---|
+| Endpoint | `POST /rentals/:rentalId/activate` on a provider rental server ([`apps/rental-server/src/app.ts:75`](../../apps/rental-server/src/app.ts)) |
+| Without payment | HTTP **402** with a `PAYMENT-REQUIRED` header for the exact quote of the held rental ([`apps/rental-server/src/service.ts:436-438`](../../apps/rental-server/src/service.ts)) |
+| With payment | The `PAYMENT-SIGNATURE` header is verified and settled through the x402 facilitator ([`apps/rental-server/src/payments.ts`](../../apps/rental-server/src/payments.ts), `settle`); on success the rental becomes ACTIVE and the answer carries `PAYMENT-RESPONSE` |
+| Test | `apps/rental-server/test/payments.test.ts` ("unpaid request gets 402 with a decodable PAYMENT-REQUIRED for the exact quote", "successful activation: verify → claim → settle → ACTIVE") |
+| TestNet evidence | Tx [`5EZLVJU5ZGNXSWNWPM276ETQ2LTLRXBRXT4SUIQIIKHKVKQX7LWQ`](https://lora.algokit.io/testnet/transaction/5EZLVJU5ZGNXSWNWPM276ETQ2LTLRXBRXT4SUIQIIKHKVKQX7LWQ), round 70587431, 0.05 TestNet USDC, settled through this endpoint on 2026-12-26 (PR [#45](https://github.com/egpivo/payg-agentic-rentals/pull/45), [evidence](../operations/evidence/e1/README.md)) |
+| Where it runs | Locally (`npm run payg:up`, loopback only). It is not publicly hosted; the TestNet run used a provider on the owner's machine. |
 
 ## Problem
 

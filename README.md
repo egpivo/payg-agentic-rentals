@@ -4,6 +4,13 @@
 
 **Hackathon submission package:** positioning, demo script, and evidence for every claim (MOCK and TestNet kept apart): [docs/submission/](docs/submission/README.md). MOCK staging dashboard: https://payg.egpivo.dev (MOCK data only; behind Cloudflare Access for now).
 
+| x402 endpoint | |
+|---|---|
+| Endpoint | `POST /rentals/:rentalId/activate` on each provider ([`apps/rental-server/src/app.ts:75`](apps/rental-server/src/app.ts)), run locally with `npm run payg:up` |
+| Without payment | HTTP 402 with a `PAYMENT-REQUIRED` header for the exact quote |
+| With payment | `PAYMENT-SIGNATURE` is settled through the x402 facilitator ([`apps/rental-server/src/payments.ts`](apps/rental-server/src/payments.ts)); the rental becomes ACTIVE |
+| TestNet tx id | [`5EZLVJU5ZGNXSWNWPM276ETQ2LTLRXBRXT4SUIQIIKHKVKQX7LWQ`](https://lora.algokit.io/testnet/transaction/5EZLVJU5ZGNXSWNWPM276ETQ2LTLRXBRXT4SUIQIIKHKVKQX7LWQ) (0.05 TestNet USDC, one single-provider rental, 2026-12-26) |
+
 ## 1. What is PAYG?
 
 **Renting is a lifecycle, not a payment.**
