@@ -117,3 +117,6 @@ export function assertStagingEnv(env: StagingEnv): {
     throw new StagingConfigError("STAGING_CONFIG_INVALID", "ACCESS_ALLOWED_EMAILS must list individual e-mail addresses");
   return { origin, allowed, demoData, publicReadonly: publicReadonlyOn(env) };
 }
+
+/** Task 016: `/evidence` is a fixed redirect to the evidence map on GitHub (no evidence backend). */
+export const EVIDENCE_URL = "https://github.com/egpivo/payg-agentic-rentals/blob/main/docs/submission/evidence-map.md";

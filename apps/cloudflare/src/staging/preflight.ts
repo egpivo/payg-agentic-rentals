@@ -31,7 +31,7 @@ import { createHash } from "node:crypto";
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import { isDeepStrictEqual } from "node:util";
-import { buildStagingWorker, DASHBOARD_ASSET_FILES, REPO_ROOT } from "../build.ts";
+import { buildStagingWorker, REPO_ROOT, STAGING_ASSET_FILES } from "../build.ts";
 import {
   parseStagingJsonc,
   STAGING,
@@ -364,8 +364,7 @@ export async function cfPreflight(o: CfPreflightOptions = {}): Promise<CfPreflig
     const text = readFileSync(built.script.path, "utf8");
     refusals.push(...checkBundle(text, built.script.inputs, built.script.externals));
     const assets = readdirSync(built.assetsDir).sort();
-    if (!isDeepStrictEqual(assets, [...DASHBOARD_ASSET_FILES].sort()))
-      add(refusals, "CF6W_BUNDLE_INVALID", "unexpected Static Assets files");
+    if (!isDeepStrictEqual(assets, [...STAGING_ASSET_FILES].sort())) add(refusals, "CF6W_BUNDLE_INVALID", "unexpected Static Assets files");
     report.bundle = {
       path: relative(REPO_ROOT, built.script.path),
       sha256: createHash("sha256").update(text).digest("hex"),

@@ -4,16 +4,41 @@ Narration, screen action and the evidence behind each line. **Scenes 1–7 are M
 
 This follows the order verified in [demo-storyboard.md](../demo/demo-storyboard.md): outage, then restore, then release, on one rental. Every agent answer below has a recorded counterpart. The submission video already cut by the owner (Draft PR [#37](https://github.com/egpivo/payg-agentic-rentals/pull/37), `docs/demo/video/README.md`) uses the same story **without** the outage scene. Use this script if the video is re-cut, for a live demo, or as the voice-over text.
 
+## Recording environment (Task 016)
+
+**One runtime for everything.** Claude Code (through the `payg-rentals` plugin) and the dashboard must read the same `payg:up` runtime, so both show the same rental.
+
+| Option | Agent | Dashboard | Notes |
+|---|---|---|---|
+| **Mac (default)** | Claude Code on the Mac | `http://127.0.0.1:8790` on the Mac | What the owner's hands-on take already used. Nothing extra to set up. |
+| Orca | Claude Code in an Orca terminal, in the same container as `payg:up` | the container's `127.0.0.1:8790`, forwarded to the Mac browser over SSH | Verified in the Stage 4 rehearsal before use; if the forward is not ready, use the Mac option. |
+
+The public site `payg.egpivo.dev` is **never** used for scenes B to E: it shows its own built-in demo data, not the agent's rental.
+
+**Labels on screen.** The dashboard header shows **LOCAL DEMO** (amber) when it is opened on `127.0.0.1` or `localhost`, and **PUBLIC DEMO** on `payg.egpivo.dev`. Next to it the mode pill and the banner say **MOCK settlement**. Together, a local recording reads *LOCAL DEMO · MOCK settlement*. Scene F switches to the public site, whose header reads *PUBLIC DEMO*, so a viewer never mistakes the local runtime for the public deployment.
+
 ## Setup (before recording, not shown)
 
 - `npm ci && npm run payg:up`: starts the local MOCK topology (mock facilitator, 4 simulated independent providers, 2 composite packages) and prints the dashboard URL.
 - Install the `payg-rentals` plugin in Claude Code ([guide](../integrations/README.md)).
-- Layout: agent on the left, dashboard on the right. **The MOCK banner stays visible throughout.**
+- Layout: agent on the left, dashboard on the right. **The LOCAL DEMO pill and the MOCK banner stay visible throughout.**
 - Holds in `payg:up` mode: primitives 300 s, event package 260 s, campaign 120 s. Reserve and activate in one prompt.
 - Have a second terminal ready to stop and restart the livestream provider.
+- Before "Release everything": the dashboard must show the livestream LIVE again and both packages COMPLETE. Never release while a provider is down.
 - Do not type secrets or real user data: prompts go to Anthropic.
 
-## Script
+## Scenes (Task 016 final cut, about 3:00)
+
+| Time | Scene | Screen | Script rows below |
+|---|---|---|---|
+| 0:00–0:15 | A. Product introduction | `https://payg.egpivo.dev/` landing page: What, How, Proof, disclosure | replaces the title card |
+| 0:15–1:15 | B. Real Claude Code session | Claude Code and the LOCAL DEMO dashboard | 0:15–1:30 rows |
+| 1:15–1:45 | C. Live dashboard | same rental: six-node tree, LIVE, payment evidence, providers, release obligations | dashboard tabs |
+| 1:45–2:20 | D. Failure and recovery | stop the livestream provider, then restart the same process | 1:30–2:10 rows |
+| 2:20–2:45 | E. Release and verification | agent releases; every node ENDED, obligations done, one payment only | 2:10–2:30 row |
+| 2:45–3:00 | F. Technical evidence | `payg.egpivo.dev/evidence` (evidence map) and the repository; MOCK vs TestNet rental vs Phase 0 | 2:42–2:57 row |
+
+## Script (detailed rows; timing from the earlier cut)
 
 | Time | Narration (voice-over) | On screen | Backed by |
 |---|---|---|---|

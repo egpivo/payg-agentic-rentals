@@ -727,3 +727,7 @@ dl.kv.two {
 .t-row-bad td {
   background: rgba(240, 100, 90, 0.06);
 }
+
+/* Task 016: where the console runs (local runtime vs public site). */
+.pill.env.t-local { color: #ffd479; border-color: rgba(255, 212, 121, 0.5); background: rgba(255, 212, 121, 0.1); font-weight: 600; letter-spacing: 0.04em; }
+.pill.env.t-public { color: var(--muted); }
