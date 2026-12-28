@@ -187,6 +187,8 @@ export function checkConfig(cfg: unknown): CfRefusal[] {
     if (vars.PAYG_DEMO_DATA !== "1" && vars.PAYG_DEMO_DATA !== "0")
       add(out, "CF6W_DEMO_DATA_NOT_MOCK", "vars.PAYG_DEMO_DATA must be 1 or 0");
   }
+  if (vars.PAYG_PUBLIC_READONLY !== undefined && vars.PAYG_PUBLIC_READONLY !== "1" && vars.PAYG_PUBLIC_READONLY !== "0")
+    add(out, "CF6W_UNREVIEWED_SETTING", "vars.PAYG_PUBLIC_READONLY must be 1 or 0");
   for (const k of Object.keys(vars)) {
     if (LIVE_VARS.includes(k)) add(out, "CF6W_LIVE_SETTING", `vars.${k}`);
     if (SETTLEMENT_VARS.includes(k)) add(out, "CF6W_SETTLEMENT_CONFIGURED", `vars.${k}`);

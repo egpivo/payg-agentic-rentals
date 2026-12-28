@@ -12,6 +12,10 @@ showed `RENTER_NOT_FOUND` (open question 1). This revision adds a MOCK-only demo
 §1.1) so that the dashboard shows rentals. It is still MOCK only, read only over HTTP, with no remote MCP and
 no OAuth. The owner's redeploy steps are in §5.1. Nothing in this revision was deployed by anyone but the owner.
 
+**Update (public read-only mode, Task A).** Var `PAYG_PUBLIC_READONLY` (default off in code, `"1"` in the
+reviewed config) makes the front skip only its Access-header check, so the dashboard can be opened without
+signing in once the owner removes Access. Everything else is unchanged. Owner steps: §5.2.
+
 Every step in §5 is run **by the owner** (`egpivo@gmail.com`) on their own machine, in this order.
 
 ## 1. What gets deployed
@@ -46,7 +50,7 @@ cycle, which could not be deployed script by script into an empty account.
 | `/mcp`, `/authorize`, `/token`, `/register`, `/.well-known/oauth-*`, `/login`, `/callback`, anything else | GET | **404** |
 | any path | any other method, HEAD included | **405** (`Allow: GET`) |
 | any path, Host ≠ `payg.egpivo.dev` | any | 403 `FORBIDDEN_HOST` |
-| any path without the Access headers or not an allowed e-mail | any | 403 `ACCESS_REQUIRED` |
+| any path without the Access headers or not an allowed e-mail | any | 403 `ACCESS_REQUIRED` — only with `PAYG_PUBLIC_READONLY` unset or `0`; with `1` this check is skipped (§5.2) |
 
 Headers: strict CSP (`default-src 'none'`), `nosniff`, `no-referrer`, `DENY` framing, `no-store`, no CORS.
 `/healthz` creates DOs for one fixed probe tenant (catalogue reads only: no hold, rental or payment); they
@@ -221,7 +225,7 @@ $W deploy --dry-run --config "$CFG" --outdir /tmp/payg-staging-dry-run
 
 It must list exactly: Durable Objects `PROVIDER_DO`, `COMPOSITE_DO`, `DEVICE_DO`, `FACILITATOR_DO`, `DEMO_RENTER`;
 services `ROUTER`, `PROVIDER`, `COMPOSITE`, `DEVICE`, `PROVIDER_INTERNAL`, `FACILITATOR` (all
-`payg-staging#<entrypoint>`); Assets `ASSETS`; the five vars. Nothing else (no KV, no D1, no secrets printed). Upload size is about 2.5 MB
+`payg-staging#<entrypoint>`); Assets `ASSETS`; the six vars. Nothing else (no KV, no D1, no secrets printed). Upload size is about 2.5 MB
 raw, about 0.5 MB gzip.
 
 **O-5. Create the Access application first** (Zero Trust → Access → Applications → Add an application →
@@ -230,7 +234,8 @@ minute.
 - Application domain: `payg.egpivo.dev`, path empty (the whole hostname). Session duration 24 h (or shorter).
 - Identity: One-time PIN (or the owner's Google login). No other identity provider is needed.
 - One policy, action **Allow**, Include → **Emails** → `egpivo@gmail.com`. No other include rule (no
-  "Everyone", no e-mail domain, no group), no **Bypass** and no **Service Auth** policy.
+  "Everyone", no e-mail domain, no group), no **Bypass** and no **Service Auth** policy (the public
+  read-only mode of §5.2 adds a Bypass later, by owner decision).
 - Do not enable "Allow all users" / "Instant Auth" shortcuts that widen the policy.
 
 **O-6. Deploy.**
@@ -309,6 +314,61 @@ the two secret names.
 **Switch the demo renter off** without removing data: a reviewed change that sets `PAYG_DEMO_DATA` to `0` in
 `staging-layout.ts` (regenerate the config), then the same preflight + deploy. The API goes back to
 `RENTER_NOT_FOUND`. The demo DOs stay until idle deletion (providers) or a Worker delete.
+
+## 5.2 Public read-only mode (owner decision, Task A)
+
+**What the switch does.** With `PAYG_PUBLIC_READONLY=1` the Worker skips **only** its Access-header check
+(`accessAllowed` in `staging-worker.ts`). Everything else stays exactly as in §1: GET only (every other
+method, HEAD included, 405), Host must be `payg.egpivo.dev` and a cross-origin `Origin` is refused (403),
+the MOCK-only refusal (503), 404 for `/mcp`, OAuth paths and every unknown path, the same security headers,
+no CORS header. Unset or `0` (the code default): the Access headers are required, as before. Any other value
+refuses every request (503 `STAGING_CONFIG_INVALID`); the preflight refuses it too.
+
+**What becomes public once Access is removed.** Anyone can GET the dashboard page and files, `/api/rentals`,
+`/api/rentals/:id/{composition,payments}`, `/api/policy` and `/healthz`. Be aware:
+- the answers are the MOCK demo renter's data **as the owner sees it**, including MOCK rental ids, request
+  ids, payment ids and mock txIds (no secret, key, token, renterKey or signed payment is ever returned:
+  §4 smoke test);
+- a GET of `/api/*` is not side-effect free: on an empty demo renter the first read seeds it (MOCK rentals,
+  §1.1), and every `/api/*` and `/healthz` read goes through the providers, which record their last activity
+  (so frequent public reads keep the MOCK DOs from idling out). No route reserves, pays, activates or
+  releases anything on request;
+- the Worker's request logs keep method, status and duration only.
+
+**Owner steps** (after this PR is merged):
+
+1. **Redeploy** exactly as in §5.1 (preflight, dry run, deploy). The dry run adds only the var
+   `PAYG_PUBLIC_READONLY`; no binding, DO, migration, secret or route change. Access is still in front, so
+   nothing is public yet. Check in the browser as the owner that `https://payg.egpivo.dev/` works.
+2. **Rate limit first** (Security → WAF → Rate limiting rules → Create rule, zone `egpivo.dev`):
+   - name `payg-staging public`; expression `(http.host eq "payg.egpivo.dev")`;
+   - characteristics: IP; **60 requests per 10 seconds** (an open dashboard tab polls about 8 per 10 s);
+   - action **Block** for 10 seconds (Free-plan values are fine).
+
+   Also add the custom rule from O-8 if it is not there yet:
+   `(http.host eq "payg.egpivo.dev" and not http.request.method in {"GET"})` → Block.
+3. **Remove Access for this hostname only** (Zero Trust → Access → Applications → the application for
+   `payg.egpivo.dev`). Recommended, because it is exactly reversible: **add a policy** to that application,
+   action **Bypass**, Include → **Everyone**, and keep the existing Allow policy for `egpivo@gmail.com`.
+   (Alternative: delete the application.) Do not change any other Access application or anything else in
+   the zone; no DNS change.
+4. **Verify** from a machine that is not signed in:
+
+   ```bash
+   H=https://payg.egpivo.dev
+   curl -s -o /dev/null -w '%{http_code}\n' $H/                                    # 200
+   curl -s $H/api/rentals | head -c 200; echo                                      # {"ok":true,"mode":"MOCK",...
+   curl -s -o /dev/null -w '%{http_code}\n' -X POST $H/api/rentals                 # 403 (WAF) or 405 (Worker), never 200
+   curl -s -o /dev/null -w '%{http_code}\n' -I $H/                                 # 405
+   curl -s -o /dev/null -w '%{http_code}\n' $H/mcp                                 # 404
+   curl -s -o /dev/null -w '%{http_code}\n' -H 'Origin: https://evil.example' $H/api/policy   # 403
+   curl -sI $H/ | grep -i -E 'access-control|content-security-policy|x-frame'      # CSP and DENY; no access-control-*
+   ```
+
+**Turn public mode off:** first put Access back (delete the Bypass policy, or recreate the application as in
+O-5): the site is owner-only again on the next request. Then, if wanted, a reviewed change setting
+`PAYG_PUBLIC_READONLY` to `"0"` in `staging-layout.ts` (regenerate the config) and the §5.1 preflight +
+deploy, so the Worker requires the Access headers again as well.
 
 ## 6. Rollback, switch-off and delete
 

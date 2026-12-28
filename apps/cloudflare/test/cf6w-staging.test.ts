@@ -12,6 +12,7 @@ import { convertV4MiniflareOptions, Miniflare } from "miniflare";
 import { privateTempDir } from "../../rental-server/test/helpers.ts";
 import { buildStagingWorker } from "../src/build.ts";
 import { cfPreflight, checkBundle, checkConfig, checkEnv } from "../src/staging/preflight.ts";
+import { publicReadonlyOn } from "../src/staging/staging-env.ts";
 import {
   parseStagingJsonc,
   renderStagingWranglerJsonc,
@@ -88,6 +89,7 @@ describe("Task 015 CF-6W: deploy config", () => {
       { tag: "v2", new_sqlite_classes: ["DemoRenterDO"] },
     ]);
     assert.equal(c.vars.PAYG_DEMO_DATA, "1");
+    assert.equal(c.vars.PAYG_PUBLIC_READONLY, "1", "owner decision (Task A): public read-only mode on in staging");
     assert.equal(c.triggers, undefined, "no cron trigger: the demo renter is seeded lazily by its own alarm");
     for (const k of ["kv_namespaces", "d1_databases", "r2_buckets", "queues", "ai", "browser"]) assert.equal(c[k], undefined, k);
   });
@@ -133,6 +135,7 @@ describe("Task 015 CF-6W: preflight (npm run payg:cf-preflight)", () => {
     ["demo data with an unreviewed value", (c) => (c.vars.PAYG_DEMO_DATA = "yes"), "CF6W_DEMO_DATA_NOT_MOCK"],
     ["the deployed v1 migration edited", (c) => c.migrations[0].new_sqlite_classes.push("DemoRenterDO"), "CF6W_UNREVIEWED_SETTING"],
     ["a cron trigger", (c) => (c.triggers = { crons: ["*/5 * * * *"] }), "CF6W_NETWORK_CAPABILITY"],
+    ["public read-only with an unreviewed value", (c) => (c.vars.PAYG_PUBLIC_READONLY = "yes"), "CF6W_UNREVIEWED_SETTING"],
   ];
   for (const [name, mutate, code] of cases)
     test(`refuses: ${name} -> ${code}`, () => {
@@ -230,24 +233,6 @@ describe("Task 015 CF-6W: payg-staging in Miniflare (smoke)", () => {
       assert.equal(r.status, 200, p);
       await r.arrayBuffer();
     }
-  });
-
-  test("without the Access headers, with another identity, or with an expired/inconsistent token: 403", async () => {
-    const cases: Record<string, string>[] = [
-      {},
-      { "cf-access-authenticated-user-email": OWNER },
-      { "cf-access-jwt-assertion": accessJwt(OWNER) },
-      { "cf-access-jwt-assertion": accessJwt("someone@example.com"), "cf-access-authenticated-user-email": "someone@example.com" },
-      { "cf-access-jwt-assertion": accessJwt("someone@example.com"), "cf-access-authenticated-user-email": OWNER },
-      { "cf-access-jwt-assertion": accessJwt(OWNER, 1000), "cf-access-authenticated-user-email": OWNER },
-      { "cf-access-jwt-assertion": "not-a-jwt", "cf-access-authenticated-user-email": OWNER },
-    ];
-    for (const h of cases)
-      for (const p of ["/", "/api/rentals", "/healthz", "/app.js"]) {
-        const r = await s.fetch(p, { headers: h });
-        assert.equal(r.status, 403, `${p} ${JSON.stringify(Object.keys(h))}`);
-        assert.equal(((await r.json()) as any).code, "ACCESS_REQUIRED");
-      }
   });
 
   test("GET only: every other method 405 (HEAD included)", async () => {
@@ -522,6 +507,7 @@ describe("Task 015 CF-6W: payg-staging refuses non-MOCK configuration (503, ever
       "WORKER_SECRET_MISSING",
     ],
     ["empty Access allow-list", { env: { ACCESS_ALLOWED_EMAILS: "" } }, "STAGING_CONFIG_INVALID"],
+    ["PAYG_PUBLIC_READONLY with an unreviewed value", { env: { PAYG_PUBLIC_READONLY: "yes" } }, "STAGING_CONFIG_INVALID"],
   ];
   for (const [name, o, code] of cases)
     test(`${name} -> 503 ${code}`, async () => {
@@ -538,4 +524,86 @@ describe("Task 015 CF-6W: payg-staging refuses non-MOCK configuration (503, ever
         await s.close();
       }
     });
+});
+
+describe("Task A: public read-only mode on (PAYG_PUBLIC_READONLY=1, the reviewed config), no Access headers", () => {
+  let s: Awaited<ReturnType<typeof startStaging>>;
+  before(async () => {
+    s = await startStaging();
+  });
+  after(() => s?.close());
+
+  test("GET / and GET /api/rentals: 200 without the Access headers", async () => {
+    const page = await s.fetch("/");
+    assert.equal(page.status, 200);
+    assert.match(await page.text(), /<html/i);
+    assert.match(page.headers.get("content-security-policy") ?? "", /default-src 'none'/);
+    assert.equal(page.headers.get("access-control-allow-origin"), null);
+    const api = await s.fetch("/api/rentals");
+    assert.equal(api.status, 200);
+    const body = (await api.json()) as any;
+    assert.equal(body.ok, true, JSON.stringify(body));
+    assert.equal(body.mode, "MOCK");
+    assert.equal(api.headers.get("access-control-allow-origin"), null);
+  });
+
+  test("POST, PUT, DELETE and HEAD: 405 (Allow: GET)", async () => {
+    for (const p of ["/", "/api/rentals"])
+      for (const method of ["POST", "PUT", "DELETE", "HEAD"]) {
+        const r = await s.fetch(p, { method, ...(method === "POST" || method === "PUT" ? { body: "{}" } : {}) });
+        assert.equal(r.status, 405, `${method} ${p}`);
+        assert.equal(r.headers.get("allow"), "GET");
+        await r.arrayBuffer();
+      }
+  });
+
+  test("/mcp, /authorize and /token: 404", async () => {
+    for (const p of ["/mcp", "/authorize", "/token"]) {
+      const r = await s.fetch(p);
+      assert.equal(r.status, 404, p);
+      assert.equal(((await r.json()) as any).code, "NOT_FOUND", p);
+    }
+  });
+
+  test("Host and Origin checks still apply: 403", async () => {
+    const r1 = await s.mf.dispatchFetch("https://evil.example/");
+    assert.equal(r1.status, 403);
+    assert.equal(((await r1.json()) as any).code, "FORBIDDEN_HOST");
+    const r2 = await s.fetch("/api/policy", { headers: { origin: "https://evil.example" } });
+    assert.equal(r2.status, 403);
+    assert.equal(((await r2.json()) as any).code, "FORBIDDEN_ORIGIN");
+  });
+});
+
+describe("Task A: public read-only mode off (PAYG_PUBLIC_READONLY=0, the code default)", () => {
+  let s: Awaited<ReturnType<typeof startStaging>>;
+  before(async () => {
+    s = await startStaging({ env: { PAYG_PUBLIC_READONLY: "0" } });
+  });
+  after(() => s?.close());
+
+  test("without the Access headers, with another identity, or with an expired/inconsistent token: 403", async () => {
+    const cases: Record<string, string>[] = [
+      {},
+      { "cf-access-authenticated-user-email": OWNER },
+      { "cf-access-jwt-assertion": accessJwt(OWNER) },
+      { "cf-access-jwt-assertion": accessJwt("someone@example.com"), "cf-access-authenticated-user-email": "someone@example.com" },
+      { "cf-access-jwt-assertion": accessJwt("someone@example.com"), "cf-access-authenticated-user-email": OWNER },
+      { "cf-access-jwt-assertion": accessJwt(OWNER, 1000), "cf-access-authenticated-user-email": OWNER },
+      { "cf-access-jwt-assertion": "not-a-jwt", "cf-access-authenticated-user-email": OWNER },
+    ];
+    for (const h of cases)
+      for (const p of ["/", "/api/rentals", "/healthz", "/app.js"]) {
+        const r = await s.fetch(p, { headers: h });
+        assert.equal(r.status, 403, `${p} ${JSON.stringify(Object.keys(h))}`);
+        assert.equal(((await r.json()) as any).code, "ACCESS_REQUIRED");
+      }
+  });
+
+  test("unset behaves like 0 (default off); any other value is refused", () => {
+    assert.equal(publicReadonlyOn({}), false);
+    assert.equal(publicReadonlyOn({ PAYG_PUBLIC_READONLY: "0" }), false);
+    assert.equal(publicReadonlyOn({ PAYG_PUBLIC_READONLY: "1" }), true);
+    assert.throws(() => publicReadonlyOn({ PAYG_PUBLIC_READONLY: "true" }), /PAYG_PUBLIC_READONLY/);
+  });
 });

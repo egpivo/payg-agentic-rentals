@@ -15,6 +15,9 @@
 //     (that needs the team's JWKS over the network, which the fetch guard refuses). The guarantee is
 //     that the only route to this script is the custom domain, which Access protects (workers.dev and
 //     preview URLs are off). Defence in depth, not a second authentication.
+//   - Public read-only mode (PAYG_PUBLIC_READONLY=1, default off): only that Access-header check is
+//     skipped, for owner-approved public viewing once the owner removes Access
+//     (docs/operations/cf6w-workers-deploy.md "Public read-only mode"). Every other check below stays.
 //   - The dashboard's static files (Workers Static Assets, run_worker_first, fixed allow-list).
 //   - `/api/*`: the dashboard's GET routes. The remote MCP (payg-mcp, RenterDO, OAuth) is not part of
 //     this deployment. With PAYG_DEMO_DATA=1 (MOCK only) they are answered by the MOCK demo renter
@@ -183,7 +186,7 @@ async function health(env: StagingEnv): Promise<Response> {
 }
 
 async function handle(req: Request, env: StagingEnv): Promise<Response> {
-  let cfg: { origin: string; allowed: string[]; demoData: boolean };
+  let cfg: { origin: string; allowed: string[]; demoData: boolean; publicReadonly: boolean };
   try {
     cfg = assertStagingEnv(env);
   } catch (e) {
@@ -191,7 +194,7 @@ async function handle(req: Request, env: StagingEnv): Promise<Response> {
   }
   const url = new URL(req.url);
   if (url.origin !== cfg.origin) return fail(403, "FORBIDDEN_HOST", "unexpected Host header");
-  if (!accessAllowed(req, cfg.allowed, Math.floor(Date.now() / 1000)))
+  if (!cfg.publicReadonly && !accessAllowed(req, cfg.allowed, Math.floor(Date.now() / 1000)))
     return fail(403, "ACCESS_REQUIRED", "sign in through Cloudflare Access with an allowed identity");
   if (req.method !== "GET") return fail(405, "METHOD_NOT_ALLOWED", "read-only staging: GET only", { Allow: "GET" });
   const reqOrigin = req.headers.get("origin");

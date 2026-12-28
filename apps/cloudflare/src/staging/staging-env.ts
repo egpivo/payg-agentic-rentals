@@ -19,6 +19,13 @@ export interface StagingEnv {
   PAYG_PAYMENT_MODE: string;
   /** "1": the dashboard API shows the MOCK demo renter (seeded lazily on first read). Unset or "0": off. */
   PAYG_DEMO_DATA?: string;
+  /**
+   * "1": public read-only mode. The front skips only its Access-header check (accessAllowed); every
+   * other check stays (GET only, Host, Origin, MOCK-only refusal, 404s, headers, no CORS). Unset or
+   * "0" (the default): the Access headers are required. Owner steps: docs/operations/cf6w-workers-deploy.md
+   * "Public read-only mode".
+   */
+  PAYG_PUBLIC_READONLY?: string;
   /** https://payg.egpivo.dev (Host check). */
   PUBLIC_ORIGIN: string;
   /** Comma-separated individual e-mail addresses (the Access policy's allow-list, repeated here). */
@@ -71,8 +78,21 @@ export function demoDataOn(env: Record<string, unknown>): boolean {
   throw new StagingConfigError("STAGING_CONFIG_INVALID", "PAYG_DEMO_DATA must be 1, 0 or unset");
 }
 
+/** PAYG_PUBLIC_READONLY: "1" on, unset or "0" off (default), anything else refused. */
+export function publicReadonlyOn(env: Record<string, unknown>): boolean {
+  const v = env.PAYG_PUBLIC_READONLY;
+  if (v === undefined || v === "0") return false;
+  if (v === "1") return true;
+  throw new StagingConfigError("STAGING_CONFIG_INVALID", "PAYG_PUBLIC_READONLY must be 1, 0 or unset");
+}
+
 /** Fail closed on anything but the reviewed MOCK staging configuration. Never echoes a value. */
-export function assertStagingEnv(env: StagingEnv): { origin: string; allowed: string[]; demoData: boolean } {
+export function assertStagingEnv(env: StagingEnv): {
+  origin: string;
+  allowed: string[];
+  demoData: boolean;
+  publicReadonly: boolean;
+} {
   // The demo seeder exists only in MOCK staging: checked first, so its refusal names it.
   const demoData = demoDataOn(env);
   if (demoData && (env.PAYG_PAYMENT_MODE !== "mock" || env.PAYG_DEPLOY_ENV !== "staging"))
@@ -95,5 +115,5 @@ export function assertStagingEnv(env: StagingEnv): { origin: string; allowed: st
     .filter(Boolean);
   if (allowed.length === 0 || !allowed.every((e) => EMAIL_RE.test(e)))
     throw new StagingConfigError("STAGING_CONFIG_INVALID", "ACCESS_ALLOWED_EMAILS must list individual e-mail addresses");
-  return { origin, allowed, demoData };
+  return { origin, allowed, demoData, publicReadonly: publicReadonlyOn(env) };
 }
