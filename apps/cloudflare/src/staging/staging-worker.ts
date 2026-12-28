@@ -36,7 +36,7 @@ import { installFetchGuard, refusalResponse } from "../fetch-guard.ts";
 import { canonicalUrl, tenantConfinedFetch, tenantOf } from "../identity.ts";
 import { COMPOSITES, PROVIDERS } from "../topology.ts";
 import { DEMO_RENTER_NAME, type DemoRoute } from "./demo-seed.ts";
-import { assertStagingEnv, type StagingEnv } from "./staging-env.ts";
+import { assertStagingEnv, EVIDENCE_URL, type StagingEnv } from "./staging-env.ts";
 
 export { CompositeDO, default as CompositeEntry } from "../composite-worker.ts";
 export { DeviceDO, default as DeviceEntry } from "../device-worker.ts";
@@ -63,7 +63,9 @@ const SECURITY_HEADERS: Record<string, string> = {
   "Cross-Origin-Resource-Policy": "same-origin",
 };
 const STATIC: Record<string, { file: string; type: string }> = {
-  "/": { file: "/index.html", type: "text/html; charset=utf-8" },
+  "/": { file: "/landing.html", type: "text/html; charset=utf-8" },
+  "/landing.css": { file: "/landing.css", type: "text/css; charset=utf-8" },
+  "/dashboard": { file: "/index.html", type: "text/html; charset=utf-8" },
   "/index.html": { file: "/index.html", type: "text/html; charset=utf-8" },
   "/app.js": { file: "/app.js", type: "text/javascript; charset=utf-8" },
   "/present.js": { file: "/present.js", type: "text/javascript; charset=utf-8" },
@@ -207,6 +209,7 @@ async function handle(req: Request, env: StagingEnv): Promise<Response> {
     if (!res.ok) return fail(500, "INTERNAL", "dashboard assets missing");
     return respond(200, st.type, await res.arrayBuffer());
   }
+  if (path === "/evidence") return respond(302, "", null, { Location: EVIDENCE_URL });
   if (path === "/healthz") return health(env);
   const route = apiRoute(url);
   if (route) return api(env, cfg.demoData, route);

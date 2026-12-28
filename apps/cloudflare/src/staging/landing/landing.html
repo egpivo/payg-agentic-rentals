@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>PAYG Agentic Rentals</title>
+    <meta name="description" content="PAYG lets AI agents reserve resources, authorize payment, activate services, use them, and release everything when they're done." />
+    <link rel="stylesheet" href="/landing.css" />
+  </head>
+  <body>
+    <header class="bar">
+      <span class="logo">PAYG</span><span class="name">Agentic Rentals</span>
+      <span class="spacer"></span>
+      <a href="/dashboard">Dashboard</a>
+      <a href="/evidence">Evidence</a>
+      <a href="https://github.com/egpivo/payg-agentic-rentals">GitHub</a>
+    </header>
+
+    <main>
+      <section class="hero" data-testid="hero">
+        <h1>Renting is a lifecycle, not a payment.</h1>
+        <p class="sub">
+          PAYG lets AI agents reserve resources, authorize payment, activate services, use them, and release everything when
+          they're done.
+        </p>
+        <div class="actions">
+          <a class="btn primary" href="https://github.com/egpivo/payg-agentic-rentals/tree/main/docs/demo/video" data-testid="cta-demo">Watch the demo</a>
+          <a class="btn" href="/dashboard" data-testid="cta-dashboard">Explore the live dashboard</a>
+          <a class="btn" href="/evidence" data-testid="cta-evidence">Inspect the technical evidence</a>
+        </div>
+      </section>
+
+      <section class="block" data-testid="what">
+        <h2><span class="k">What</span> An agent rents things, not just requests.</h2>
+        <p>
+          When an AI agent needs a device, a venue, or a whole media campaign, paying is only one step. Something has to be held
+          for it, switched on, watched while it runs, and handed back afterwards. PAYG manages that whole rental for the
+          agent, including rentals built from other rentals.
+        </p>
+      </section>
+
+      <section class="block" data-testid="how">
+        <h2><span class="k">How</span> Six steps. One managed lifecycle.</h2>
+        <ol class="steps">
+          <li><b>Discover</b><span>find what can be rented and what it costs</span></li>
+          <li><b>Reserve</b><span>an exclusive hold, before any money moves</span></li>
+          <li><b>Pay</b><span>authorized against the agent's spending policy, once</span></li>
+          <li><b>Activate</b><span>the provider switches the resource on</span></li>
+          <li><b>Use</b><span>status is observed, never assumed, even during an outage</span></li>
+          <li><b>Release</b><span>every layer ends and every release obligation is closed</span></li>
+        </ol>
+        <p class="note">
+          A composite rental is a tree: one package can be made of other packages and providers. Release travels down the
+          whole tree, and an obligation stays open until the provider that owes it confirms.
+        </p>
+      </section>
+
+      <section class="block" data-testid="proof">
+        <h2><span class="k">Proof</span> Look for yourself.</h2>
+        <div class="cards">
+          <a class="card" href="https://github.com/egpivo/payg-agentic-rentals/tree/main/docs/demo/video">
+            <b>Demo</b><span>A real Claude Code session using the PAYG plugin: rent, use, survive a provider outage, release.</span>
+          </a>
+          <a class="card" href="/dashboard">
+            <b>Dashboard</b><span>The read-only operations console, showing a demo rental tree, payments and release obligations.</span>
+          </a>
+          <a class="card" href="/evidence">
+            <b>Evidence</b><span>Every claim mapped to a test, a recorded run or a transaction, with commands to reproduce it.</span>
+          </a>
+        </div>
+      </section>
+
+      <section class="disclosure" data-testid="disclosure" role="note">
+        <b>What is real and what is simulated</b>
+        <ul>
+          <li>The dashboard and the six-provider demo rental use <b>MOCK settlement</b>: no blockchain transaction is made.</li>
+          <li>One single-provider rental has run on <b>Algorand TestNet</b> (0.05 test USDC), verifiable on a public explorer.</li>
+          <li>No MainNet. This is a hackathon prototype, not a production service.</li>
+        </ul>
+      </section>
+    </main>
+
+    <footer class="foot">Read-only site: no wallet, no payment controls, no agent endpoint.</footer>
+  </body>
+</html>

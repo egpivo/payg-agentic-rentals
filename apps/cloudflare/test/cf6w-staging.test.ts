@@ -12,7 +12,7 @@ import { convertV4MiniflareOptions, Miniflare } from "miniflare";
 import { privateTempDir } from "../../rental-server/test/helpers.ts";
 import { buildStagingWorker } from "../src/build.ts";
 import { cfPreflight, checkBundle, checkConfig, checkEnv } from "../src/staging/preflight.ts";
-import { publicReadonlyOn } from "../src/staging/staging-env.ts";
+import { EVIDENCE_URL, publicReadonlyOn } from "../src/staging/staging-env.ts";
 import {
   parseStagingJsonc,
   renderStagingWranglerJsonc,
@@ -228,7 +228,7 @@ describe("Task 015 CF-6W: payg-staging in Miniflare (smoke)", () => {
     assert.equal(res.headers.get("x-frame-options"), "DENY");
     assert.equal(res.headers.get("access-control-allow-origin"), null);
     assert.match(await res.text(), /<html/i);
-    for (const p of ["/app.js", "/present.js", "/app.css", "/index.html"]) {
+    for (const p of ["/app.js", "/present.js", "/app.css", "/index.html", "/dashboard", "/landing.css"]) {
       const r = await s.fetch(p, { headers: asOwner() });
       assert.equal(r.status, 200, p);
       await r.arrayBuffer();
@@ -572,6 +572,58 @@ describe("Task A: public read-only mode on (PAYG_PUBLIC_READONLY=1, the reviewed
     const r2 = await s.fetch("/api/policy", { headers: { origin: "https://evil.example" } });
     assert.equal(r2.status, 403);
     assert.equal(((await r2.json()) as any).code, "FORBIDDEN_ORIGIN");
+  });
+});
+
+describe("Task 016: landing page at /, dashboard at /dashboard, /evidence redirect (public read-only mode)", () => {
+  let s: Awaited<ReturnType<typeof startStaging>>;
+  before(async () => {
+    s = await startStaging();
+  });
+  after(() => s?.close());
+
+  test("/ is the landing page (What, How, Proof, MOCK disclosure); it links the dashboard and evidence", async () => {
+    const r = await s.fetch("/");
+    assert.equal(r.status, 200);
+    assert.match(r.headers.get("content-security-policy") ?? "", /default-src 'none'/);
+    const html = await r.text();
+    assert.match(html, /Renting is a lifecycle, not a payment\./);
+    for (const id of ["hero", "what", "how", "proof", "disclosure"]) assert.match(html, new RegExp(`data-testid="${id}"`), id);
+    assert.match(html, /MOCK settlement/);
+    assert.match(html, /href="\/dashboard"/);
+    assert.match(html, /href="\/evidence"/);
+    assert.doesNotMatch(html, /<script/i, "static page: no scripts");
+    assert.doesNotMatch(html, /<form|<input|wallet-connect|\/mcp/i, "no forms, wallets or agent endpoint");
+  });
+
+  test("/dashboard and /index.html serve the unchanged dashboard", async () => {
+    const a = await (await s.fetch("/dashboard")).text();
+    const b = await (await s.fetch("/index.html")).text();
+    assert.equal(a, b);
+    assert.match(a, /Rental Operations Console/);
+    assert.match(a, /data-testid="mock-banner"/);
+  });
+
+  test("/evidence: 302 to the fixed evidence map on GitHub, no body", async () => {
+    const r = await s.fetch("/evidence", { redirect: "manual" });
+    assert.equal(r.status, 302);
+    assert.equal(r.headers.get("location"), EVIDENCE_URL);
+    assert.equal(EVIDENCE_URL, "https://github.com/egpivo/payg-agentic-rentals/blob/main/docs/submission/evidence-map.md");
+    await r.arrayBuffer();
+  });
+
+  test("new routes are GET only, and the API and 404s are unchanged", async () => {
+    for (const p of ["/", "/dashboard", "/evidence", "/landing.css"]) {
+      const r = await s.fetch(p, { method: "POST", body: "{}" });
+      assert.equal(r.status, 405, p);
+      await r.arrayBuffer();
+    }
+    assert.equal((await s.fetch("/api/rentals")).status, 200);
+    for (const p of ["/mcp", "/landing.html", "/evidence/x", "/dashboard/"]) {
+      const r = await s.fetch(p);
+      assert.equal(r.status, 404, p);
+      await r.arrayBuffer();
+    }
   });
 });
 

@@ -58,6 +58,10 @@ const RENTAL_MCP_SRC = resolve(SRC, "../../rental-mcp/src");
 /** The Node dashboard's static files, served unchanged as Workers Static Assets (CF-5). */
 export const DASHBOARD_PUBLIC_DIR = join(RENTAL_MCP_SRC, "dashboard", "public");
 export const DASHBOARD_ASSET_FILES = ["index.html", "app.js", "present.js", "app.css"] as const;
+/** Task 016: the product landing page, served only by payg-staging (at `/`). */
+export const LANDING_DIR = join(REPO_ROOT, "apps", "cloudflare", "src", "staging", "landing");
+export const LANDING_ASSET_FILES = ["landing.html", "landing.css"] as const;
+export const STAGING_ASSET_FILES = [...DASHBOARD_ASSET_FILES, ...LANDING_ASSET_FILES] as const;
 export const DASHBOARD_ASSETS_DIRNAME = "payg-dashboard-assets";
 /**
  * payg-mcp only (CF-4, outside apps/rental-mcp/src/payments/, which is bundled unchanged):
@@ -167,6 +171,7 @@ export async function buildStagingWorker(opts: BuildOptions): Promise<{ script: 
   const assetsDir = join(opts.outDir, DASHBOARD_ASSETS_DIRNAME);
   mkdirSync(assetsDir, { recursive: true });
   for (const f of DASHBOARD_ASSET_FILES) copyFileSync(join(DASHBOARD_PUBLIC_DIR, f), join(assetsDir, f));
+  for (const f of LANDING_ASSET_FILES) copyFileSync(join(LANDING_DIR, f), join(assetsDir, f));
   const script = await bundleOne("payg-staging", STAGING_SCRIPTS["payg-staging"], opts);
   return { script, assetsDir };
 }
