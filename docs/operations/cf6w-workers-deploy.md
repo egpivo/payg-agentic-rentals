@@ -12,6 +12,11 @@ showed `RENTER_NOT_FOUND` (open question 1). This revision adds a MOCK-only demo
 §1.1) so that the dashboard shows rentals. It is still MOCK only, read only over HTTP, with no remote MCP and
 no OAuth. The owner's redeploy steps are in §5.1. Nothing in this revision was deployed by anyone but the owner.
 
+**Update (public demo, Task A).** A read-only public view under `/demo/` (sanitized MOCK snapshot, no login)
+is prepared behind var `PAYG_PUBLIC_DEMO`. It becomes reachable only when the owner adds an Access **Bypass**
+application for `payg.egpivo.dev/demo`; everything else stays behind Access. Runbook:
+[`cf6w-public-demo.md`](cf6w-public-demo.md); endpoint review: [`../security/payg-staging-public-exposure.md`](../security/payg-staging-public-exposure.md).
+
 Every step in §5 is run **by the owner** (`egpivo@gmail.com`) on their own machine, in this order.
 
 ## 1. What gets deployed
@@ -36,7 +41,7 @@ and every binding between roles is a **service binding of the script to itself**
 `entrypoint = <role>`). This keeps the tested code paths, and it removes the router ↔ composite binding
 cycle, which could not be deployed script by script into an empty account.
 
-### HTTP surface (everything requires Access)
+### HTTP surface (everything requires Access, except `/demo/*` once the owner adds its Bypass)
 
 | Path | Method | Answer |
 |---|---|---|
@@ -44,9 +49,10 @@ cycle, which could not be deployed script by script into an empty account.
 | `/api/rentals`, `/api/policy`, `/api/rentals/:id/{composition,payments}` | GET | `PAYG_DEMO_DATA=1` (the reviewed config): the MOCK demo renter's data, same envelope and shapes as the MCP dashboard (`{"ok":true,"mode":"MOCK","data":...}`). `PAYG_DEMO_DATA` unset or `0`: 200 `{"ok":false,"mode":"MOCK","code":"RENTER_NOT_FOUND",...}` |
 | `/healthz` | GET | each primitive's and composite's catalogue through the router (probe tenant) + mock facilitator; 200 `ok:true` or 503 |
 | `/mcp`, `/authorize`, `/token`, `/register`, `/.well-known/oauth-*`, `/login`, `/callback`, anything else | GET | **404** |
+| `/demo`, `/demo/*` (`PAYG_PUBLIC_DEMO=1`) | GET | the public read-only demo: fixed allow-list, sanitized snapshot, aliases instead of ids, Access headers ignored ([`cf6w-public-demo.md`](cf6w-public-demo.md)); `PAYG_PUBLIC_DEMO=0`: 404 |
 | any path | any other method, HEAD included | **405** (`Allow: GET`) |
 | any path, Host ≠ `payg.egpivo.dev` | any | 403 `FORBIDDEN_HOST` |
-| any path without the Access headers or not an allowed e-mail | any | 403 `ACCESS_REQUIRED` |
+| any path outside `/demo` without the Access headers or not an allowed e-mail | any | 403 `ACCESS_REQUIRED` |
 
 Headers: strict CSP (`default-src 'none'`), `nosniff`, `no-referrer`, `DENY` framing, `no-store`, no CORS.
 `/healthz` creates DOs for one fixed probe tenant (catalogue reads only: no hold, rental or payment); they
@@ -221,7 +227,7 @@ $W deploy --dry-run --config "$CFG" --outdir /tmp/payg-staging-dry-run
 
 It must list exactly: Durable Objects `PROVIDER_DO`, `COMPOSITE_DO`, `DEVICE_DO`, `FACILITATOR_DO`, `DEMO_RENTER`;
 services `ROUTER`, `PROVIDER`, `COMPOSITE`, `DEVICE`, `PROVIDER_INTERNAL`, `FACILITATOR` (all
-`payg-staging#<entrypoint>`); Assets `ASSETS`; the five vars. Nothing else (no KV, no D1, no secrets printed). Upload size is about 2.5 MB
+`payg-staging#<entrypoint>`); Assets `ASSETS`; the six vars (`PAYG_PUBLIC_DEMO` since Task A). Nothing else (no KV, no D1, no secrets printed). Upload size is about 2.5 MB
 raw, about 0.5 MB gzip.
 
 **O-5. Create the Access application first** (Zero Trust → Access → Applications → Add an application →
@@ -230,7 +236,8 @@ minute.
 - Application domain: `payg.egpivo.dev`, path empty (the whole hostname). Session duration 24 h (or shorter).
 - Identity: One-time PIN (or the owner's Google login). No other identity provider is needed.
 - One policy, action **Allow**, Include → **Emails** → `egpivo@gmail.com`. No other include rule (no
-  "Everyone", no e-mail domain, no group), no **Bypass** and no **Service Auth** policy.
+  "Everyone", no e-mail domain, no group), no **Bypass** and no **Service Auth** policy. (The only Bypass ever intended is the separate `/demo`
+  application of [`cf6w-public-demo.md`](cf6w-public-demo.md); never on this application.)
 - Do not enable "Allow all users" / "Instant Auth" shortcuts that widen the policy.
 
 **O-6. Deploy.**

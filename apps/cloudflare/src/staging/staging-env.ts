@@ -19,6 +19,13 @@ export interface StagingEnv {
   PAYG_PAYMENT_MODE: string;
   /** "1": the dashboard API shows the MOCK demo renter (seeded lazily on first read). Unset or "0": off. */
   PAYG_DEMO_DATA?: string;
+  /**
+   * "1": the public read-only demo view under /demo/ answers without the Access headers, from the demo
+   * renter's sanitized snapshot only (public-view.ts). Requires PAYG_DEMO_DATA=1. Unset or "0": off (every
+   * /demo/ path is 404). Reachable from the internet only once the owner adds the Access Bypass
+   * application for payg.egpivo.dev/demo (docs/operations/cf6w-public-demo.md).
+   */
+  PAYG_PUBLIC_DEMO?: string;
   /** https://payg.egpivo.dev (Host check). */
   PUBLIC_ORIGIN: string;
   /** Comma-separated individual e-mail addresses (the Access policy's allow-list, repeated here). */
@@ -71,10 +78,20 @@ export function demoDataOn(env: Record<string, unknown>): boolean {
   throw new StagingConfigError("STAGING_CONFIG_INVALID", "PAYG_DEMO_DATA must be 1, 0 or unset");
 }
 
+/** PAYG_PUBLIC_DEMO: "1" on, unset or "0" off, anything else refused. Only with the MOCK demo renter on. */
+export function publicDemoOn(env: Record<string, unknown>, demoData: boolean): boolean {
+  const v = env.PAYG_PUBLIC_DEMO;
+  if (v === undefined || v === "0") return false;
+  if (v !== "1") throw new StagingConfigError("STAGING_CONFIG_INVALID", "PAYG_PUBLIC_DEMO must be 1, 0 or unset");
+  if (!demoData) throw new StagingConfigError("STAGING_CONFIG_INVALID", "PAYG_PUBLIC_DEMO=1 requires PAYG_DEMO_DATA=1");
+  return true;
+}
+
 /** Fail closed on anything but the reviewed MOCK staging configuration. Never echoes a value. */
-export function assertStagingEnv(env: StagingEnv): { origin: string; allowed: string[]; demoData: boolean } {
+export function assertStagingEnv(env: StagingEnv): { origin: string; allowed: string[]; demoData: boolean; publicDemo: boolean } {
   // The demo seeder exists only in MOCK staging: checked first, so its refusal names it.
   const demoData = demoDataOn(env);
+  const publicDemo = publicDemoOn(env, demoData);
   if (demoData && (env.PAYG_PAYMENT_MODE !== "mock" || env.PAYG_DEPLOY_ENV !== "staging"))
     throw new StagingConfigError("DEMO_DATA_NOT_MOCK", "PAYG_DEMO_DATA is allowed only with PAYG_PAYMENT_MODE=mock in staging");
   assertMockOnlyEnv(env);
@@ -95,5 +112,5 @@ export function assertStagingEnv(env: StagingEnv): { origin: string; allowed: st
     .filter(Boolean);
   if (allowed.length === 0 || !allowed.every((e) => EMAIL_RE.test(e)))
     throw new StagingConfigError("STAGING_CONFIG_INVALID", "ACCESS_ALLOWED_EMAILS must list individual e-mail addresses");
-  return { origin, allowed, demoData };
+  return { origin, allowed, demoData, publicDemo };
 }

@@ -3,7 +3,8 @@
 // CF-6W: the MOCK-only staging Worker. Deployed only by the owner, after `npm run payg:cf-preflight`,
 // following docs/operations/cf6w-workers-deploy.md. No account_id and no secret value in this file.
 // Secrets (set by the owner with `wrangler secret put`, never here): INTROSPECT_MASTER, COMPOSITE_SEAL_SECRET
-// No remote MCP, no OAuth, no KV/D1/R2, no live payments. The hostname is behind Cloudflare Access.
+// No remote MCP, no OAuth, no KV/D1/R2, no live payments. The hostname is behind Cloudflare Access;
+// only /demo/* (PAYG_PUBLIC_DEMO, read-only MOCK snapshot) may get an Access Bypass: docs/operations/cf6w-public-demo.md.
 {
   "name": "payg-staging",
   "main": "../../dist/staging/payg-staging.mjs",
@@ -105,7 +106,8 @@
     "PAYG_PAYMENT_MODE": "mock",
     "PUBLIC_ORIGIN": "https://payg.egpivo.dev",
     "ACCESS_ALLOWED_EMAILS": "egpivo@gmail.com",
-    "PAYG_DEMO_DATA": "1"
+    "PAYG_DEMO_DATA": "1",
+    "PAYG_PUBLIC_DEMO": "1"
   },
   "keep_vars": false,
   "observability": {

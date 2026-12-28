@@ -21,7 +21,7 @@ import {
   explorerLink,
   modeCopy,
   walk,
-} from "/present.js";
+} from "./present.js";
 
 const POLL_MS = 5000;
 const REQUEST_TIMEOUT_MS = 4500;
@@ -100,7 +100,7 @@ async function refresh() {
   const ac = new AbortController();
   const timer = setTimeout(() => ac.abort(), REQUEST_TIMEOUT_MS);
   try {
-    const [list, policy] = await Promise.all([getJSON("/api/rentals", ac.signal), getJSON("/api/policy", ac.signal)]);
+    const [list, policy] = await Promise.all([getJSON("api/rentals", ac.signal), getJSON("api/policy", ac.signal)]);
     if (!S.focus && list.ok) {
       const items = list.data.items.filter((x) => x.rentalId);
       S.focus = (items.find((x) => x.category === "active") ?? items[0])?.rentalId ?? null;
@@ -109,7 +109,7 @@ async function refresh() {
     let pay = null;
     if (S.focus) {
       const id = encodeURIComponent(S.focus);
-      [comp, pay] = await Promise.all([getJSON(`/api/rentals/${id}/composition`, ac.signal), getJSON(`/api/rentals/${id}/payments`, ac.signal)]);
+      [comp, pay] = await Promise.all([getJSON(`api/rentals/${id}/composition`, ac.signal), getJSON(`api/rentals/${id}/payments`, ac.signal)]);
     }
     if (S.rentalKey !== S.focus) {
       S.rentalKey = S.focus;

@@ -482,7 +482,7 @@ describe("Task 015 CF-6W: demo renter lazy trigger (fresh instance)", () => {
 describe("Task 015 CF-6W: PAYG_DEMO_DATA=0 (demo renter off)", () => {
   let s: Awaited<ReturnType<typeof startStaging>>;
   before(async () => {
-    s = await startStaging({ env: { PAYG_DEMO_DATA: "0" } });
+    s = await startStaging({ env: { PAYG_DEMO_DATA: "0", PAYG_PUBLIC_DEMO: "0" } });
   });
   after(() => s?.close());
 
@@ -503,10 +503,14 @@ describe("Task 015 CF-6W: payg-staging refuses non-MOCK configuration (503, ever
     // With the reviewed PAYG_DEMO_DATA=1, a non-MOCK setting is refused as a demo renter outside MOCK.
     ["PAYG_PAYMENT_MODE=live (demo data on)", { env: { PAYG_PAYMENT_MODE: "live" } }, "DEMO_DATA_NOT_MOCK"],
     ["PAYG_DEPLOY_ENV=production (demo data on)", { env: { PAYG_DEPLOY_ENV: "production" } }, "DEMO_DATA_NOT_MOCK"],
-    ["PAYG_PAYMENT_MODE=live (demo data off)", { env: { PAYG_PAYMENT_MODE: "live", PAYG_DEMO_DATA: "0" } }, "LIVE_MODE_NOT_AUTHORIZED"],
+    [
+      "PAYG_PAYMENT_MODE=live (demo data off)",
+      { env: { PAYG_PAYMENT_MODE: "live", PAYG_DEMO_DATA: "0", PAYG_PUBLIC_DEMO: "0" } },
+      "LIVE_MODE_NOT_AUTHORIZED",
+    ],
     [
       "PAYG_DEPLOY_ENV=production (demo data off)",
-      { env: { PAYG_DEPLOY_ENV: "production", PAYG_DEMO_DATA: "0" } },
+      { env: { PAYG_DEPLOY_ENV: "production", PAYG_DEMO_DATA: "0", PAYG_PUBLIC_DEMO: "0" } },
       "STAGING_CONFIG_INVALID",
     ],
     ["PAYG_DEMO_DATA with an unreviewed value", { env: { PAYG_DEMO_DATA: "yes" } }, "STAGING_CONFIG_INVALID"],
