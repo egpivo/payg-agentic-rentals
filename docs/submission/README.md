@@ -117,4 +117,4 @@ Then install the `payg-rentals` plugin in Claude Code or Codex and ask "What can
 2. **Dashboard visibility.** payg.egpivo.dev is behind Access. If it stays private, drop the URL from the form or add screenshots ([docs/demo/dashboard/](../demo/dashboard/)) instead.
 3. **Repository visibility.** The repo is private; judges need it public (or need access) before submission.
 4. **Demo-renter timing.** The staging campaign stays ACTIVE for 180 s after the first read and then shows *ended*. For a live judge visit, is a static "ended with evidence" view enough? (PR #57, open question 1.)
-5. **DoraHacks fields.** The BUIDL form fields, the exact deadline (2026-12-31 18:29 UTC per the owner's reading) and the track choice are not independently verified ([requirements](../research/hackathon-requirements.md)).
+5. **DoraHacks fields: confirmed.** The DoraHacks page gives the deadline as 2027/01/01 02:29 (UTC+8) and requires a GitHub link plus a demo video ([requirements](../research/hackathon-requirements.md)).
