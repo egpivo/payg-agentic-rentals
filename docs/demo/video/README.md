@@ -1,6 +1,38 @@
-# Demo video (Task 013)
+# Demo video
 
-## Submission video: owner hands-on cut (chosen 2026-12-27)
+## Final submission video (Task 016, 2026-12-28)
+
+**https://www.youtube.com/watch?v=whQJi_HeD0A** · 3:41 · 1920×1080 · English captions: [payg-final-captions.en.srt](payg-final-captions.en.srt)
+
+**The agent session is MOCK settlement on a local runtime: nothing is sent to a blockchain. The TestNet clip near the end is the one real single-provider TestNet rental from 2026-12-26.**
+
+The owner operated real Claude Code with the installed `payg-rentals` plugin, against `npm run payg:up` on the owner's Mac, with the local dashboard (`http://127.0.0.1:8790`, header *LOCAL DEMO · MOCK MODE*) beside it. One screen recording (take 4, 5:31), rental `rnt_fb535445-d17b-4e1e-9f91-8942040a8fce`. No recorder script drove the session and no scene was machine-checked during recording; the frames below were checked by reviewing the recording.
+
+| Time | Scene | Source |
+|---|---|---|
+| 0:00–0:16 | Problem and positioning (card) | rendered card |
+| 0:16–0:38 | A. Landing page, payg.egpivo.dev | take 4, real time |
+| 0:38–0:58 | Architecture (card) | rendered card, checked against `apps/rental-mcp/src/payments/`, `apps/composite-provider/src/orchestrator.ts` |
+| 0:58–1:40 | B. What can I rent → rent and activate the media campaign → payment confirmed (MOCK) → six-node tree → start the livestream | take 4, 2.8× |
+| 1:40–1:58 | C. Same rental on the local dashboard | take 4, 1.4× |
+| 1:58–2:40 | D. Livestream provider paused (`kill -STOP`): livestream UNKNOWN, event and campaign PARTIAL, "Degraded"; agent names the livestream; same process resumed (`kill -CONT`): every layer LIVE / COMPLETE | take 4, 2× |
+| 2:40–3:02 | E. Agent releases: every node ENDED, 2/2 and 3/3 released, 5/5 obligations done with evidence, one payment | take 4, 1.8× |
+| 3:02–3:20 | F. Evidence map on GitHub | take 4, 2.4× |
+| 3:20–3:36 | One TestNet rental on the Lora explorer | clip from the 2026-12-27 cut (below) |
+| 3:36–3:41 | Closing card: MOCK, one TestNet rental, no MainNet, prototype, AI voice | rendered card |
+
+Edits (local one-off ffmpeg scripts, not repository tooling): only speed changes on waiting time; the order of actions is unchanged; agent and dashboard output are not altered; nothing that failed in take 4 was cut. Narration: **AI-generated voice (MiniMax `speech-02-hd`, `English_Trustworthy_Man`)**; only the narration text was sent to MiniMax. The narration avoids naming the MOCK amount. Loudness normalized to −16 LUFS.
+
+Take log:
+
+| Take | Date | Result |
+|---|---|---|
+| Stage 4 rehearsal | 2026-12-28 | Scripted MCP client through the plugin launcher, rental `rnt_db3f603c…`: outage (SIGSTOP) → UNKNOWN/PARTIAL → SIGCONT → COMPLETE → release, 5/5 obligations done, 1 payment. Not recorded as video. |
+| 1–2 | 2026-12-28 | Not provided for review; not used. |
+| 3 | 2026-12-28 | **Not used.** The paused process was the venue provider, not the livestream (process ids changed after a restart), and the 3-minute rental expired before release, so the end was an expiry, not a release. |
+| 4 | 2026-12-28 | **Used.** All scenes A–F as planned. |
+
+## Earlier: owner hands-on cut (2026-12-27, superseded)
 
 **Main part: MOCK settlement, nothing is sent to a blockchain. Last 16 s: one real Algorand TestNet transaction, shown on a public explorer.**
 

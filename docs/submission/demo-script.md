@@ -2,7 +2,7 @@
 
 Narration, screen action and the evidence behind each line. **Scenes 1–7 are MOCK settlement: nothing is sent to a blockchain.** Scene 8 is the one real Algorand TestNet rental (PR [#45](https://github.com/egpivo/payg-agentic-rentals/pull/45)). It is shown as a recorded artifact on a public explorer and is never mixed into the MOCK scenes.
 
-This follows the order verified in [demo-storyboard.md](../demo/demo-storyboard.md): outage, then restore, then release, on one rental. Every agent answer below has a recorded counterpart. The submission video already cut by the owner (Draft PR [#37](https://github.com/egpivo/payg-agentic-rentals/pull/37), `docs/demo/video/README.md`) uses the same story **without** the outage scene. Use this script if the video is re-cut, for a live demo, or as the voice-over text.
+This follows the order verified in [demo-storyboard.md](../demo/demo-storyboard.md): outage, then restore, then release, on one rental. Every agent answer below has a recorded counterpart. The final video (https://www.youtube.com/watch?v=whQJi_HeD0A, [notes](../demo/video/README.md)) follows scenes A–F below, with a problem card and an architecture card added. Use this script for a live demo.
 
 ## Recording environment (Task 016)
 
@@ -59,5 +59,5 @@ The public site `payg.egpivo.dev` is **never** used for scenes B to E: it shows 
 - Never show a release while a provider is offline. PAYG cannot confirm such a release, and this demo does not claim it.
 - Do not show or mention renewal (no agent tool exists), refund payment (refunds are only recorded as owed), real devices or third-party providers, or MainNet.
 - Keep the TestNet scene visually separate (its own card) and say "single-provider".
-- If an AI voice is used, say so on the closing card (the PR #37 cut uses MiniMax and says so).
+- If an AI voice is used, say so on the closing card (the final video uses MiniMax and says so).
 - After recording: stop `payg:up` with Ctrl-C and check that no PAYG processes remain.
