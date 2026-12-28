@@ -44,6 +44,8 @@ reserve ──► pay ──► activate ──► use ──► release
 
 ## 4. Three-minute demo
 
+**Video (3 min):** *link added after owner review.* How it was recorded, with the checked run record: [docs/demo/video/](docs/demo/video/README.md).
+
 Recorded with real Claude Code and Codex sessions against the local PAYG system. Payment is simulated (MOCK). Full transcripts are in [docs/demo/agent/](docs/demo/agent/README.md).
 
 | Step | You ask | What happens | What you see |
@@ -71,7 +73,7 @@ Then install the `payg-rentals` plugin in Claude Code or Codex ([guide](docs/int
 
 ## 5. Evidence and verification
 
-Each claim below is backed by a test or a recorded run that you can re-run yourself. Everything except the TestNet section is **MOCK settlement**.
+Each claim below is backed by a test or a recorded run that you can re-run yourself. Full index: [docs/demo/EVIDENCE.md](docs/demo/EVIDENCE.md). Everything except the TestNet section is **MOCK settlement**.
 
 | Claim | How to check | Recorded result |
 |---|---|---|
