@@ -61,7 +61,10 @@ export const DASHBOARD_ASSET_FILES = ["index.html", "app.js", "present.js", "app
 /** Task 016: the product landing page, served only by payg-staging (at `/`). */
 export const LANDING_DIR = join(REPO_ROOT, "apps", "cloudflare", "src", "staging", "landing");
 export const LANDING_ASSET_FILES = ["landing.html", "landing.css"] as const;
-export const STAGING_ASSET_FILES = [...DASHBOARD_ASSET_FILES, ...LANDING_ASSET_FILES] as const;
+/** The PAYG logo as favicon / touch icons, generated from the owner's logo; served only by payg-staging. */
+export const ICONS_DIR = join(REPO_ROOT, "apps", "cloudflare", "src", "staging", "icons");
+export const ICON_ASSET_FILES = ["favicon.ico", "favicon-32.png", "apple-touch-icon.png", "icon-512.png"] as const;
+export const STAGING_ASSET_FILES = [...DASHBOARD_ASSET_FILES, ...LANDING_ASSET_FILES, ...ICON_ASSET_FILES] as const;
 export const DASHBOARD_ASSETS_DIRNAME = "payg-dashboard-assets";
 /**
  * payg-mcp only (CF-4, outside apps/rental-mcp/src/payments/, which is bundled unchanged):
@@ -172,6 +175,7 @@ export async function buildStagingWorker(opts: BuildOptions): Promise<{ script: 
   mkdirSync(assetsDir, { recursive: true });
   for (const f of DASHBOARD_ASSET_FILES) copyFileSync(join(DASHBOARD_PUBLIC_DIR, f), join(assetsDir, f));
   for (const f of LANDING_ASSET_FILES) copyFileSync(join(LANDING_DIR, f), join(assetsDir, f));
+  for (const f of ICON_ASSET_FILES) copyFileSync(join(ICONS_DIR, f), join(assetsDir, f));
   const script = await bundleOne("payg-staging", STAGING_SCRIPTS["payg-staging"], opts);
   return { script, assetsDir };
 }

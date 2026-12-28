@@ -627,6 +627,63 @@ describe("Task 016: landing page at /, dashboard at /dashboard, /evidence redire
   });
 });
 
+describe("Favicon: the PAYG logo icons (public read-only mode)", () => {
+  let s: Awaited<ReturnType<typeof startStaging>>;
+  before(async () => {
+    s = await startStaging();
+  });
+  after(() => s?.close());
+  const ICONS: [string, string][] = [
+    ["/favicon.ico", "image/x-icon"],
+    ["/favicon-32.png", "image/png"],
+    ["/apple-touch-icon.png", "image/png"],
+    ["/icon-512.png", "image/png"],
+  ];
+
+  test("GET 200 with the right type, the security headers and the committed bytes; small files only", async () => {
+    let total = 0;
+    for (const [p, type] of ICONS) {
+      const r = await s.fetch(p);
+      assert.equal(r.status, 200, p);
+      assert.equal(r.headers.get("content-type"), type, p);
+      assert.match(r.headers.get("content-security-policy") ?? "", /default-src 'none'/, p);
+      assert.equal(r.headers.get("x-content-type-options"), "nosniff", p);
+      assert.equal(r.headers.get("access-control-allow-origin"), null, p);
+      const body = Buffer.from(await r.arrayBuffer());
+      assert.deepEqual(body, readFileSync(join(import.meta.dirname, "../src/staging/icons", p.slice(1))), p);
+      total += body.length;
+    }
+    assert.ok(total < 128 * 1024, `icons total ${total} bytes`);
+    const ico = Buffer.from(await (await s.fetch("/favicon.ico")).arrayBuffer());
+    assert.deepEqual([ico.readUInt16LE(0), ico.readUInt16LE(2), ico.readUInt16LE(4)], [0, 1, 3], "ICO header, 3 images");
+    assert.deepEqual([ico[6], ico[22], ico[38]], [16, 32, 48], "16/32/48");
+  });
+
+  test("the landing page and the dashboard link the icons", async () => {
+    for (const p of ["/", "/dashboard"]) {
+      const html = await (await s.fetch(p)).text();
+      assert.match(html, /<link rel="icon" href="\/favicon\.ico"/, p);
+      assert.match(html, /<link rel="icon" type="image\/png" sizes="32x32" href="\/favicon-32\.png"/, p);
+      assert.match(html, /<link rel="apple-touch-icon" sizes="180x180" href="\/apple-touch-icon\.png"/, p);
+    }
+  });
+
+  test("icons keep every rule: GET only, Host and Origin 403", async () => {
+    for (const [p] of ICONS) {
+      const r = await s.fetch(p, { method: "POST", body: "{}" });
+      assert.equal(r.status, 405, p);
+      assert.equal(r.headers.get("allow"), "GET", p);
+      await r.arrayBuffer();
+      const o = await s.fetch(p, { headers: { origin: "https://evil.example" } });
+      assert.equal(o.status, 403, p);
+      assert.equal(((await o.json()) as any).code, "FORBIDDEN_ORIGIN", p);
+    }
+    const h = await s.mf.dispatchFetch("https://evil.example/favicon.ico");
+    assert.equal(h.status, 403);
+    assert.equal(((await h.json()) as any).code, "FORBIDDEN_HOST");
+  });
+});
+
 describe("Task A: public read-only mode off (PAYG_PUBLIC_READONLY=0, the code default)", () => {
   let s: Awaited<ReturnType<typeof startStaging>>;
   before(async () => {

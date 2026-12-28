@@ -70,6 +70,10 @@ const STATIC: Record<string, { file: string; type: string }> = {
   "/app.js": { file: "/app.js", type: "text/javascript; charset=utf-8" },
   "/present.js": { file: "/present.js", type: "text/javascript; charset=utf-8" },
   "/app.css": { file: "/app.css", type: "text/css; charset=utf-8" },
+  "/favicon.ico": { file: "/favicon.ico", type: "image/x-icon" },
+  "/favicon-32.png": { file: "/favicon-32.png", type: "image/png" },
+  "/apple-touch-icon.png": { file: "/apple-touch-icon.png", type: "image/png" },
+  "/icon-512.png": { file: "/icon-512.png", type: "image/png" },
 };
 
 function respond(status: number, type: string, body: string | ArrayBuffer | null, extra: Record<string, string> = {}) {
