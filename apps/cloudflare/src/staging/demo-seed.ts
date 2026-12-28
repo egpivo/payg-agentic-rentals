@@ -6,12 +6,9 @@
 //
 // - Only in MOCK staging with PAYG_DEMO_DATA=1 (assertStagingEnv, checked again in the constructor:
 //   any other configuration refuses every call and nothing is stored or seeded).
-// - Public view (PAYG_PUBLIC_DEMO=1): owner-side reads publish a sanitized snapshot (public-view.ts);
-//   `publicRead(route)` only SELECTs it (no seeding, no provider call, no write).
 // - Trigger: lazy. The first dashboard read on an empty DO stores the plan and arms this DO's own
 //   alarm. The alarm runs the plan. There is no HTTP route or write API: the DO has no fetch handler
-//   and two RPC methods, `read(route)` and `publicRead(route)`, which only the GET-only front calls.
-//   There is no cron trigger.
+//   and one RPC method, `read(route)`, which only the GET-only front calls. There is no cron trigger.
 // - Idempotent: one DO (name "demo") for one fixed demo tenant. Each step is persisted before the next
 //   one starts, so a retried alarm resumes where it stopped. Reservations carry an idempotencyKey and
 //   their own renterKey. A signed payment is stored before it is presented and is re-presented as is,
@@ -47,7 +44,6 @@ import { DoSqlPort } from "../do-sql-port.ts";
 import { canonicalUrl, type FetchFn, tenantConfinedFetch, tenantOf } from "../identity.ts";
 import { requireMaster } from "../secrets.ts";
 import { COMPOSITES } from "../topology.ts";
-import { answerPublic, buildPublicSnapshot, type PublicSnapshot, validPublicRoute } from "./public-view.ts";
 import { assertStagingEnv, StagingConfigError, type StagingEnv } from "./staging-env.ts";
 
 const MODE = "MOCK";
@@ -59,11 +55,6 @@ export const DEMO_RENTER_NAME = "demo";
 export const demoTenant = () => tenantOf("https://payg.egpivo.dev/demo", "payg-staging-demo");
 
 const STATE_DDL = "CREATE TABLE IF NOT EXISTS demo_renter (id INTEGER PRIMARY KEY CHECK (id = 1), sealed TEXT NOT NULL)";
-/** The public snapshot (public-view.ts): sanitized, not secret, so stored as plain JSON. */
-const PUBLIC_DDL =
-  "CREATE TABLE IF NOT EXISTS demo_public (id INTEGER PRIMARY KEY CHECK (id = 1), published_at INTEGER NOT NULL, snapshot TEXT NOT NULL)";
-/** Owner reads republish the public snapshot at most this often. */
-const PUBLISH_MIN_MS = 60_000;
 const RENTAL_ID_RE = /^[A-Za-z0-9_.:-]{1,128}$/;
 const CATEGORIES = ["active", "pending", "ended", "refund", "refused", "unknown"] as const;
 type Category = (typeof CATEGORIES)[number];
@@ -225,7 +216,6 @@ export class DemoRenterDO extends DurableObject<StagingEnv> {
   private readonly box: SecretBox | null = null;
   private readonly tenant: string;
   private readonly aad: string;
-  private readonly publicDemo: boolean = false;
 
   constructor(ctx: DurableObjectState, env: StagingEnv) {
     super(ctx, env);
@@ -234,9 +224,7 @@ export class DemoRenterDO extends DurableObject<StagingEnv> {
     this.aad = `${this.tenant}/${DEMO_RENTER_NAME}`;
     try {
       // Fail closed before anything is stored: MOCK staging and PAYG_DEMO_DATA=1 only.
-      const cfg = assertStagingEnv(env);
-      if (!cfg.demoData) throw new StagingConfigError("STAGING_CONFIG_INVALID", "PAYG_DEMO_DATA is off");
-      this.publicDemo = cfg.publicDemo;
+      if (!assertStagingEnv(env).demoData) throw new StagingConfigError("STAGING_CONFIG_INVALID", "PAYG_DEMO_DATA is off");
       const master = requireMaster(env.COMPOSITE_SEAL_SECRET, "COMPOSITE_SEAL_SECRET");
       this.box = new SecretBox(Buffer.from(hkdfSync("sha256", master, SEAL_SALT, this.aad, 32)));
     } catch (e) {
@@ -244,7 +232,6 @@ export class DemoRenterDO extends DurableObject<StagingEnv> {
       return;
     }
     this.db.exec(STATE_DDL);
-    this.db.exec(PUBLIC_DDL);
   }
 
   // ------------------------------------------------------------------ state
@@ -308,7 +295,6 @@ export class DemoRenterDO extends DurableObject<StagingEnv> {
       s.finishedAt = nowIso();
       this.save(s);
       console.log(JSON.stringify({ level: "info", event: "demo.seed_done", rentals: s.rentals.length }));
-      await this.publish(s);
     } catch (e) {
       const code = e instanceof StepError ? e.code : "ERROR";
       console.log(JSON.stringify({ level: "warn", event: "demo.seed_retry", run: s.runs, code }));
@@ -316,7 +302,6 @@ export class DemoRenterDO extends DurableObject<StagingEnv> {
         s.status = "failed";
         s.finishedAt = nowIso();
         this.save(s);
-        await this.publish(s);
         return;
       }
       await this.ctx.storage.setAlarm(Date.now() + 15_000 * s.runs);
@@ -725,76 +710,6 @@ export class DemoRenterDO extends DurableObject<StagingEnv> {
     };
   }
 
-  // ------------------------------------------------------------------ the public snapshot
-  /** Public alias of a demo rental (public-view.ts PUBLIC_ALIAS_RE). */
-  private alias(r: SeedRental): string | null {
-    return r.rentalId ? `demo-${r.key}-${r.try}` : null;
-  }
-
-  private publishedAt(): number | null {
-    const row = this.db.prepare("SELECT published_at FROM demo_public WHERE id = 1").get();
-    return row ? Number(row.published_at) : null;
-  }
-
-  /**
-   * Owner side only (the seeder's alarm, an Access-authenticated dashboard read): read every demo
-   * rental through the providers, sanitize (public-view.ts) and store the public snapshot. Never
-   * throws: a failed publish keeps the previous snapshot.
-   */
-  private async publish(s: SeedState): Promise<void> {
-    if (!this.publicDemo) return;
-    try {
-      const all = [...s.rentals].sort((a, b) => (a.createdAt < b.createdAt ? 1 : a.createdAt > b.createdAt ? -1 : 0));
-      const rentals = [];
-      for (const r of all) {
-        const { item } = await this.item(r);
-        rentals.push({
-          alias: this.alias(r),
-          item,
-          composition: r.rentalId ? await this.composition(r) : null,
-          payments: r.rentalId ? await this.payments(r) : null,
-        });
-      }
-      const now = Date.now();
-      const snap = buildPublicSnapshot({
-        publishedAt: new Date(now).toISOString(),
-        demo: { status: s.status, startedAt: s.startedAt, finishedAt: s.finishedAt },
-        rentals,
-      });
-      this.db
-        .prepare(
-          "INSERT INTO demo_public (id, published_at, snapshot) VALUES (1, ?, ?) ON CONFLICT(id) DO UPDATE SET published_at = excluded.published_at, snapshot = excluded.snapshot",
-        )
-        .run(now, JSON.stringify(snap));
-      console.log(JSON.stringify({ level: "info", event: "demo.public_published", rentals: snap.items.length }));
-    } catch {
-      console.log(JSON.stringify({ level: "warn", event: "demo.public_publish_failed" }));
-    }
-  }
-
-  /**
-   * The public RPC method (PAYG_PUBLIC_DEMO=1, /demo/api/* of the front): one SELECT of the stored
-   * snapshot. Never seeds, never arms an alarm, never calls a provider or the facilitator, never writes.
-   */
-  async publicRead(route: unknown): Promise<{ status: number; body: string }> {
-    const out = (status: number, body: unknown) => ({ status, body: JSON.stringify(body) });
-    if (this.refusal || !this.publicDemo)
-      return out(404, { ok: false, mode: MODE, code: "NOT_FOUND", message: "no such route", retryable: false });
-    const q = validPublicRoute(route);
-    if (!q) return out(400, { ok: false, mode: MODE, code: "BAD_REQUEST", message: "invalid query", retryable: false });
-    let snap: PublicSnapshot | null = null;
-    if (q.kind !== "policy") {
-      const row = this.db.prepare("SELECT snapshot FROM demo_public WHERE id = 1").get();
-      try {
-        snap = row ? (JSON.parse(String(row.snapshot)) as PublicSnapshot) : null;
-      } catch {
-        snap = null;
-      }
-    }
-    const a = answerPublic(q, snap, this.policy().data);
-    return out(a.status, a.body);
-  }
-
   /**
    * The one RPC method: one GET of the dashboard API, in the MCP dashboard's envelope
    * (`{ok, mode, data}` / `{ok:false, mode, code, message, retryable}`). Never returns a renterKey,
@@ -820,10 +735,6 @@ export class DemoRenterDO extends DurableObject<StagingEnv> {
           console.log(JSON.stringify({ level: "info", event: "demo.seed_restart" }));
           this.db.prepare("DELETE FROM demo_renter WHERE id = 1").run();
           await this.start();
-        } else if (this.publicDemo && s.status !== "seeding" && !q.cursor && !q.category) {
-          // Owner (Access) read: refresh the public snapshot, at most once per PUBLISH_MIN_MS.
-          const last = this.publishedAt();
-          if (last === null || Date.now() - last >= PUBLISH_MIN_MS) await this.publish(s);
         }
         return done(x);
       }

@@ -24,8 +24,7 @@
 //   CF6W_TEST_CODE_IN_BUNDLE     the bundle carries test-only debug code
 //   CF6W_BUNDLE_INVALID          the bundle does not define exactly the reviewed DO classes and entrypoints
 //   CF6W_DEMO_DATA_NOT_MOCK      the MOCK demo renter (PAYG_DEMO_DATA) is set outside MOCK staging, or to
-//                                a value other than 1 / 0; or the public demo view (PAYG_PUBLIC_DEMO) is
-//                                on without the MOCK demo renter, or set to a value other than 1 / 0
+//                                a value other than 1 / 0
 //
 // No value is ever put into a report: details name keys, files and patterns only.
 import { createHash } from "node:crypto";
@@ -188,15 +187,8 @@ export function checkConfig(cfg: unknown): CfRefusal[] {
     if (vars.PAYG_DEMO_DATA !== "1" && vars.PAYG_DEMO_DATA !== "0")
       add(out, "CF6W_DEMO_DATA_NOT_MOCK", "vars.PAYG_DEMO_DATA must be 1 or 0");
   }
-  if (vars.PAYG_PUBLIC_DEMO !== undefined) {
-    if (vars.PAYG_PUBLIC_DEMO !== "1" && vars.PAYG_PUBLIC_DEMO !== "0")
-      add(out, "CF6W_DEMO_DATA_NOT_MOCK", "vars.PAYG_PUBLIC_DEMO must be 1 or 0");
-    if (
-      vars.PAYG_PUBLIC_DEMO === "1" &&
-      (vars.PAYG_DEMO_DATA !== "1" || vars.PAYG_PAYMENT_MODE !== "mock" || vars.PAYG_DEPLOY_ENV !== "staging")
-    )
-      add(out, "CF6W_DEMO_DATA_NOT_MOCK", "vars.PAYG_PUBLIC_DEMO=1 needs PAYG_DEMO_DATA=1 in MOCK staging");
-  }
+  if (vars.PAYG_PUBLIC_READONLY !== undefined && vars.PAYG_PUBLIC_READONLY !== "1" && vars.PAYG_PUBLIC_READONLY !== "0")
+    add(out, "CF6W_UNREVIEWED_SETTING", "vars.PAYG_PUBLIC_READONLY must be 1 or 0");
   for (const k of Object.keys(vars)) {
     if (LIVE_VARS.includes(k)) add(out, "CF6W_LIVE_SETTING", `vars.${k}`);
     if (SETTLEMENT_VARS.includes(k)) add(out, "CF6W_SETTLEMENT_CONFIGURED", `vars.${k}`);

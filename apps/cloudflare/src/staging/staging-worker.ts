@@ -15,6 +15,9 @@
 //     (that needs the team's JWKS over the network, which the fetch guard refuses). The guarantee is
 //     that the only route to this script is the custom domain, which Access protects (workers.dev and
 //     preview URLs are off). Defence in depth, not a second authentication.
+//   - Public read-only mode (PAYG_PUBLIC_READONLY=1, default off): only that Access-header check is
+//     skipped, for owner-approved public viewing once the owner removes Access
+//     (docs/operations/cf6w-workers-deploy.md "Public read-only mode"). Every other check below stays.
 //   - The dashboard's static files (Workers Static Assets, run_worker_first, fixed allow-list).
 //   - `/api/*`: the dashboard's GET routes. The remote MCP (payg-mcp, RenterDO, OAuth) is not part of
 //     this deployment. With PAYG_DEMO_DATA=1 (MOCK only) they are answered by the MOCK demo renter
@@ -23,15 +26,6 @@
 //     `RENTER_NOT_FOUND` (MOCK envelope). Either way the front only reads: no route writes.
 //   - `/healthz`: a read of every primitive's and composite's catalogue through the router, as a fixed
 //     probe tenant, plus the mock facilitator's `supported` answer. It creates no rental and no payment.
-//   - `/demo/*` (PAYG_PUBLIC_DEMO=1 only, otherwise 404): the PUBLIC read-only demo view, the only paths
-//     that answer without the Access headers (and that ignore them: a forged or real Access header never
-//     turns a public request into an owner request). Fixed allow-list: the dashboard's five static files
-//     and four GET API routes, answered by DemoRenterDO.publicRead from its stored, sanitized snapshot
-//     (public-view.ts): no seeding, no provider or facilitator call, no write. Public aliases instead of
-//     rental/payment/tx ids. Cache API (30 s API, 5 min files) and a per-isolate, per-IP request budget
-//     bound the work; the zone rate-limit rule of docs/operations/cf6w-public-demo.md is the real limit.
-//     It is reachable from the internet only through the Access Bypass application for
-//     payg.egpivo.dev/demo that the owner adds (same runbook); every other path stays behind Access.
 //   - Everything else, including every remote MCP / OAuth path (/mcp, /authorize, /token, /register,
 //     /.well-known/oauth-*, /login, /callback), is 404.
 // - MOCK only: the env must say PAYG_DEPLOY_ENV=staging and PAYG_PAYMENT_MODE=mock; any live, settlement
@@ -42,7 +36,6 @@ import { installFetchGuard, refusalResponse } from "../fetch-guard.ts";
 import { canonicalUrl, tenantConfinedFetch, tenantOf } from "../identity.ts";
 import { COMPOSITES, PROVIDERS } from "../topology.ts";
 import { DEMO_RENTER_NAME, type DemoRoute } from "./demo-seed.ts";
-import type { PublicRoute } from "./public-view.ts";
 import { assertStagingEnv, type StagingEnv } from "./staging-env.ts";
 
 export { CompositeDO, default as CompositeEntry } from "../composite-worker.ts";
@@ -76,33 +69,6 @@ const STATIC: Record<string, { file: string; type: string }> = {
   "/present.js": { file: "/present.js", type: "text/javascript; charset=utf-8" },
   "/app.css": { file: "/app.css", type: "text/css; charset=utf-8" },
 };
-
-/** The public demo view (PAYG_PUBLIC_DEMO=1). Not exported: a Worker module exports handlers only. */
-const PUBLIC_PREFIX = "/demo";
-const PUBLIC_STATIC: Record<string, { file: string; type: string }> = {
-  "/demo/": STATIC["/"],
-  "/demo/index.html": STATIC["/index.html"],
-  "/demo/app.js": STATIC["/app.js"],
-  "/demo/present.js": STATIC["/present.js"],
-  "/demo/app.css": STATIC["/app.css"],
-};
-const PUBLIC_API_CACHE = "public, max-age=30";
-const PUBLIC_FILE_CACHE = "public, max-age=300";
-/** Per isolate and client IP: requests per window (the dashboard polls ~48/min per open tab). */
-const PUBLIC_RATE = { windowMs: 60_000, max: 300, maxClients: 10_000 } as const;
-const buckets = new Map<string, { start: number; n: number }>();
-
-/** Best effort (one isolate's view); returns the seconds to wait, or 0 when the request may go on. */
-function rateLimited(client: string, now: number): number {
-  let b = buckets.get(client);
-  if (!b || now - b.start >= PUBLIC_RATE.windowMs) {
-    if (!b && buckets.size >= PUBLIC_RATE.maxClients) buckets.clear(); // bounded memory
-    b = { start: now, n: 0 };
-    buckets.set(client, b);
-  }
-  b.n++;
-  return b.n > PUBLIC_RATE.max ? Math.max(1, Math.ceil((b.start + PUBLIC_RATE.windowMs - now) / 1000)) : 0;
-}
 
 function respond(status: number, type: string, body: string | ArrayBuffer | null, extra: Record<string, string> = {}) {
   return new Response(body, { status, headers: { ...SECURITY_HEADERS, ...(body === null ? {} : { "Content-Type": type }), ...extra } });
@@ -190,97 +156,6 @@ async function api(env: StagingEnv, demoData: boolean, route: DemoRoute): Promis
   }
 }
 
-/**
- * The public API routes under /demo/api/ (no cursor: the public list is one page). Any other query
- * parameter, or one on a route that takes none, is a 400, so the cache key space stays small.
- * null: not a public API path; "bad": a public API path with an invalid query.
- */
-function publicApiRoute(url: URL): PublicRoute | "bad" | null {
-  const path = url.pathname;
-  const keys = [...url.searchParams.keys()];
-  if (path === "/demo/api/policy") return keys.length ? "bad" : { kind: "policy" };
-  if (path === "/demo/api/rentals") {
-    if (keys.some((k) => k !== "category" && k !== "limit") || new Set(keys).size !== keys.length) return "bad";
-    const q = url.searchParams;
-    const limit = q.get("limit");
-    if (limit !== null && !/^[0-9]{1,2}$/.test(limit)) return "bad";
-    return { kind: "rentals", category: q.get("category") ?? undefined, limit: limit === null ? undefined : Number(limit) };
-  }
-  const m = /^\/demo\/api\/rentals\/([A-Za-z0-9-]{1,64})\/(composition|payments)$/.exec(path);
-  if (!m) return null;
-  return keys.length ? "bad" : { kind: m[2] as "composition" | "payments", rentalId: m[1] };
-}
-
-const withHeaders = (res: Response, extra: Record<string, string>) => {
-  const h = new Headers(res.headers);
-  for (const [k, v] of Object.entries(extra)) h.set(k, v);
-  return new Response(res.body, { status: res.status, headers: h });
-};
-
-/** Cache API (Workers: caches.default on the custom domain; absent: no caching). */
-const edgeCache = (): { match(k: Request): Promise<Response | undefined>; put(k: Request, r: Response): Promise<void> } | null =>
-  ((globalThis as any).caches?.default as any) ?? null;
-
-async function publicHandle(
-  req: Request,
-  env: StagingEnv,
-  ctx: ExecutionContextLike | undefined,
-  cfg: { origin: string; publicDemo: boolean },
-  url: URL,
-) {
-  if (!cfg.publicDemo) return fail(404, "NOT_FOUND", "no such route");
-  if (req.method !== "GET") return fail(405, "METHOD_NOT_ALLOWED", "read-only public demo: GET only", { Allow: "GET" });
-  const reqOrigin = req.headers.get("origin");
-  if (reqOrigin !== null && reqOrigin !== cfg.origin) return fail(403, "FORBIDDEN_ORIGIN", "cross-origin requests are not allowed");
-  const wait = rateLimited(req.headers.get("cf-connecting-ip") ?? "unknown", Date.now());
-  if (wait > 0) return fail(429, "RATE_LIMITED", "too many requests to the public demo; retry later", { "Retry-After": String(wait) });
-  const path = url.pathname;
-  const pub = { "X-Robots-Tag": "noindex, nofollow" };
-  if (path === PUBLIC_PREFIX) return respond(308, "", null, { ...pub, Location: "/demo/" });
-  const st = PUBLIC_STATIC[path];
-  if (st) {
-    const res = await env.ASSETS.fetch(new Request(`${cfg.origin}${st.file}`));
-    if (!res.ok) return fail(500, "INTERNAL", "dashboard assets missing");
-    return respond(200, st.type, await res.arrayBuffer(), { ...pub, "Cache-Control": PUBLIC_FILE_CACHE });
-  }
-  const route = publicApiRoute(url);
-  if (route === null) return fail(404, "NOT_FOUND", "no such route", pub);
-  if (route === "bad") return fail(400, "BAD_REQUEST", "invalid query", pub);
-  // Canonical cache key: only the validated route, never a header or an unvalidated parameter.
-  const qp = new URLSearchParams();
-  if (route.kind === "rentals") {
-    if (route.category !== undefined) qp.set("category", route.category);
-    if (route.limit !== undefined) qp.set("limit", String(route.limit));
-  }
-  const q = qp.toString();
-  const key = new Request(`${cfg.origin}${path}${q ? `?${q}` : ""}`);
-  const cache = edgeCache();
-  const hit = cache ? await cache.match(key).catch(() => undefined) : undefined;
-  if (hit) return withHeaders(hit, SECURITY_HEADERS_PUBLIC_API);
-  let r: { status: number; body: string };
-  try {
-    r = await env.DEMO_RENTER.get(env.DEMO_RENTER.idFromName(DEMO_RENTER_NAME)).publicRead(route);
-  } catch {
-    return json(
-      503,
-      { ok: false, mode: MODE, code: "DEMO_RENTER_UNAVAILABLE", message: "the demo renter did not answer", retryable: true },
-      pub,
-    );
-  }
-  const res = respond(r.status, "application/json; charset=utf-8", r.body, r.status === 200 ? SECURITY_HEADERS_PUBLIC_API : pub);
-  if (cache && r.status === 200) {
-    const put = cache.put(key, res.clone()).catch(() => undefined);
-    if (ctx) ctx.waitUntil(put);
-    else await put;
-  }
-  return res;
-}
-
-interface ExecutionContextLike {
-  waitUntil(p: Promise<unknown>): void;
-}
-const SECURITY_HEADERS_PUBLIC_API = { "X-Robots-Tag": "noindex, nofollow", "Cache-Control": PUBLIC_API_CACHE };
-
 /** Fixed, non-secret probe tenant of /healthz (never an Access principal's tenant). */
 const probeTenant = () => tenantOf("https://payg.egpivo.dev/healthz", "payg-staging-health");
 
@@ -310,8 +185,8 @@ async function health(env: StagingEnv): Promise<Response> {
   return json(ok ? 200 : 503, { ok, mode: MODE, env: "staging", checks: { facilitator, instances } });
 }
 
-async function handle(req: Request, env: StagingEnv, ctx?: ExecutionContextLike): Promise<Response> {
-  let cfg: { origin: string; allowed: string[]; demoData: boolean; publicDemo: boolean };
+async function handle(req: Request, env: StagingEnv): Promise<Response> {
+  let cfg: { origin: string; allowed: string[]; demoData: boolean; publicReadonly: boolean };
   try {
     cfg = assertStagingEnv(env);
   } catch (e) {
@@ -319,9 +194,7 @@ async function handle(req: Request, env: StagingEnv, ctx?: ExecutionContextLike)
   }
   const url = new URL(req.url);
   if (url.origin !== cfg.origin) return fail(403, "FORBIDDEN_HOST", "unexpected Host header");
-  // The public demo view is decided by the path alone, before (and regardless of) the Access headers.
-  if (url.pathname === PUBLIC_PREFIX || url.pathname.startsWith(`${PUBLIC_PREFIX}/`)) return publicHandle(req, env, ctx, cfg, url);
-  if (!accessAllowed(req, cfg.allowed, Math.floor(Date.now() / 1000)))
+  if (!cfg.publicReadonly && !accessAllowed(req, cfg.allowed, Math.floor(Date.now() / 1000)))
     return fail(403, "ACCESS_REQUIRED", "sign in through Cloudflare Access with an allowed identity");
   if (req.method !== "GET") return fail(405, "METHOD_NOT_ALLOWED", "read-only staging: GET only", { Allow: "GET" });
   const reqOrigin = req.headers.get("origin");
@@ -341,9 +214,9 @@ async function handle(req: Request, env: StagingEnv, ctx?: ExecutionContextLike)
 }
 
 export default {
-  async fetch(req: Request, env: StagingEnv, ctx?: ExecutionContextLike): Promise<Response> {
+  async fetch(req: Request, env: StagingEnv): Promise<Response> {
     const started = Date.now();
-    const res = await handle(req, env, ctx);
+    const res = await handle(req, env);
     // Method and status only: no path, no query, no identity, no header value.
     console.log(JSON.stringify({ level: "info", event: "staging.http", method: req.method, status: res.status, ms: Date.now() - started }));
     return res;
