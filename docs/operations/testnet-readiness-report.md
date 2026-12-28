@@ -67,3 +67,213 @@ Minimum to a fully conforming demo: steps 1–7. That is about 1.5 h of owner ti
 3. Should E1-6 repeat the E1-pre `/supported` check?
 4. Is a live recovery drill (step 8) in scope before submission, or do the offline tests suffice?
 5. Should the agent do the docs closeout (step 1) now as a separate PR?
+
+---
+
+# E1-6 owner runbook: conforming TestNet re-run on current `main`
+
+**STATUS: PLAN ONLY, NOT EXECUTED.** No agent has run, or may run, any step below. Every step marked **LIVE** needs the owner's explicit written approval for E1-6, recorded in `logs/development/task-001-audit.md` before the step runs. This runbook is a checklist on top of `docs/operations/testnet-live-procedure.md` and does not replace it. The procedure file stays unchanged, so the ack stays `gate-e1:testnet:22d5bd4cb2fce45b`.
+
+Goal: one rental that passes every §8 condition, with the customer label reaching **`testnet`**. That label is the code's name for "settled". It is set only when the provider confirmed the payment and the MCP independently found the txId on the indexer. `apps/rental-mcp/src/cli/settlement-label.ts` defines no `testnet_settled` value. Any other label, including `testnet_pending`, means abort.
+
+Where: the owner's Mac only, never the Orca container. The owner types every passphrase at the no-echo prompt or into the FIFO. Steps 1–3 of the procedure (accounts, funding, opt-ins) were done in E1 and are **not** repeated.
+
+Placeholders: `$REPO` is the absolute path of the owner's clone. `$PAYER=JJKAINRZUJIYXIONO6LQMR5OIP7ZHF7T5X2CVMVDBNMFCORKD3UWQXEXUA`. `$PROVIDER=YB4JVEWAP3ORR63VPKMG6WGGW6SJGKUE3SCAGB3PQDO3IRNLIBLIBSBIRQ`. `$EV=$REPO/docs/operations/evidence/e1-6`.
+
+## Decision first: the 19.95 USDC balance against the 0.10 USDC cap
+
+The procedure says "USDC ≤ 0.10 to the payer… This is the maximum exposure of the run", and §8 aborts if "exposure would exceed 0.10 USDC". The payer holds 19.95 USDC.
+
+**Proposal (recommended): cap the run's exposure with the spending policy, leave the balance where it is, and record a deviation.**
+- The MCP cannot authorize anything the owner's `policy.json` refuses. It checks `maxPerTx`, `maxPerSession` and `maxPerDay` before signing (`payments/policy.ts`). With the values below, the most the run can spend is **0.10 USDC**, whatever the balance:
+  - `maxPerTx` 50000: one rental.
+  - `maxPerSession` 50000: one payment for this MCP process.
+  - `maxPerDay` 100000: the daily ceiling, equal to the procedure cap.
+- These limits are tighter than the procedure's §5 values (200000 for session and day). Record that, and the 19.95 balance, as deviations in the E1-6 approval entry.
+- Why not move the money: PAYG has no outgoing-transfer tool other than a rental payment. Returning USDC would need a new signing CLI through GuardedSigner, which means a change to `payments/`. That is out of scope and needs its own review. Exporting a key to another wallet would break the keystore-only rule. Neither is proposed.
+- Alternative for literal compliance: a fresh payer keystore funded with ≤ 0.10 USDC. This repeats E1-1 to E1-3 (new keystore, ALGO funding, opt-in, USDC funding), adds about four live steps and gives no extra safety for TestNet USDC. Not recommended.
+- Later, optional: once a reviewed transfer CLI exists, return the excess to the faucet.
+
+Owner decision needed: **[ ] policy cap and recorded deviation (recommended)** / **[ ] fresh payer** / **[ ] other**.
+
+## E1-6.0 Approval (owner, no network)
+
+1. Write the approval entry in the audit log. It names: E1-6, this runbook, the procedure SHA-256 `22d5bd4cb2fce45bd4bb364505dff3691c0ba670fea4e418ced07f391ef58527`, the `main` commit to be used, the date, the operator, the amount (50000), both addresses, the three approved endpoints, the exposure decision above, and which LIVE steps are approved: E1-6.2, E1-6.5, E1-6.6 and E1-6.7.
+
+## E1-6.1 Prepare the checkout (owner, offline apart from git and npm)
+
+```
+cd "$REPO" && git checkout main && git pull --ff-only && git rev-parse HEAD
+git merge-base --is-ancestor de87ac2 HEAD && echo "PR46 present"
+shasum -a 256 docs/operations/testnet-live-procedure.md
+npm ci
+node --no-warnings=ExperimentalWarning --import tsx --test \
+  apps/rental-mcp/test/testnet-slice-014a.test.ts apps/rental-mcp/test/indexer-next-token.test.ts
+```
+
+Must print:
+- the commit hash, which you record;
+- `PR46 present`;
+- the hash `22d5bd4cb2fce45bd4bb364505dff3691c0ba670fea4e418ced07f391ef58527`;
+- `found 0 vulnerabilities`;
+- `# fail 0`.
+
+**Abort if** the procedure hash differs (that means the ack changed: stop and re-review), PR #46 is missing, or any test fails.
+
+## E1-6.2 Read-only pre-checks (owner) — **LIVE (network reads; approval required)**
+
+These are GET requests only, to the approved hosts. Nothing is signed.
+
+```
+mkdir -p "$EV"
+cap() { # cap <file> <url>: save raw body, append URL|UTC|status|sha256 to MANIFEST
+  code=$(curl -sS -o "$EV/$1" -w '%{http_code}' "$2"); \
+  echo "$2|$(date -u +%FT%TZ)|$code|$(shasum -a 256 "$EV/$1" | cut -d' ' -f1)" >> "$EV/MANIFEST.txt"; echo "$1 $code"; }
+cap supported-before.json https://facilitator.goplausible.xyz/supported
+cap params.json https://testnet-api.algonode.cloud/v2/transactions/params
+cap balance-before-payer.json    "https://testnet-api.algonode.cloud/v2/accounts/$PAYER/assets/10458941"
+cap balance-before-provider.json "https://testnet-api.algonode.cloud/v2/accounts/$PROVIDER/assets/10458941"
+```
+
+Each line must print status `200`. Then check:
+- `supported-before.json` lists `"network":"algorand:SGO1GKSzyE7IEPItTxCByw9x8FmnrCDe"` with `extra.feePayer`. Record the address; it was `ZMFK2OI7…A22AA` in E1.
+- `params.json` has `"genesis-hash":"SGO1GKSzyE7IEPItTxCByw9x8FmnrCDexi9/cOUJOiI="`.
+- Both balance files contain `asset-holding` with `"asset-id":10458941` and `is-frozen` false. Payer amount ≥ 50000 (expected 19950000), provider amount expected 50000.
+
+**Abort if** there is no TestNet `exact` entry or no `feePayer`, the genesis is wrong, either account is not opted in, or the payer amount is < 50000.
+
+## E1-6.3 Fresh run state (owner, no network)
+
+Use new directories so the E1 records stay untouched and the E1-6 evidence is clean.
+
+```
+mkdir -p ~/.payg-signer/e1-6/mcp-home && chmod 700 ~/.payg-signer/e1-6 ~/.payg-signer/e1-6/mcp-home
+mkfifo -m 600 ~/.payg-signer/e1-6/unlock.fifo
+umask 077; cat > ~/.payg-signer/e1-6/mcp-home/policy.json <<'JSON'
+{ "version": 1, "maxPerTx": "50000", "maxPerSession": "50000", "maxPerDay": "100000",
+  "allowedProviders": ["http://127.0.0.1:8402"], "allowedRecipients": ["YB4JVEWAP3ORR63VPKMG6WGGW6SJGKUE3SCAGB3PQDO3IRNLIBLIBSBIRQ"],
+  "allowedAssets": [{ "network": "algorand:SGO1GKSzyE7IEPItTxCByw9x8FmnrCDe", "asaId": "10458941" }],
+  "allowedNetworks": ["algorand:SGO1GKSzyE7IEPItTxCByw9x8FmnrCDe"] }
+JSON
+ls -l ~/.payg-signer/e1-6/mcp-home/policy.json   # expect -rw-------
+```
+
+- There is no `assetOptIn` field: opt-ins stay denied.
+- The limits follow the exposure decision. With the fresh-payer alternative, keep the §5 values.
+- Check the provider URL format against an existing `policy.json` before starting the MCP. A policy that is refused or does not match makes `activate_rental` fail with a policy reason before anything is signed. That is safe; fix the file and start again.
+
+## E1-6.4 Start the provider and device (owner, terminals A and A2) — **LIVE (provider contacts algod, indexer and facilitator; approval required)**
+
+```
+# terminal A
+cd "$REPO" && read -rs IS && export INTROSPECT_SECRET="$IS"; unset IS   # ≥16 random chars, typed, not saved
+PROVIDER_ADDRESS=$PROVIDER DB_PATH=$HOME/.payg-signer/e1-6/provider.sqlite \
+PROVIDER_LIVE_SETTLEMENT=testnet PROVIDER_LIVE_ACK=gate-e1:testnet:22d5bd4cb2fce45b \
+FACILITATOR_URL=https://facilitator.goplausible.xyz ALGOD_URL=https://testnet-api.algonode.cloud \
+INDEXER_URL=https://testnet-idx.algonode.cloud \
+node --no-warnings=ExperimentalWarning --import tsx apps/rental-server/src/main.ts 2>&1 | tee ~/.payg-signer/e1-6/provider.log
+# terminal A2 (same INTROSPECT_SECRET, entered the same way)
+cd "$REPO" && INTROSPECT_SECRET=... RENTAL_SERVER_URL=http://127.0.0.1:8402 npm run start:device 2>&1 | tee ~/.payg-signer/e1-6/device.log
+```
+
+Must print `chain.identity_verified`, then `server.start` with `"settlement":"testnet"` on 127.0.0.1:8402. The device listens on 127.0.0.1:8403.
+
+**Abort if** the provider exits with code 5 (chain identity not TestNet), the ack is refused, or it binds to anything other than loopback.
+
+## E1-6.5 Start the MCP and unlock (owner, terminals B and C) — **LIVE (keystore unlock and chain reads; approval required)**
+
+Configure the MCP client directly. The `payg-rentals` plugin launcher refuses live mode by design. Example `.mcp.json` entry for Claude Code, which holds no passphrase and no key:
+
+```json
+{ "mcpServers": { "payg-e1-6": {
+  "command": "sh",
+  "args": ["-c", "cd \"$REPO\" && exec node --no-warnings=ExperimentalWarning --import tsx apps/rental-mcp/src/main.ts"],
+  "env": {
+    "REPO": "<absolute repo path>",
+    "PAYG_PAYMENT_MODE": "live", "PAYG_LIVE_ACK": "gate-e1:testnet:22d5bd4cb2fce45b", "PAYG_MCP_CAPABILITY": "reserve",
+    "PAYG_PROVIDER_URL": "http://127.0.0.1:8402", "PAYG_DEVICE_URL": "http://127.0.0.1:8403",
+    "PAYG_MCP_HOME": "/Users/<you>/.payg-signer/e1-6/mcp-home",
+    "PAYG_ALGOD_URL": "https://testnet-api.algonode.cloud", "PAYG_INDEXER_URL": "https://testnet-idx.algonode.cloud",
+    "PAYG_KEYSTORE": "/Users/<you>/.payg-signer/payer.keystore.json",
+    "PAYG_PAYER_ADDRESS": "JJKAINRZUJIYXIONO6LQMR5OIP7ZHF7T5X2CVMVDBNMFCORKD3UWQXEXUA",
+    "PAYG_UNLOCK_FIFO": "/Users/<you>/.payg-signer/e1-6/unlock.fifo" } } } }
+```
+
+- Every path must be absolute.
+- E1 lost one start to the client's connect timeout, so start the client with a longer MCP start timeout, for example `MCP_TIMEOUT=180000 claude`. Unlock straight away.
+- Terminal C: `read -rs P && printf '%s\n' "$P" > ~/.payg-signer/e1-6/unlock.fifo; unset P`
+
+Must print in the MCP stderr log:
+- `live.ready` with `"payer":"JJKA…XEXUA"` and `"usdc":"19950000"`, which must match the E1-6.2 balance;
+- `mcp.started` with `"paymentMode":"live","network":"algorand-testnet"`.
+
+**Abort if** you see `LIVE_ACK_*`, `KEYSTORE_PATH_REQUIRED`, `UNLOCK_FIFO_INVALID`, an address mismatch, a network-guard refusal, or exit code 5. A wrong passphrase (`KEYSTORE_DECRYPT_FAILED`) happens before any network access: retry once, and record it.
+
+## E1-6.6 One rental (owner drives the agent) — **LIVE (signs and submits one 0.05 USDC payment; approval required)**
+
+In the MCP client session, ask for the following, one tool call each, and save every tool result verbatim to `~/.payg-signer/e1-6/mcp-run.log`:
+
+1. `list_resources`: `dev-scope-01`, `pricing[0].amount` `"50000"`, `payTo` = `$PROVIDER`, `mode` `"TESTNET"`.
+2. `reserve_resource` on `dev-scope-01`, 300 s: `state` `"HELD"`, `amount` `"50000"`. Record the `rentalId`.
+3. `activate_rental`: `state` `"ACTIVE"` and a `txId`. Record the `txId`. The MCP log shows `payment.authorized` → `payment.signed` → `payment.state confirmed`.
+4. `operate_device` with `measure`: `ok:true`, `sequence` 1.
+5. `release_rental`: `state` `"ENDED"`, `endReason` `"released"`.
+6. `get_rental`: `payments[0]` has `status` `"confirmed"`, `evidenceSource` `"chain"`, a `confirmedRound` and an `explorerUrl`.
+7. `get_payment_evidence`: `customer[0].settlement` **`"testnet"`**, `state` `"confirmed"`, `submissionAttempts` 1, `provider.freshness` `"LIVE"`.
+
+Run steps 6 and 7 **before** stopping the provider. In E1 the re-read after the provider stopped returned `UPSTREAM_UNAVAILABLE`.
+
+**Abort and do not improvise if:**
+- `activate_rental` returns pending or unknown, or the log shows `SIGNER_OUTCOME_UNKNOWN`. Do **not** retry signing. Follow procedure §6a: restart the MCP with the same environment, unlock again, and let startup recovery resubmit or look up the same bytes.
+- There is a policy denial, or a facilitator verify or settle failure.
+- The label is anything other than `testnet` after `confirmed`. Record it, keep everything, and stop.
+- A second payment is ever proposed.
+
+## E1-6.7 Stop and capture evidence (owner)
+
+1. Stop the MCP client (the key locks on exit), then terminals A2 and A. Confirm with `ps` that no `rental-mcp`, `rental-server` or `device-sim` process is left.
+2. Journal, offline and read-only:
+   ```
+   PAYG_MCP_HOME=$HOME/.payg-signer/e1-6/mcp-home PAYG_PROVIDER_URL=http://127.0.0.1:8402 npm run -s mcp:journal > "$EV/journal.json"
+   ```
+   `mcp:journal` never prints signed bytes, keys or tokens. It does not query the chain, so it shows `testnet_pending` at most. That is expected, and the `testnet` label comes from step 6.7. Still check the file for `signedTxnB64`; it must not be there.
+3. Chain evidence — **LIVE (GET only; covered by the E1-6.2 approval)**. Put the txId, round and group from step 6 into `T`, `R` and `G`. `FV` and `LV` are firstValid and lastValid from `payment-tx.json`.
+   ```
+   cap payment-tx.json   "https://testnet-idx.algonode.cloud/v2/transactions/$T"
+   cap payment-group.json "https://testnet-idx.algonode.cloud/v2/transactions?round=$R&group-id=$(node -p 'encodeURIComponent(process.argv[1])' "$G")"
+   cap indexer-txid-search.json "https://testnet-idx.algonode.cloud/v2/transactions?txid=$T&min-round=$FV&max-round=$LV"
+   cap balance-after-payer.json    "https://testnet-api.algonode.cloud/v2/accounts/$PAYER/assets/10458941"
+   cap balance-after-provider.json "https://testnet-api.algonode.cloud/v2/accounts/$PROVIDER/assets/10458941"
+   ```
+   Must show:
+   - an axfer of ASA 10458941, amount 50000, from `$PAYER` to `$PROVIDER`, with **fee 0** and a `confirmed-round`;
+   - in the group, the facilitator fee payer paying the fees;
+   - payer balance before − 50000 and provider balance before + 50000.
+4. Copy `mcp-run.log`, `provider.log` and `device.log` into `$EV`. Grep all of them, plus `journal.json`, for `passphrase`, `mnemonic`, `sk`, `signedTxnB64` and `PAYMENT-SIGNATURE`. Remove nothing silently: if a hit appears, stop and ask before publishing. Never copy a keystore, `provider.sqlite`, the secrets store or the FIFO.
+5. Release evidence:
+   - the `release_rental` result (`ENDED`, `released`, `endedAt`);
+   - `get_rental` showing `state` `ENDED` with the confirmed payment;
+   - provider log lines for the release.
+
+   Release is off-chain, so there is no release transaction.
+6. Hand `$EV` to an agent for the evidence PR: README, MANIFEST check, audit entry, and roadmap row 009.2. The agent runs `shasum -a 256` over every file against `MANIFEST.txt` and makes no network call.
+
+## E1-6 pass criteria (all required)
+
+- One signature, one submission. The journal reads `proposed → authorized → signed → submitted → confirmed`.
+- The provider shows `evidenceSource: chain` and a confirmed round. The payer's fee is 0 and the fee payer is the facilitator.
+- `get_payment_evidence` shows customer label **`testnet`**.
+- The rental ends `ENDED` (`released`). The balances move by exactly 0.05 USDC.
+- No abort condition was hit, and every deviation is recorded in the audit log.
+
+## Live-action summary
+
+| Step | Live? | What it touches |
+|---|---|---|
+| E1-6.0, E1-6.1, E1-6.3 | No | Local files, git, npm |
+| E1-6.2 | **LIVE, read-only** | GET to facilitator `/supported`, algod params and account assets |
+| E1-6.4 | **LIVE** | Provider reads algod and indexer, and later calls the facilitator's verify and settle |
+| E1-6.5 | **LIVE** | Keystore unlock; MCP reads algod and indexer |
+| E1-6.6 | **LIVE, money movement** | Signs and submits one 0.05 TestNet USDC payment |
+| E1-6.7 (3) | **LIVE, read-only** | GET to indexer and algod |
+| E1-6.7 (1, 2, 4–6) | No | Local logs and journal; agent evidence PR |
