@@ -2,6 +2,15 @@
 
 > **Status: local prototype.** The demos below use simulated (MOCK) settlement. Separately, one real single-provider rental has run end to end on Algorand TestNet with real USDC: see [Verified on Algorand TestNet](#verified-on-algorand-testnet). The full product (recursive packages, failure recovery, refunds) has not run on chain. See [Current limitations](#9-current-limitations).
 
+**Hackathon submission package:** positioning, demo script, and evidence for every claim (MOCK and TestNet kept apart): [docs/submission/](docs/submission/README.md). MOCK staging dashboard: https://payg.egpivo.dev (MOCK data only; behind Cloudflare Access for now).
+
+| x402 endpoint | |
+|---|---|
+| Endpoint | `POST /rentals/:rentalId/activate` on each provider ([`apps/rental-server/src/app.ts:75`](apps/rental-server/src/app.ts)), run locally with `npm run payg:up` |
+| Without payment | HTTP 402 with a `PAYMENT-REQUIRED` header for the exact quote |
+| With payment | `PAYMENT-SIGNATURE` is settled through the x402 facilitator ([`apps/rental-server/src/payments.ts`](apps/rental-server/src/payments.ts)); the rental becomes ACTIVE |
+| TestNet tx id | [`5EZLVJU5ZGNXSWNWPM276ETQ2LTLRXBRXT4SUIQIIKHKVKQX7LWQ`](https://lora.algokit.io/testnet/transaction/5EZLVJU5ZGNXSWNWPM276ETQ2LTLRXBRXT4SUIQIIKHKVKQX7LWQ) (0.05 TestNet USDC, one single-provider rental, 2026-12-26) |
+
 ## 1. What is PAYG?
 
 **Renting is a lifecycle, not a payment.**
@@ -152,7 +161,7 @@ One `payg-rentals` plugin works in both clients. They share one guide that tells
 ## 10. Roadmap
 
 - **Done (MOCK):** the rental lifecycle, recursive packages, payment authorization and crash recovery, agent tools, dashboard, Claude Code and Codex plugin. See the [implementation roadmap](docs/product/implementation-roadmap.md).
-- **Next:** product presentation (demo video, landing page, submission).
+- **Next:** product presentation (demo video, landing page, submission). Submission package: [docs/submission/](docs/submission/README.md).
 - **Done (TestNet, once):** one single-provider rental with real TestNet USDC and sponsored fees.
 - **Open decision:** whether to run recursive packages on TestNet. Each further TestNet run needs separate owner authorization.
 
