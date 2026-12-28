@@ -194,3 +194,7 @@ One `payg-rentals` plugin works in both clients. They share one guide that tells
 - **Next:** recursive packages on TestNet, real providers, refund settlement. Each further TestNet run needs separate owner authorization.
 
 Assessment behind this README: [Task 012 positioning assessment](docs/product/task-012-positioning-assessment.md). Hackathon context: [requirements](docs/research/hackathon-requirements.md). Research history: `docs/research/`, `logs/development/`.
+
+## License
+
+[MIT](LICENSE)
