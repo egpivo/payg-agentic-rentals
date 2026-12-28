@@ -1,17 +1,17 @@
 # Submission package: PAYG Agentic Rentals
 
-For the AlgoBharat Regional Hackathons, Agentic Commerce (x402 & Agentic Payments) track ([requirements](../research/hackathon-requirements.md)). **The owner reviews this before anything is submitted.** Items marked *(owner)* are open decisions; see [Open questions](#open-questions-for-the-owner).
+For the AlgoBharat Regional Hackathons, Agentic Commerce (x402 & Agentic Payments) track ([requirements](../research/hackathon-requirements.md)). Ready-to-paste form fields: [dorahacks-fields.md](dorahacks-fields.md).
 
 | | |
 |---|---|
-| Repository | https://github.com/egpivo/payg-agentic-rentals *(private today; it becomes public only with owner approval)* |
-| Live dashboard (MOCK) | https://payg.egpivo.dev *(MOCK data only; behind Cloudflare Access today, public only if the owner decides; see [Dashboard](#the-public-dashboard))* |
-| TestNet rental, on a public explorer | [`5EZLVJU5…7LWQ`](https://lora.algokit.io/testnet/transaction/5EZLVJU5ZGNXSWNWPM276ETQ2LTLRXBRXT4SUIQIIKHKVKQX7LWQ) (PR [#45](https://github.com/egpivo/payg-agentic-rentals/pull/45)) |
+| Demo video (3:41) | https://www.youtube.com/watch?v=whQJi_HeD0A ([how it was made](../demo/video/README.md)) |
+| Website | https://payg.egpivo.dev (landing page; no login) |
+| Dashboard (MOCK) | https://payg.egpivo.dev/dashboard (read-only, built-in MOCK demo renter) |
+| Evidence for every claim | [evidence-map.md](evidence-map.md) (also https://payg.egpivo.dev/evidence) |
+| Repository | https://github.com/egpivo/payg-agentic-rentals |
+| TestNet rental tx | [`5EZLVJU5ZGNXSWNWPM276ETQ2LTLRXBRXT4SUIQIIKHKVKQX7LWQ`](https://lora.algokit.io/testnet/transaction/5EZLVJU5ZGNXSWNWPM276ETQ2LTLRXBRXT4SUIQIIKHKVKQX7LWQ) (PR [#45](https://github.com/egpivo/payg-agentic-rentals/pull/45)) |
 | x402 endpoint | `POST /rentals/:rentalId/activate` on each provider ([`apps/rental-server/src/app.ts:75`](../../apps/rental-server/src/app.ts)); see [x402 endpoint](#x402-endpoint) |
-| TestNet tx id | [`5EZLVJU5ZGNXSWNWPM276ETQ2LTLRXBRXT4SUIQIIKHKVKQX7LWQ`](https://lora.algokit.io/testnet/transaction/5EZLVJU5ZGNXSWNWPM276ETQ2LTLRXBRXT4SUIQIIKHKVKQX7LWQ) |
-| Demo script (3 min) | [demo-script.md](demo-script.md) |
-| Evidence for every claim | [evidence-map.md](evidence-map.md) |
-| Demo video | *(owner)* YouTube link; the video and its notes are in Draft PR [#37](https://github.com/egpivo/payg-agentic-rentals/pull/37) |
+| Demo script | [demo-script.md](demo-script.md) |
 
 ## One line
 
@@ -73,7 +73,8 @@ reserve ──► pay (x402, against the hold) ──► activate ──► use 
 |---|---|---|
 | Full lifecycle with the 6-provider recursive package, failure drills, outage → restore → release | MOCK | Verified locally by tests and recorded runs ([evidence-map.md](evidence-map.md)) |
 | Real Claude Code and Codex sessions driving the lifecycle | MOCK payment, real LLM sessions | Recorded ([docs/demo/agent/](../demo/agent/README.md)) |
-| Dashboard at payg.egpivo.dev (Cloudflare Workers, `payg-staging`) | MOCK | Deployed by the owner, behind Cloudflare Access; a MOCK demo renter seeds the rentals |
+| Public dashboard at payg.egpivo.dev/dashboard (Cloudflare Workers, `payg-staging`) | MOCK | Public, read-only, no login; a built-in MOCK demo renter seeds the rentals. It is not connected to any agent. |
+| Final demo video: real Claude Code with the PAYG plugin on a local runtime | MOCK | Owner-operated, 2026-12-28 ([notes](../demo/video/README.md)) |
 | **Single-provider rental on Algorand TestNet**: reserve → policy check → pay → activate → use → release, 2026-12-26 | **TestNet, real TestNet USDC** (0.05, ASA 10458941; fees sponsored by the facilitator) | **Verified once.** Tx [`5EZLVJU5…7LWQ`](https://lora.algokit.io/testnet/transaction/5EZLVJU5ZGNXSWNWPM276ETQ2LTLRXBRXT4SUIQIIKHKVKQX7LWQ), round 70587431; [evidence](../operations/evidence/e1/README.md) |
 | Bare x402 USDC transfers (Phase 0 spike) | TestNet | Two transfers, not part of a rental; the spike code is outside this repo ([phase0-results.md](../research/phase0-results.md)). Not counted as rental evidence. |
 | Recursive packages, failure recovery, refunds on TestNet | — | **Not demonstrated** |
@@ -83,19 +84,18 @@ TestNet USDC has no monetary value. The TestNet run was owner-operated with owne
 
 ## What we do not claim
 
-- **Not production-ready.** This is a prototype. The local runtime binds to loopback. The staging dashboard is MOCK only and read only.
+- **Not production-ready.** This is a prototype. The agent runtime and providers bind to loopback. The public site is MOCK only and read only.
 - **No real third-party providers.** The device, venue, AV, livestream and ads slot are simulated.
 - **No real payments beyond the one TestNet rental.** There are no MainNet payments and no refund settlement: refunds are recorded as owed (*REFUND_DUE*), never paid.
 - Agents cannot renew a rental. Package nesting is tested to depth two.
 - The rental rules are ported to TypeScript from ideas in the author's earlier PAYG Solidity protocol. Those contracts are not part of this repository and are not deployed by it.
 - Test counts are engineering evidence, not usage or adoption.
 
-## The public dashboard
+## The public site
 
-- URL: **https://payg.egpivo.dev**, a Cloudflare Worker `payg-staging` ([runbook](../operations/cf6w-workers-deploy.md), PRs [#56](https://github.com/egpivo/payg-agentic-rentals/pull/56) and [#57](https://github.com/egpivo/payg-agentic-rentals/pull/57)).
-- What it shows: the PAYG console reading a **MOCK demo renter** (`DemoRenterDO`). On the first read it runs a fixed plan over the ordinary rental protocol: an unpaid hold that is cancelled (EXPIRED); a venue rental that is reserved, paid, activated, used and released (ENDED); and the 6-provider media campaign (rental of rentals), left ACTIVE for its 180 s rental period. After a few minutes everything shows *ended*, still with composition and payment evidence.
-- What it is not: GET only, no remote MCP, no OAuth, no write route, no real payment. It cannot be used to rent anything.
-- Status on 2026-12-27: `GET https://payg.egpivo.dev/` answers 302 to the Cloudflare Access login, so judges cannot open it yet. Whether to make it public is a separate owner decision.
+- **https://payg.egpivo.dev**: landing page at `/`, the PAYG console at `/dashboard`, `/evidence` redirects to [evidence-map.md](evidence-map.md). A Cloudflare Worker `payg-staging` ([runbook](../operations/cf6w-workers-deploy.md)).
+- The console reads a **built-in MOCK demo renter** (`DemoRenterDO`). On the first read it runs a fixed plan over the ordinary rental protocol: an unpaid hold that expires; a venue rental that is reserved, paid, activated, used and released; and the 6-provider media campaign, ACTIVE for its 180 s rental period and then ended, with composition and payment evidence.
+- It is not the runtime in the video and not connected to any agent. GET only, no login, rate-limited at the edge, no remote MCP, no OAuth, no write route, no real payment. It cannot be used to rent anything.
 
 ## How it is built
 
@@ -111,10 +111,7 @@ npm ci && npm run payg:up
 
 Then install the `payg-rentals` plugin in Claude Code or Codex and ask "What can I rent?". Regression: `npm run typecheck && npm run lint && npm run build && npm test && npm run demo:e2e`.
 
-## Open questions for the owner
+## Submission status
 
-1. **Video and PR #37.** The submission draft (`docs/product/hackathon-submission.md`), the evidence index (`docs/demo/EVIDENCE.md`) and the video notes are in Draft PR #37, not on `main`. Should this package replace that draft, or should #37 merge first and link here? The YouTube link is still *TBD*.
-2. **Dashboard visibility.** payg.egpivo.dev is behind Access. If it stays private, drop the URL from the form or add screenshots ([docs/demo/dashboard/](../demo/dashboard/)) instead.
-3. **Repository visibility.** The repo is private; judges need it public (or need access) before submission.
-4. **Demo-renter timing.** The staging campaign stays ACTIVE for 180 s after the first read and then shows *ended*. For a live judge visit, is a static "ended with evidence" view enough? (PR #57, open question 1.)
-5. **DoraHacks fields: confirmed.** The DoraHacks page gives the deadline as 2027/01/01 02:29 (UTC+8) and requires a GitHub link plus a demo video ([requirements](../research/hackathon-requirements.md)).
+- Deadline: 2027/01/01 02:29 (UTC+8). Required: a repository link and a demo video ([requirements](../research/hackathon-requirements.md)). No video length limit is stated on the DoraHacks page.
+- The repository must be public before submission (owner action).

@@ -34,7 +34,8 @@ Re-run everything: `npm ci && npm run typecheck && npm run lint && npm run build
 | The dashboard is read-only (GET only) and shows the same read model as the agent | `apps/e2e/test/p1b-dashboard.test.ts`; `npm run demo:dashboard` | [dashboard/](../demo/dashboard/) (9 screenshots), [p1b-dashboard-run.json](../demo/dashboard/p1b-dashboard-run.json) | #31 · `2a19201` (Phase 1B); #38 · `45368d8` (Operations Console) | MOCK |
 | Real Claude Code and Codex sessions drive the lifecycle and agree with the dashboard on every turn | `PAYG_RECORD_REAL_AGENTS=1 npm run demo:agent` (sends prompts to Anthropic/OpenAI) | [agent/README.md](../demo/agent/README.md), [p1c-agent-sessions.json](../demo/agent/p1c-agent-sessions.json), screenshots in [agent/](../demo/agent/) | #34 · `e47bb70` | Real LLM sessions, MOCK payment |
 | Every MOCK result is labelled; MOCK artifacts never carry chain evidence | `apps/e2e/test/d2-artifacts.test.ts`; `apps/rental-mcp/test/settlement-label.test.ts` | every file in `docs/demo/` | — | MOCK |
-| Staging dashboard at payg.egpivo.dev: MOCK only, GET only, Access-protected; a MOCK demo renter seeds the rentals | `npm run payg:cf-smoke` (`apps/cloudflare/test/cf6w-staging.test.ts`); `npm run payg:cf-preflight` | [cf6w-workers-deploy.md](../operations/cf6w-workers-deploy.md) | #56 · `7986a7b`; #57 · `4ed06a9` (deployed by the owner) | MOCK |
+| Public site at payg.egpivo.dev: landing page, read-only dashboard at `/dashboard`, `/evidence` redirect; MOCK only, GET only, no login, rate-limited; a built-in MOCK demo renter seeds the rentals; `/mcp` and OAuth paths 404 | `npm run payg:cf-smoke` (`apps/cloudflare/test/cf6w-staging.test.ts`); `npm run payg:cf-preflight` | [cf6w-workers-deploy.md](../operations/cf6w-workers-deploy.md) | #56 · `7986a7b`; #57 · `4ed06a9`; #61 (public read-only mode); #63 (landing); #64 (icons) | MOCK |
+| Real Claude Code with the PAYG plugin, the same rental on the local dashboard, outage → recovery → release | the [final demo video](https://www.youtube.com/watch?v=whQJi_HeD0A) | [video/README.md](../demo/video/README.md) (scene list, take log) | Task 016 | Real agent session, MOCK payment |
 
 ## Failure-aware execution
 
@@ -72,7 +73,7 @@ Re-run everything: `npm ci && npm run typecheck && npm run lint && npm run build
 
 | Not claimed | Why |
 |---|---|
-| Production readiness | Prototype. Local runtime on loopback; staging is MOCK and read only. |
+| Production readiness | Prototype. Agent runtime and providers on loopback; the public site is MOCK and read only. |
 | Real third-party providers | All providers (device, venue, AV, livestream, ads) are simulated. |
 | Real payments beyond the one TestNet rental | No MainNet; recursive packages, recovery and refunds are MOCK only. |
 | Refund settlement | Refunds are recorded as owed (REFUND_DUE). The MOCK runtime uses a manual backend that never submits (`apps/composite-provider/test/refund-evidence-011.test.ts`, "no refund backend (manual default) → owed"). |
