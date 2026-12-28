@@ -963,6 +963,40 @@ Owner approved PR #34 at `70f04e5`.
 - **Rental model scope.** Only exclusive time-bound slots and bundles of them are demonstrated. Space, digital access and subscription are future application areas.
 - Documentation and one evidence artifact only. No source changes. MOCK only.
 
+## 2026-12-23 — Task 013 demo video and submission package (Draft PR)
+
+Owner decisions: D1 real Claude Code session alongside the dashboard; D2 make the repo public after a secrets scan; D3 YouTube, unlisted for review; D4 human English voice-over plus English captions.
+
+- **Pre-publication scan** (read-only, all 150 commits):
+  - gitleaks found 39 hits, all false positives: a deliberately invalid test renter key and SHA-256 fingerprints of mock tokens in the d2 transcripts.
+  - None of the following appear anywhere in history: local paths, private email, API keys, PEM keys or mnemonics.
+  - One public TestNet address appears in Phase 0 notes.
+  - Visibility is **not changed** and waits for the owner.
+- **Recorder.** New `npm run demo:video` (`apps/e2e/src/record-video.ts`): a real Claude Code session plus the live dashboard, both recorded live and placed side by side at 1080p. Each scene is checked against the dashboard API.
+- **Post-production.** New `npm run demo:video:post`: title and closing cards around the uncut recording, plus SRT captions.
+- **Takes.** Two rehearsals passed. Take 1 failed: the MCP server disconnected, the run was discarded, and the recorder now waits for the previous MCP process to exit. Take 2 passed with `problems: []` and runs 2:57.
+- **New documents:** `docs/demo/EVIDENCE.md`, `docs/demo/video/README.md` (narration and take log), `docs/product/hackathon-submission.md`. README links to them.
+- **Links checked.** dapp.ing returned 200. The Lora TestNet page returned 200; the transactions themselves were not queried, because no indexer access is allowed. DoraHacks returned 405 to automated requests and needs a manual check.
+- **Checks.** Full tests 646/646, typecheck and lint pass. No product, payment core or GuardedSigner changes. MOCK only. Gate E1 not authorized.
+
+## 2026-12-23 — Task 013 Take 3–5 (owner wording review)
+
+- **Price wording.**
+  - The catalog asset is Algorand TestNet USDC (ASA 10458941, 6 decimals), so `200000` = 0.2 USDC.
+  - The shared skill (`integrations/payg-rentals/skills/payg-rentals/SKILL.md`) now converts base units and names that asset. It never writes "ASA units" or raw integers.
+  - The recorder fails a run on raw base units, on "ASA units", or on 0.2 without "USDC".
+- **Process wording.** "real local providers" → "real local provider processes" in the recorder header and on the title card.
+- **Takes.**
+  - Take 3 passed but ran 3:30, because the model was slower.
+  - Take 4 failed (provider count not stated) and was discarded. The scene 2 prompt now asks for the provider count.
+  - Take 5 passed (`problems: []`).
+- **Post-production.** `demo:video:post` now shortens only thinking gaps longer than 5 s, down to 4 s, inside a scene. The edit list is `docs/demo/video/payg-demo-edits.json`: 8 cuts, 41.9 s. The captions are re-timed through it. The final cut is 2:46. The closing card states that thinking time is shortened.
+- No product, payment core or GuardedSigner changes. Nothing uploaded or published. MOCK only.
+
+- 2026-12-23: the owner approved Take 5, including the thinking-time cuts. Nothing uploaded or published; repository visibility unchanged; PR #37 not merged.
+
+- 2026-12-23: final cut. The owner chose an AI voice (MiniMax, China region API; voice English_Trustworthy_Man), disclosed on the closing card. Captions burned into a band below a 90%-scaled picture. Title card 14 s, closing card 16 s. Total 2:55. Only narration text was sent to MiniMax; the key was read from a 0600 file and not logged. Nothing uploaded or published.
+
 ## 2026-12-23 — Task 014 Rental Operations Console (Draft PR)
 
 - Branch `feat/014-ops-console` from main `58da054`. Product presentation only.
