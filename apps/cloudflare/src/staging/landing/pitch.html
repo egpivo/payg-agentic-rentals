@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Pitch deck · PAYG Agentic Rentals</title>
+    <meta name="description" content="The PAYG Agentic Rentals pitch deck: problem, solution, architecture, progress, market, founder and roadmap. Seven slides, also as a PDF." />
+    <meta name="theme-color" content="#0b0d10" />
+    <link rel="icon" href="/favicon.ico" sizes="16x16 32x32 48x48" />
+    <link rel="icon" type="image/png" sizes="16x16" href="/favicon-16.png" />
+    <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
+    <link rel="canonical" href="https://payg.egpivo.dev/pitch" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="PAYG Agentic Rentals" />
+    <meta property="og:title" content="Pitch deck · PAYG Agentic Rentals" />
+    <meta property="og:description" content="Seven slides: problem, solution, architecture, progress, market, founder and roadmap. Prototype; the public demo is MOCK." />
+    <meta property="og:url" content="https://payg.egpivo.dev/pitch" />
+    <meta property="og:image" content="https://payg.egpivo.dev/og-image.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="PAYG logo with the text PAYG Agentic Rentals" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="Pitch deck · PAYG Agentic Rentals" />
+    <meta name="twitter:description" content="Seven slides: problem, solution, architecture, progress, market, founder and roadmap. Prototype; the public demo is MOCK." />
+    <meta name="twitter:image" content="https://payg.egpivo.dev/og-image.png" />
+    <link rel="stylesheet" href="/landing.css" />
+  </head>
+  <body>
+    <header class="bar">
+      <a class="home" href="/"><span class="logo">PAYG</span><span class="name">Agentic Rentals</span></a>
+      <span class="spacer"></span>
+      <nav class="links" aria-label="Site">
+        <a href="/#how">How it works</a>
+        <a href="/#architecture">Architecture</a>
+        <a href="/#demo">Demo</a>
+        <a href="/pitch" aria-current="page">Pitch</a>
+        <a href="/dashboard">Dashboard</a>
+        <a href="/evidence">Evidence</a>
+        <a href="https://github.com/egpivo/payg-agentic-rentals">GitHub</a>
+      </nav>
+    </header>
+
+    <main>
+      <section class="hero short" data-testid="pitch-hero">
+        <h1>Pitch deck</h1>
+        <p class="sub">Seven slides on PAYG Agentic Rentals. The same slides as the PDF; every claim is backed by the evidence map.</p>
+        <div class="actions">
+          <a class="btn primary" href="/payg-pitch-deck.pdf" download data-testid="pitch-download">Download PDF</a>
+          <a class="btn" href="https://www.youtube.com/watch?v=whQJi_HeD0A">Watch the demo</a>
+          <a class="btn" href="/evidence">Evidence</a>
+        </div>
+      </section>
+
+      <ol class="slides" data-testid="slides">
+        <li><img src="/slide-1.png" width="1280" height="720" loading="lazy" alt="Slide 1, cover: PAYG Agentic Rentals. Resource rental infrastructure that enables AI agents to autonomously reserve, authorize, use, and release paid services with verifiable payment workflows. Renting is a lifecycle, not a payment. Prototype, December 2026." /></li>
+        <li><img src="/slide-2.png" width="1280" height="720" loading="lazy" alt="Slide 2, problem: autonomous agents need controlled resource consumption and payment workflows. x402 pays for one request, but rented resources raise four questions: is it mine before I pay, what did I actually get, did everything get given back, did I pay twice." /></li>
+        <li><img src="/slide-3.png" width="1280" height="720" loading="lazy" alt="Slide 3, solution: reserve, pay, activate, use, release. If the agent never pays, the hold expires. Composite rentals: a package is just another provider; the demo campaign uses 6 providers, 2 composite, tested to depth two. Failure-aware: UNKNOWN, STALE or PARTIAL, never a false ACTIVE; a crash never pays twice." /></li>
+        <li><img src="/slide-4.png" width="1280" height="720" loading="lazy" alt="Slide 4, architecture: AI agent, then the PAYG MCP server over MCP (11 tools, spending policy, GuardedSigner, payment journal), then PAYG providers over x402 (POST /rentals/:id/activate answers HTTP 402; composite providers), then the payment provider (x402 facilitator: MOCK in demos, GoPlausible on Algorand TestNet). This site is a MOCK-only Cloudflare Workers port." /></li>
+        <li><img src="/slide-5.png" width="1280" height="720" loading="lazy" alt="Slide 5, existing progress: one full rental through the PAYG MCP tools on Algorand TestNet on 2026-12-26, 0.05 TestNet USDC, transaction 5EZLVJU5ZGNXSWNWPM276ETQ2LTLRXBRXT4SUIQIIKHKVKQX7LWQ, PR 45. 1,028 automated tests passing. The public demo is MOCK. Not yet: simulated providers, MOCK-only recursive packages and refunds, no MainNet, no users, customers or revenue." /></li>
+        <li><img src="/slide-6.png" width="1280" height="720" loading="lazy" alt="Slide 6, market opportunity: McKinsey (October 2025) projects 3 to 5 trillion dollars of global agentic-commerce revenue by 2030; Gartner (21 October 2025) predicts 90 percent of B2B buying will be AI-agent intermediated by 2028, over 15 trillion dollars; the x402 Foundation launched under the Linux Foundation (14 July 2026). PAYG targets time-bound, exclusive and composed rentals; this segment is not sized." /></li>
+        <li><img src="/slide-7.png" width="1280" height="720" loading="lazy" alt="Slide 7, founder and roadmap: Wen-Ting (Joseph) Wang, machine learning engineer with a Ph.D. in Statistics, built PAYG solo. Roadmap, planned and not started: Solana integration during the Winter Challenge, with no Solana code or Devnet deployment yet; recursive packages on a test network; real providers; refund settlement." /></li>
+      </ol>
+
+      <section class="disclosure" data-testid="disclosure" role="note">
+        <b>What is real and what is simulated</b>
+        <ul>
+          <li>The dashboard, the demo video and the six-provider demo rental use <b>MOCK settlement</b>.</li>
+          <li>One single-provider rental has run on <b>Algorand TestNet</b> (0.05 test USDC). Nothing has run on MainNet.</li>
+          <li>Market figures are third-party forecasts, cited on the slide. Solana integration is planned, not started.</li>
+        </ul>
+      </section>
+    </main>
+
+    <footer class="foot">Read-only site: no wallet, no payment controls, no agent endpoint.</footer>
+  </body>
+</html>

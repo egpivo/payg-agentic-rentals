@@ -18,7 +18,8 @@
 //   - Public read-only mode (PAYG_PUBLIC_READONLY=1, default off): only that Access-header check is
 //     skipped, for owner-approved public viewing once the owner removes Access
 //     (docs/operations/cf6w-workers-deploy.md "Public read-only mode"). Every other check below stays.
-//   - The dashboard's static files (Workers Static Assets, run_worker_first, fixed allow-list).
+//   - The dashboard's static files (Workers Static Assets, run_worker_first, fixed allow-list), the
+//     landing page at /, the pitch page at /pitch with its slide images and PDF, and the brand icons.
 //   - `/api/*`: the dashboard's GET routes. The remote MCP (payg-mcp, RenterDO, OAuth) is not part of
 //     this deployment. With PAYG_DEMO_DATA=1 (MOCK only) they are answered by the MOCK demo renter
 //     (demo-seed.ts: DemoRenterDO, seeded lazily by its own alarm on the first read, through the
@@ -36,6 +37,7 @@ import { installFetchGuard, refusalResponse } from "../fetch-guard.ts";
 import { canonicalUrl, tenantConfinedFetch, tenantOf } from "../identity.ts";
 import { COMPOSITES, PROVIDERS } from "../topology.ts";
 import { DEMO_RENTER_NAME, type DemoRoute } from "./demo-seed.ts";
+import { PITCH_SLIDE_COUNT } from "./pitch-assets.ts";
 import { assertStagingEnv, EVIDENCE_URL, type StagingEnv } from "./staging-env.ts";
 
 export { CompositeDO, default as CompositeEntry } from "../composite-worker.ts";
@@ -62,8 +64,17 @@ const SECURITY_HEADERS: Record<string, string> = {
   "Cache-Control": "no-store",
   "Cross-Origin-Resource-Policy": "same-origin",
 };
-const STATIC: Record<string, { file: string; type: string }> = {
+const STATIC: Record<string, { file: string; type: string; disposition?: string }> = {
   "/": { file: "/landing.html", type: "text/html; charset=utf-8" },
+  "/pitch": { file: "/pitch.html", type: "text/html; charset=utf-8" },
+  "/payg-pitch-deck.pdf": {
+    file: "/payg-pitch-deck.pdf",
+    type: "application/pdf",
+    disposition: 'attachment; filename="payg-pitch-deck.pdf"',
+  },
+  ...Object.fromEntries(
+    Array.from({ length: PITCH_SLIDE_COUNT }, (_, i) => [`/slide-${i + 1}.png`, { file: `/slide-${i + 1}.png`, type: "image/png" }]),
+  ),
   "/landing.css": { file: "/landing.css", type: "text/css; charset=utf-8" },
   "/dashboard": { file: "/index.html", type: "text/html; charset=utf-8" },
   "/index.html": { file: "/index.html", type: "text/html; charset=utf-8" },
@@ -71,9 +82,11 @@ const STATIC: Record<string, { file: string; type: string }> = {
   "/present.js": { file: "/present.js", type: "text/javascript; charset=utf-8" },
   "/app.css": { file: "/app.css", type: "text/css; charset=utf-8" },
   "/favicon.ico": { file: "/favicon.ico", type: "image/x-icon" },
+  "/favicon-16.png": { file: "/favicon-16.png", type: "image/png" },
   "/favicon-32.png": { file: "/favicon-32.png", type: "image/png" },
   "/apple-touch-icon.png": { file: "/apple-touch-icon.png", type: "image/png" },
   "/icon-512.png": { file: "/icon-512.png", type: "image/png" },
+  "/og-image.png": { file: "/og-image.png", type: "image/png" },
 };
 
 function respond(status: number, type: string, body: string | ArrayBuffer | null, extra: Record<string, string> = {}) {
@@ -211,7 +224,7 @@ async function handle(req: Request, env: StagingEnv): Promise<Response> {
   if (st) {
     const res = await env.ASSETS.fetch(new Request(`${cfg.origin}${st.file}`));
     if (!res.ok) return fail(500, "INTERNAL", "dashboard assets missing");
-    return respond(200, st.type, await res.arrayBuffer());
+    return respond(200, st.type, await res.arrayBuffer(), st.disposition ? { "Content-Disposition": st.disposition } : {});
   }
   if (path === "/evidence") return respond(302, "", null, { Location: EVIDENCE_URL });
   if (path === "/healthz") return health(env);

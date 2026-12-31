@@ -60,11 +60,24 @@ export const DASHBOARD_PUBLIC_DIR = join(RENTAL_MCP_SRC, "dashboard", "public");
 export const DASHBOARD_ASSET_FILES = ["index.html", "app.js", "present.js", "app.css"] as const;
 /** Task 016: the product landing page, served only by payg-staging (at `/`). */
 export const LANDING_DIR = join(REPO_ROOT, "apps", "cloudflare", "src", "staging", "landing");
-export const LANDING_ASSET_FILES = ["landing.html", "landing.css"] as const;
+export const LANDING_ASSET_FILES = ["landing.html", "landing.css", "pitch.html"] as const;
+/** The pitch deck (PDF and slide images), served only by payg-staging (staging/pitch-assets.ts). */
+export const PITCH_DIR = join(REPO_ROOT, "apps", "cloudflare", "src", "staging", "pitch");
+
+import { PITCH_ASSET_FILES } from "./staging/pitch-assets.ts";
+
+export { PITCH_ASSET_FILES };
 /** The PAYG logo as favicon / touch icons, generated from the owner's logo; served only by payg-staging. */
 export const ICONS_DIR = join(REPO_ROOT, "apps", "cloudflare", "src", "staging", "icons");
-export const ICON_ASSET_FILES = ["favicon.ico", "favicon-32.png", "apple-touch-icon.png", "icon-512.png"] as const;
-export const STAGING_ASSET_FILES = [...DASHBOARD_ASSET_FILES, ...LANDING_ASSET_FILES, ...ICON_ASSET_FILES] as const;
+export const ICON_ASSET_FILES = [
+  "favicon.ico",
+  "favicon-16.png",
+  "favicon-32.png",
+  "apple-touch-icon.png",
+  "icon-512.png",
+  "og-image.png",
+] as const;
+export const STAGING_ASSET_FILES = [...DASHBOARD_ASSET_FILES, ...LANDING_ASSET_FILES, ...ICON_ASSET_FILES, ...PITCH_ASSET_FILES] as const;
 export const DASHBOARD_ASSETS_DIRNAME = "payg-dashboard-assets";
 /**
  * payg-mcp only (CF-4, outside apps/rental-mcp/src/payments/, which is bundled unchanged):
@@ -176,6 +189,7 @@ export async function buildStagingWorker(opts: BuildOptions): Promise<{ script: 
   for (const f of DASHBOARD_ASSET_FILES) copyFileSync(join(DASHBOARD_PUBLIC_DIR, f), join(assetsDir, f));
   for (const f of LANDING_ASSET_FILES) copyFileSync(join(LANDING_DIR, f), join(assetsDir, f));
   for (const f of ICON_ASSET_FILES) copyFileSync(join(ICONS_DIR, f), join(assetsDir, f));
+  for (const f of PITCH_ASSET_FILES) copyFileSync(join(PITCH_DIR, f), join(assetsDir, f));
   const script = await bundleOne("payg-staging", STAGING_SCRIPTS["payg-staging"], opts);
   return { script, assetsDir };
 }
