@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "description": "PAYG Agentic Rentals (MOCK): rent, inspect and release composite rentals (rentals of rentals) through the local payg-rental MCP server. Payments are simulated.",
   "author": { "name": "PAYG Agentic Rentals" },
-  "license": "UNLICENSED",
+  "license": "MIT",
   "keywords": ["rentals", "mcp", "payments", "mock"],
   "skills": "./skills/",
   "mcpServers": "./.codex-mcp.json",

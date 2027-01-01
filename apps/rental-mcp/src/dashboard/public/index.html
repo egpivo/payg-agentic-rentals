@@ -4,6 +4,23 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>PAYG — Rental Operations Console (MOCK)</title>
+    <link rel="icon" href="/favicon.ico" sizes="16x16 32x32 48x48" />
+    <link rel="icon" type="image/png" sizes="16x16" href="/favicon-16.png" />
+    <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
+    <meta name="theme-color" content="#0b0d10" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="PAYG Agentic Rentals" />
+    <meta property="og:title" content="PAYG Rental Operations Console (MOCK)" />
+    <meta property="og:description" content="Read-only console for a demo rental tree, payments and release obligations. MOCK settlement: no blockchain transaction." />
+    <meta property="og:url" content="https://payg.egpivo.dev/dashboard" />
+    <meta property="og:image" content="https://payg.egpivo.dev/og-image.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="PAYG Rental Operations Console (MOCK)" />
+    <meta name="twitter:description" content="Read-only console for a demo rental tree, payments and release obligations. MOCK settlement: no blockchain transaction." />
+    <meta name="twitter:image" content="https://payg.egpivo.dev/og-image.png" />
     <link rel="stylesheet" href="/app.css" />
     <script type="module" src="/app.js"></script>
   </head>
@@ -12,6 +29,7 @@
       <a class="brand" href="#/"><span class="logo">PAYG</span><span class="product">Rental Operations Console</span></a>
       <nav class="tabs" data-testid="nav" aria-label="Sections"></nav>
       <span class="spacer"></span>
+      <span class="pill env" data-testid="runtime-env" hidden></span>
       <span class="pill" data-testid="runtime-mode">mode …</span>
       <span class="status" data-testid="system-status"></span>
       <span class="refresh-state" data-testid="refresh-state">loading…</span>

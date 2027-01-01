@@ -11,7 +11,9 @@ import { after, before, describe, test } from "node:test";
 import { convertV4MiniflareOptions, Miniflare } from "miniflare";
 import { privateTempDir } from "../../rental-server/test/helpers.ts";
 import { buildStagingWorker } from "../src/build.ts";
-import { cfPreflight, checkBundle, checkConfig, checkEnv } from "../src/staging/preflight.ts";
+import { PITCH_SLIDE_COUNT } from "../src/staging/pitch-assets.ts";
+import { cfPreflight, checkBundle, checkConfig, checkEnv, checkPublicAssets } from "../src/staging/preflight.ts";
+import { EVIDENCE_URL, publicReadonlyOn } from "../src/staging/staging-env.ts";
 import {
   parseStagingJsonc,
   renderStagingWranglerJsonc,
@@ -88,6 +90,7 @@ describe("Task 015 CF-6W: deploy config", () => {
       { tag: "v2", new_sqlite_classes: ["DemoRenterDO"] },
     ]);
     assert.equal(c.vars.PAYG_DEMO_DATA, "1");
+    assert.equal(c.vars.PAYG_PUBLIC_READONLY, "1", "owner decision (Task A): public read-only mode on in staging");
     assert.equal(c.triggers, undefined, "no cron trigger: the demo renter is seeded lazily by its own alarm");
     for (const k of ["kv_namespaces", "d1_databases", "r2_buckets", "queues", "ai", "browser"]) assert.equal(c[k], undefined, k);
   });
@@ -133,6 +136,7 @@ describe("Task 015 CF-6W: preflight (npm run payg:cf-preflight)", () => {
     ["demo data with an unreviewed value", (c) => (c.vars.PAYG_DEMO_DATA = "yes"), "CF6W_DEMO_DATA_NOT_MOCK"],
     ["the deployed v1 migration edited", (c) => c.migrations[0].new_sqlite_classes.push("DemoRenterDO"), "CF6W_UNREVIEWED_SETTING"],
     ["a cron trigger", (c) => (c.triggers = { crons: ["*/5 * * * *"] }), "CF6W_NETWORK_CAPABILITY"],
+    ["public read-only with an unreviewed value", (c) => (c.vars.PAYG_PUBLIC_READONLY = "yes"), "CF6W_UNREVIEWED_SETTING"],
   ];
   for (const [name, mutate, code] of cases)
     test(`refuses: ${name} -> ${code}`, () => {
@@ -225,29 +229,11 @@ describe("Task 015 CF-6W: payg-staging in Miniflare (smoke)", () => {
     assert.equal(res.headers.get("x-frame-options"), "DENY");
     assert.equal(res.headers.get("access-control-allow-origin"), null);
     assert.match(await res.text(), /<html/i);
-    for (const p of ["/app.js", "/present.js", "/app.css", "/index.html"]) {
+    for (const p of ["/app.js", "/present.js", "/app.css", "/index.html", "/dashboard", "/landing.css"]) {
       const r = await s.fetch(p, { headers: asOwner() });
       assert.equal(r.status, 200, p);
       await r.arrayBuffer();
     }
-  });
-
-  test("without the Access headers, with another identity, or with an expired/inconsistent token: 403", async () => {
-    const cases: Record<string, string>[] = [
-      {},
-      { "cf-access-authenticated-user-email": OWNER },
-      { "cf-access-jwt-assertion": accessJwt(OWNER) },
-      { "cf-access-jwt-assertion": accessJwt("someone@example.com"), "cf-access-authenticated-user-email": "someone@example.com" },
-      { "cf-access-jwt-assertion": accessJwt("someone@example.com"), "cf-access-authenticated-user-email": OWNER },
-      { "cf-access-jwt-assertion": accessJwt(OWNER, 1000), "cf-access-authenticated-user-email": OWNER },
-      { "cf-access-jwt-assertion": "not-a-jwt", "cf-access-authenticated-user-email": OWNER },
-    ];
-    for (const h of cases)
-      for (const p of ["/", "/api/rentals", "/healthz", "/app.js"]) {
-        const r = await s.fetch(p, { headers: h });
-        assert.equal(r.status, 403, `${p} ${JSON.stringify(Object.keys(h))}`);
-        assert.equal(((await r.json()) as any).code, "ACCESS_REQUIRED");
-      }
   });
 
   test("GET only: every other method 405 (HEAD included)", async () => {
@@ -522,6 +508,7 @@ describe("Task 015 CF-6W: payg-staging refuses non-MOCK configuration (503, ever
       "WORKER_SECRET_MISSING",
     ],
     ["empty Access allow-list", { env: { ACCESS_ALLOWED_EMAILS: "" } }, "STAGING_CONFIG_INVALID"],
+    ["PAYG_PUBLIC_READONLY with an unreviewed value", { env: { PAYG_PUBLIC_READONLY: "yes" } }, "STAGING_CONFIG_INVALID"],
   ];
   for (const [name, o, code] of cases)
     test(`${name} -> 503 ${code}`, async () => {
@@ -538,4 +525,322 @@ describe("Task 015 CF-6W: payg-staging refuses non-MOCK configuration (503, ever
         await s.close();
       }
     });
+});
+
+describe("Task A: public read-only mode on (PAYG_PUBLIC_READONLY=1, the reviewed config), no Access headers", () => {
+  let s: Awaited<ReturnType<typeof startStaging>>;
+  before(async () => {
+    s = await startStaging();
+  });
+  after(() => s?.close());
+
+  test("GET / and GET /api/rentals: 200 without the Access headers", async () => {
+    const page = await s.fetch("/");
+    assert.equal(page.status, 200);
+    assert.match(await page.text(), /<html/i);
+    assert.match(page.headers.get("content-security-policy") ?? "", /default-src 'none'/);
+    assert.equal(page.headers.get("access-control-allow-origin"), null);
+    const api = await s.fetch("/api/rentals");
+    assert.equal(api.status, 200);
+    const body = (await api.json()) as any;
+    assert.equal(body.ok, true, JSON.stringify(body));
+    assert.equal(body.mode, "MOCK");
+    assert.equal(api.headers.get("access-control-allow-origin"), null);
+  });
+
+  test("POST, PUT, DELETE and HEAD: 405 (Allow: GET)", async () => {
+    for (const p of ["/", "/api/rentals"])
+      for (const method of ["POST", "PUT", "DELETE", "HEAD"]) {
+        const r = await s.fetch(p, { method, ...(method === "POST" || method === "PUT" ? { body: "{}" } : {}) });
+        assert.equal(r.status, 405, `${method} ${p}`);
+        assert.equal(r.headers.get("allow"), "GET");
+        await r.arrayBuffer();
+      }
+  });
+
+  test("/mcp, /authorize and /token: 404", async () => {
+    for (const p of ["/mcp", "/authorize", "/token"]) {
+      const r = await s.fetch(p);
+      assert.equal(r.status, 404, p);
+      assert.equal(((await r.json()) as any).code, "NOT_FOUND", p);
+    }
+  });
+
+  test("Host and Origin checks still apply: 403", async () => {
+    const r1 = await s.mf.dispatchFetch("https://evil.example/");
+    assert.equal(r1.status, 403);
+    assert.equal(((await r1.json()) as any).code, "FORBIDDEN_HOST");
+    const r2 = await s.fetch("/api/policy", { headers: { origin: "https://evil.example" } });
+    assert.equal(r2.status, 403);
+    assert.equal(((await r2.json()) as any).code, "FORBIDDEN_ORIGIN");
+  });
+});
+
+describe("Task 016: landing page at /, dashboard at /dashboard, /evidence redirect (public read-only mode)", () => {
+  let s: Awaited<ReturnType<typeof startStaging>>;
+  before(async () => {
+    s = await startStaging();
+  });
+  after(() => s?.close());
+
+  test("/ is the landing page (What, How, Proof, MOCK disclosure); it links the dashboard and evidence", async () => {
+    const r = await s.fetch("/");
+    assert.equal(r.status, 200);
+    assert.match(r.headers.get("content-security-policy") ?? "", /default-src 'none'/);
+    const html = await r.text();
+    assert.match(html, /Renting is a lifecycle, not a payment\./);
+    for (const id of ["hero", "what", "how", "architecture", "demo", "proof", "pitch", "disclosure"])
+      assert.match(html, new RegExp(`data-testid="${id}"`), id);
+    assert.match(html, /href="\/pitch"/);
+    assert.match(html, /href="\/payg-pitch-deck\.pdf"/);
+    assert.match(html, /MOCK settlement/);
+    assert.match(html, /href="\/dashboard"/);
+    assert.match(html, /href="\/evidence"/);
+    assert.doesNotMatch(html, /<script/i, "static page: no scripts");
+    assert.doesNotMatch(html, /<form|<input|wallet-connect|\/mcp/i, "no forms, wallets or agent endpoint");
+  });
+
+  test("/dashboard and /index.html serve the unchanged dashboard", async () => {
+    const a = await (await s.fetch("/dashboard")).text();
+    const b = await (await s.fetch("/index.html")).text();
+    assert.equal(a, b);
+    assert.match(a, /Rental Operations Console/);
+    assert.match(a, /data-testid="mock-banner"/);
+  });
+
+  test("/evidence: 302 to the fixed evidence map on GitHub, no body", async () => {
+    const r = await s.fetch("/evidence", { redirect: "manual" });
+    assert.equal(r.status, 302);
+    assert.equal(r.headers.get("location"), EVIDENCE_URL);
+    assert.equal(EVIDENCE_URL, "https://github.com/egpivo/payg-agentic-rentals/blob/main/docs/submission/evidence-map.md");
+    await r.arrayBuffer();
+  });
+
+  test("new routes are GET only, and the API and 404s are unchanged", async () => {
+    for (const p of ["/", "/dashboard", "/evidence", "/landing.css"]) {
+      const r = await s.fetch(p, { method: "POST", body: "{}" });
+      assert.equal(r.status, 405, p);
+      await r.arrayBuffer();
+    }
+    assert.equal((await s.fetch("/api/rentals")).status, 200);
+    for (const p of ["/mcp", "/landing.html", "/evidence/x", "/dashboard/"]) {
+      const r = await s.fetch(p);
+      assert.equal(r.status, 404, p);
+      await r.arrayBuffer();
+    }
+  });
+});
+
+describe("Favicon: the PAYG logo icons (public read-only mode)", () => {
+  let s: Awaited<ReturnType<typeof startStaging>>;
+  before(async () => {
+    s = await startStaging();
+  });
+  after(() => s?.close());
+  const ICONS: [string, string][] = [
+    ["/favicon.ico", "image/x-icon"],
+    ["/favicon-16.png", "image/png"],
+    ["/favicon-32.png", "image/png"],
+    ["/apple-touch-icon.png", "image/png"],
+    ["/icon-512.png", "image/png"],
+  ];
+
+  test("GET 200 with the right type, the security headers and the committed bytes; small files only", async () => {
+    let total = 0;
+    for (const [p, type] of ICONS) {
+      const r = await s.fetch(p);
+      assert.equal(r.status, 200, p);
+      assert.equal(r.headers.get("content-type"), type, p);
+      assert.match(r.headers.get("content-security-policy") ?? "", /default-src 'none'/, p);
+      assert.equal(r.headers.get("x-content-type-options"), "nosniff", p);
+      assert.equal(r.headers.get("access-control-allow-origin"), null, p);
+      const body = Buffer.from(await r.arrayBuffer());
+      assert.deepEqual(body, readFileSync(join(import.meta.dirname, "../src/staging/icons", p.slice(1))), p);
+      total += body.length;
+    }
+    assert.ok(total < 128 * 1024, `icons total ${total} bytes`);
+    const ico = Buffer.from(await (await s.fetch("/favicon.ico")).arrayBuffer());
+    assert.deepEqual([ico.readUInt16LE(0), ico.readUInt16LE(2), ico.readUInt16LE(4)], [0, 1, 3], "ICO header, 3 images");
+    assert.deepEqual([ico[6], ico[22], ico[38]], [16, 32, 48], "16/32/48");
+  });
+
+  test("favicon-16.png is the 16x16 PNG entry of favicon.ico (same identity)", async () => {
+    const png = Buffer.from(await (await s.fetch("/favicon-16.png")).arrayBuffer());
+    const ico = readFileSync(join(import.meta.dirname, "../src/staging/icons/favicon.ico"));
+    assert.deepEqual([png.readUInt32BE(16), png.readUInt32BE(20)], [16, 16]);
+    assert.deepEqual(png, ico.subarray(ico.readUInt32LE(6 + 12), ico.readUInt32LE(6 + 12) + ico.readUInt32LE(6 + 8)));
+  });
+
+  test("og-image.png: 1200x630 PNG, committed bytes, security headers", async () => {
+    const r = await s.fetch("/og-image.png");
+    assert.equal(r.status, 200);
+    assert.equal(r.headers.get("content-type"), "image/png");
+    assert.match(r.headers.get("content-security-policy") ?? "", /default-src 'none'/);
+    const body = Buffer.from(await r.arrayBuffer());
+    assert.deepEqual(body, readFileSync(join(import.meta.dirname, "../src/staging/icons/og-image.png")));
+    assert.deepEqual([body.readUInt32BE(16), body.readUInt32BE(20)], [1200, 630]);
+    assert.ok(body.length < 256 * 1024, `og-image ${body.length} bytes`);
+  });
+
+  test("the landing page, /pitch and the dashboard carry icon links and share metadata", async () => {
+    for (const [p, url] of [
+      ["/", "https://payg.egpivo.dev/"],
+      ["/pitch", "https://payg.egpivo.dev/pitch"],
+      ["/dashboard", "https://payg.egpivo.dev/dashboard"],
+    ]) {
+      const html = await (await s.fetch(p)).text();
+      assert.match(html, /<link rel="icon" type="image\/png" sizes="16x16" href="\/favicon-16\.png"/, p);
+      assert.match(html, /<meta name="theme-color" content="#0b0d10"/, p);
+      assert.match(html, /<meta property="og:title" content="[^"]+"/, p);
+      assert.match(html, /<meta property="og:description" content="[^"]+"/, p);
+      assert.match(html, /<meta property="og:image" content="https:\/\/payg\.egpivo\.dev\/og-image\.png"/, p);
+      assert.ok(html.includes(`<meta property="og:url" content="${url}"`), p);
+      assert.match(html, /<meta name="twitter:card" content="summary_large_image"/, p);
+    }
+  });
+
+  test("the landing page and the dashboard link the icons", async () => {
+    for (const p of ["/", "/pitch", "/dashboard"]) {
+      const html = await (await s.fetch(p)).text();
+      assert.match(html, /<link rel="icon" href="\/favicon\.ico"/, p);
+      assert.match(html, /<link rel="icon" type="image\/png" sizes="32x32" href="\/favicon-32\.png"/, p);
+      assert.match(html, /<link rel="apple-touch-icon" sizes="180x180" href="\/apple-touch-icon\.png"/, p);
+    }
+  });
+
+  test("icons keep every rule: GET only, Host and Origin 403", async () => {
+    for (const [p] of ICONS) {
+      const r = await s.fetch(p, { method: "POST", body: "{}" });
+      assert.equal(r.status, 405, p);
+      assert.equal(r.headers.get("allow"), "GET", p);
+      await r.arrayBuffer();
+      const o = await s.fetch(p, { headers: { origin: "https://evil.example" } });
+      assert.equal(o.status, 403, p);
+      assert.equal(((await o.json()) as any).code, "FORBIDDEN_ORIGIN", p);
+    }
+    const h = await s.mf.dispatchFetch("https://evil.example/favicon.ico");
+    assert.equal(h.status, 403);
+    assert.equal(((await h.json()) as any).code, "FORBIDDEN_HOST");
+  });
+});
+
+describe("Pitch deck: /pitch, /payg-pitch-deck.pdf and the slide images (public read-only mode)", () => {
+  let s: Awaited<ReturnType<typeof startStaging>>;
+  before(async () => {
+    s = await startStaging();
+  });
+  after(() => s?.close());
+  const PITCH = join(import.meta.dirname, "../src/staging/pitch");
+  const SLIDES = Array.from({ length: PITCH_SLIDE_COUNT }, (_, i) => `/slide-${i + 1}.png`);
+
+  test("/pitch: 200 HTML page with every slide, the PDF download and the MOCK disclosure; static, no scripts", async () => {
+    assert.equal(PITCH_SLIDE_COUNT, 7);
+    const r = await s.fetch("/pitch");
+    assert.equal(r.status, 200);
+    assert.match(r.headers.get("content-type") ?? "", /^text\/html/);
+    assert.match(r.headers.get("content-security-policy") ?? "", /default-src 'none'/);
+    assert.equal(r.headers.get("x-frame-options"), "DENY");
+    const html = await r.text();
+    for (const p of SLIDES) assert.ok(html.includes(`<img src="${p}"`), p);
+    assert.match(html, /href="\/payg-pitch-deck\.pdf" download/);
+    assert.match(html, /data-testid="disclosure"/);
+    assert.match(html, /MOCK settlement/);
+    assert.match(html, /Solana integration is planned, not started/);
+    assert.doesNotMatch(html, /<script|<iframe|<object|<embed/i, "static page: no scripts or embeds");
+    assert.doesNotMatch(html, /<form|<input|wallet-connect|\/mcp/i);
+  });
+
+  test("/payg-pitch-deck.pdf: the committed 7-page PDF as an attachment, with the security headers", async () => {
+    const r = await s.fetch("/payg-pitch-deck.pdf");
+    assert.equal(r.status, 200);
+    assert.equal(r.headers.get("content-type"), "application/pdf");
+    assert.equal(r.headers.get("content-disposition"), 'attachment; filename="payg-pitch-deck.pdf"');
+    assert.equal(r.headers.get("x-content-type-options"), "nosniff");
+    assert.equal(r.headers.get("access-control-allow-origin"), null);
+    const body = Buffer.from(await r.arrayBuffer());
+    assert.deepEqual(body, readFileSync(join(PITCH, "payg-pitch-deck.pdf")));
+    assert.equal(body.subarray(0, 5).toString("latin1"), "%PDF-");
+    assert.equal((body.toString("latin1").match(/\/Type\s*\/Page\b/g) ?? []).length, PITCH_SLIDE_COUNT, "7 pages");
+    assert.ok(body.length < 1024 * 1024, `pdf ${body.length} bytes`);
+  });
+
+  test("slide images: 1280x720 PNGs, the committed bytes", async () => {
+    for (const p of SLIDES) {
+      const r = await s.fetch(p);
+      assert.equal(r.status, 200, p);
+      assert.equal(r.headers.get("content-type"), "image/png", p);
+      const body = Buffer.from(await r.arrayBuffer());
+      assert.deepEqual(body, readFileSync(join(PITCH, p.slice(1))), p);
+      assert.deepEqual([body.readUInt32BE(16), body.readUInt32BE(20)], [1280, 720], p);
+    }
+  });
+
+  test("preflight content checks: the built assets pass; a wrong slide size, a non-PDF or a short deck is refused", async () => {
+    const outDir = privateTempDir("payg-pitch-assets-");
+    const { assetsDir } = await buildStagingWorker({ outDir });
+    assert.deepEqual(checkPublicAssets(assetsDir), []);
+    const codes = () => checkPublicAssets(assetsDir).map((r) => `${r.code} ${r.detail}`);
+    writeFileSync(join(assetsDir, "slide-3.png"), readFileSync(join(import.meta.dirname, "../src/staging/icons/favicon-32.png")));
+    assert.ok(
+      codes().some((c) => c.includes("slide-3.png: expected 1280x720")),
+      String(codes()),
+    );
+    writeFileSync(join(assetsDir, "payg-pitch-deck.pdf"), "not a pdf");
+    assert.ok(codes().some((c) => c.includes("payg-pitch-deck.pdf: not a PDF")));
+    writeFileSync(join(assetsDir, "payg-pitch-deck.pdf"), "%PDF-1.4 /Type /Page");
+    assert.ok(codes().some((c) => c.includes("expected 7 pages")));
+  });
+
+  test("pitch routes keep every rule: GET only, Host and Origin 403, no other paths", async () => {
+    for (const p of ["/pitch", "/payg-pitch-deck.pdf", "/slide-1.png", "/og-image.png", "/favicon-16.png"]) {
+      const r = await s.fetch(p, { method: "POST", body: "{}" });
+      assert.equal(r.status, 405, p);
+      assert.equal(r.headers.get("allow"), "GET", p);
+      await r.arrayBuffer();
+      const o = await s.fetch(p, { headers: { origin: "https://evil.example" } });
+      assert.equal(o.status, 403, p);
+      assert.equal(((await o.json()) as any).code, "FORBIDDEN_ORIGIN", p);
+    }
+    const h = await s.mf.dispatchFetch("https://evil.example/pitch");
+    assert.equal(h.status, 403);
+    assert.equal(((await h.json()) as any).code, "FORBIDDEN_HOST");
+    for (const p of ["/pitch/", "/pitch.html", "/slide-0.png", "/slide-8.png", "/deck.html", "/mcp"]) {
+      const r = await s.fetch(p);
+      assert.equal(r.status, 404, p);
+      await r.arrayBuffer();
+    }
+  });
+});
+
+describe("Task A: public read-only mode off (PAYG_PUBLIC_READONLY=0, the code default)", () => {
+  let s: Awaited<ReturnType<typeof startStaging>>;
+  before(async () => {
+    s = await startStaging({ env: { PAYG_PUBLIC_READONLY: "0" } });
+  });
+  after(() => s?.close());
+
+  test("without the Access headers, with another identity, or with an expired/inconsistent token: 403", async () => {
+    const cases: Record<string, string>[] = [
+      {},
+      { "cf-access-authenticated-user-email": OWNER },
+      { "cf-access-jwt-assertion": accessJwt(OWNER) },
+      { "cf-access-jwt-assertion": accessJwt("someone@example.com"), "cf-access-authenticated-user-email": "someone@example.com" },
+      { "cf-access-jwt-assertion": accessJwt("someone@example.com"), "cf-access-authenticated-user-email": OWNER },
+      { "cf-access-jwt-assertion": accessJwt(OWNER, 1000), "cf-access-authenticated-user-email": OWNER },
+      { "cf-access-jwt-assertion": "not-a-jwt", "cf-access-authenticated-user-email": OWNER },
+    ];
+    for (const h of cases)
+      for (const p of ["/", "/api/rentals", "/healthz", "/app.js"]) {
+        const r = await s.fetch(p, { headers: h });
+        assert.equal(r.status, 403, `${p} ${JSON.stringify(Object.keys(h))}`);
+        assert.equal(((await r.json()) as any).code, "ACCESS_REQUIRED");
+      }
+  });
+
+  test("unset behaves like 0 (default off); any other value is refused", () => {
+    assert.equal(publicReadonlyOn({}), false);
+    assert.equal(publicReadonlyOn({ PAYG_PUBLIC_READONLY: "0" }), false);
+    assert.equal(publicReadonlyOn({ PAYG_PUBLIC_READONLY: "1" }), true);
+    assert.throws(() => publicReadonlyOn({ PAYG_PUBLIC_READONLY: "true" }), /PAYG_PUBLIC_READONLY/);
+  });
 });

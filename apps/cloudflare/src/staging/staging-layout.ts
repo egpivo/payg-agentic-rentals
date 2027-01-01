@@ -71,6 +71,11 @@ export const STAGING_ROLE = {
     ACCESS_ALLOWED_EMAILS: STAGING.accessAllowedEmails.join(","),
     /** The MOCK demo renter (owner request after the first deploy): seeded lazily on the first dashboard read. */
     PAYG_DEMO_DATA: "1",
+    /**
+     * Public read-only mode (owner decision, Task A): the front skips only its Access-header check.
+     * Default off in code; on here. docs/operations/cf6w-workers-deploy.md "Public read-only mode".
+     */
+    PAYG_PUBLIC_READONLY: "1",
   } as Record<string, string>,
 } as const;
 
@@ -130,7 +135,8 @@ export function renderStagingWranglerJsonc(): string {
     "// CF-6W: the MOCK-only staging Worker. Deployed only by the owner, after `npm run payg:cf-preflight`,",
     "// following docs/operations/cf6w-workers-deploy.md. No account_id and no secret value in this file.",
     `// Secrets (set by the owner with \`wrangler secret put\`, never here): ${STAGING_ROLE.secrets.join(", ")}`,
-    "// No remote MCP, no OAuth, no KV/D1/R2, no live payments. The hostname is behind Cloudflare Access.",
+    "// No remote MCP, no OAuth, no KV/D1/R2, no live payments. PAYG_PUBLIC_READONLY=1: read-only (GET) without the",
+    '// Access-header check; see docs/operations/cf6w-workers-deploy.md "Public read-only mode".',
   ];
   return `${head.join("\n")}\n${JSON.stringify(stagingWranglerConfig(), null, 2)}\n`;
 }

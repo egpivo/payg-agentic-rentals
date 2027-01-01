@@ -152,6 +152,14 @@ function renderChrome(r) {
       );
     }),
   );
+  // Task 016: say where this console runs, so a recording never passes a local runtime off as the public site.
+  const envPill = document.querySelector("[data-testid=runtime-env]");
+  if (envPill && envPill.hidden) {
+    const local = ["127.0.0.1", "localhost", "[::1]"].includes(location.hostname);
+    envPill.textContent = local ? "LOCAL DEMO" : "PUBLIC DEMO";
+    envPill.className = `pill env ${local ? "t-local" : "t-public"}`;
+    envPill.hidden = false;
+  }
   const mode = document.querySelector("[data-testid=runtime-mode]");
   mode.textContent = S.mode ? `${S.mode} mode` : "mode …";
   mode.className = `pill ${S.mode === "MOCK" ? "t-mock" : S.mode === "TESTNET" ? "t-ok" : "t-warn"}`;

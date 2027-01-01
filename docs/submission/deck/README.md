@@ -1,0 +1,31 @@
+# Pitch deck (7 slides)
+
+Served at https://payg.egpivo.dev/pitch (slide images) and https://payg.egpivo.dev/payg-pitch-deck.pdf once payg-staging is deployed. This directory holds the source; the rendered files live where the Worker serves them from.
+
+| File | What |
+|---|---|
+| `deck.html` | Deck source, 1920x1080 per slide, palette of `apps/cloudflare/src/staging/landing/landing.css` |
+| `og-image.html` | Source of the 1200x630 Open Graph image |
+| `assets/dashboard-public.png` | Screenshot of the public MOCK dashboard (payg.egpivo.dev/dashboard, 2026-12-31), used on slide 5 |
+| `render.sh` | Renders `apps/cloudflare/src/staging/pitch/{payg-pitch-deck.pdf,slide-N.png}`, `icons/og-image.png` and `icons/favicon-16.png` (extracted from `favicon.ico`) with a headless Chromium |
+| `previews/` | Screenshots of the landing page and `/pitch` (desktop and mobile) for review |
+
+After editing `deck.html`, run `./render.sh`, update the alt text in `apps/cloudflare/src/staging/landing/pitch.html` if a slide's content changed, and run `npm run payg:cf-smoke` (the tests compare the served bytes with the committed files).
+
+## Sources per slide
+
+| Slide | Claim | Source |
+|---|---|---|
+| 1 | One-liner, tagline | Owner's wording; `README.md` |
+| 2 | Four open questions; "we have not surveyed the whole market" | `docs/submission/README.md` "Problem" |
+| 3 | Lifecycle, OCCUPIED, holds expire unpaid, 6 providers / 2 composite, depth two, UNKNOWN/STALE/PARTIAL, same payment after a crash | `docs/submission/README.md` "Solution", `docs/submission/evidence-map.md` |
+| 4 | 11 tools (7 read, 4 lifecycle), policy, GuardedSigner, journal, `POST /rentals/:id/activate` and 402, GoPlausible with sponsored fees, MOCK-only Workers port | `docs/submission/dorahacks-fields.md` "Technical architecture", `docs/submission/README.md` "x402 endpoint", `docs/operations/cf6w-workers-deploy.md` |
+| 5 | TestNet tx `5EZLVJU5…7LWQ`, round 70587431, 0.05 TestNet USDC, PR #45, fee sponsored; "not yet" list | `README.md` "Verified on Algorand TestNet", `docs/submission/README.md` "What we do not claim" |
+| 5 | 1,028 tests passing | `npm test` on this branch, 2026-12-31: 1,024 passed and the d2-e2e file (4 tests) timed out under load, then passed on its own |
+| 6 | $3–5 trillion global agentic commerce by 2030, up to $1 trillion US B2C | McKinsey, "The agentic commerce opportunity", October 2025, https://www.mckinsey.com/capabilities/quantumblack/our-insights/the-agentic-commerce-opportunity-how-ai-agents-are-ushering-in-a-new-era-for-consumers-and-merchants |
+| 6 | 90% of B2B buying AI-agent intermediated by 2028, over $15 trillion | Gartner press release, 21 October 2025, https://www.gartner.com/en/newsroom/press-releases/2025-10-21-gartner-unveils-top-predictions-for-it-organizations-and-users-in-2026-and-beyond |
+| 6 | x402 Foundation under the Linux Foundation | Linux Foundation press release, 14 July 2026, https://www.linuxfoundation.org/press/linux-foundation-announces-operational-launch-of-x402-foundation-to-standardize-internet-native-payments-for-ai-agents-and-applications; Coinbase and Cloudflare announcement, 23 September 2025, https://blog.cloudflare.com/x402 |
+| 7 | Founder background | https://egpivo.dev/about (public); earlier protocol: https://github.com/egpivo/payg-service-contracts |
+| 7 | Solana integration planned, not started; no Solana code, no Devnet deployment | Owner's plan; the repository contains no Solana code |
+
+PAYG's own segment (time-bound, exclusive, composed rentals) is deliberately not sized.

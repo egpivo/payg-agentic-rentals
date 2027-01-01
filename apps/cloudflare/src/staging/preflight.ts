@@ -31,7 +31,8 @@ import { createHash } from "node:crypto";
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import { isDeepStrictEqual } from "node:util";
-import { buildStagingWorker, DASHBOARD_ASSET_FILES, REPO_ROOT } from "../build.ts";
+import { buildStagingWorker, REPO_ROOT, STAGING_ASSET_FILES } from "../build.ts";
+import { PITCH_SLIDE_COUNT } from "./pitch-assets.ts";
 import {
   parseStagingJsonc,
   STAGING,
@@ -187,6 +188,8 @@ export function checkConfig(cfg: unknown): CfRefusal[] {
     if (vars.PAYG_DEMO_DATA !== "1" && vars.PAYG_DEMO_DATA !== "0")
       add(out, "CF6W_DEMO_DATA_NOT_MOCK", "vars.PAYG_DEMO_DATA must be 1 or 0");
   }
+  if (vars.PAYG_PUBLIC_READONLY !== undefined && vars.PAYG_PUBLIC_READONLY !== "1" && vars.PAYG_PUBLIC_READONLY !== "0")
+    add(out, "CF6W_UNREVIEWED_SETTING", "vars.PAYG_PUBLIC_READONLY must be 1 or 0");
   for (const k of Object.keys(vars)) {
     if (LIVE_VARS.includes(k)) add(out, "CF6W_LIVE_SETTING", `vars.${k}`);
     if (SETTLEMENT_VARS.includes(k)) add(out, "CF6W_SETTLEMENT_CONFIGURED", `vars.${k}`);
@@ -331,6 +334,34 @@ export interface CfPreflightOptions {
   skipBundle?: boolean;
 }
 
+const PNG_MAGIC = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+const MAX_ASSET_BYTES = 1024 * 1024;
+
+/**
+ * Content checks of the public files beyond the allow-list: every image is a PNG of the expected size, the
+ * deck is a PDF with one page per slide, and each file stays small (the site is read-only and static).
+ */
+export function checkPublicAssets(dir: string): CfRefusal[] {
+  const out: CfRefusal[] = [];
+  const png = (f: string, w?: number, h?: number) => {
+    const b = readFileSync(join(dir, f));
+    if (!b.subarray(0, 8).equals(PNG_MAGIC)) return add(out, "CF6W_BUNDLE_INVALID", `${f}: not a PNG`);
+    if (w !== undefined && (b.readUInt32BE(16) !== w || b.readUInt32BE(20) !== h))
+      add(out, "CF6W_BUNDLE_INVALID", `${f}: expected ${w}x${h}`);
+  };
+  for (const f of STAGING_ASSET_FILES)
+    if (readFileSync(join(dir, f)).length > MAX_ASSET_BYTES) add(out, "CF6W_BUNDLE_INVALID", `${f}: larger than 1 MiB`);
+  png("favicon-16.png", 16, 16);
+  png("favicon-32.png", 32, 32);
+  png("og-image.png", 1200, 630);
+  for (let i = 1; i <= PITCH_SLIDE_COUNT; i++) png(`slide-${i}.png`, 1280, 720);
+  const pdf = readFileSync(join(dir, "payg-pitch-deck.pdf")).toString("latin1");
+  if (!pdf.startsWith("%PDF-")) add(out, "CF6W_BUNDLE_INVALID", "payg-pitch-deck.pdf: not a PDF");
+  else if ((pdf.match(/\/Type\s*\/Page\b/g) ?? []).length !== PITCH_SLIDE_COUNT)
+    add(out, "CF6W_BUNDLE_INVALID", `payg-pitch-deck.pdf: expected ${PITCH_SLIDE_COUNT} pages`);
+  return out;
+}
+
 export async function cfPreflight(o: CfPreflightOptions = {}): Promise<CfPreflightReport> {
   const configPath = o.configPath ?? STAGING_WRANGLER_FILE;
   const refusals: CfRefusal[] = [];
@@ -362,8 +393,8 @@ export async function cfPreflight(o: CfPreflightOptions = {}): Promise<CfPreflig
     const text = readFileSync(built.script.path, "utf8");
     refusals.push(...checkBundle(text, built.script.inputs, built.script.externals));
     const assets = readdirSync(built.assetsDir).sort();
-    if (!isDeepStrictEqual(assets, [...DASHBOARD_ASSET_FILES].sort()))
-      add(refusals, "CF6W_BUNDLE_INVALID", "unexpected Static Assets files");
+    if (!isDeepStrictEqual(assets, [...STAGING_ASSET_FILES].sort())) add(refusals, "CF6W_BUNDLE_INVALID", "unexpected Static Assets files");
+    else refusals.push(...checkPublicAssets(built.assetsDir));
     report.bundle = {
       path: relative(REPO_ROOT, built.script.path),
       sha256: createHash("sha256").update(text).digest("hex"),

@@ -17,6 +17,13 @@ This installation runs in **MOCK mode**. Payments are simulated on the user's ma
 - Never present a MOCK payment as an on-chain transaction. Never invent an explorer link, block round or transaction URL. If a tool ever returns one in MOCK mode, say that this is unexpected and do not repeat it.
 - Every tool result carries `mode`; if it is not `MOCK`, stop and tell the user.
 
+### Prices and amounts
+Amounts such as `price` and `amount` are integers in the asset's **base units**. Convert them with the asset's `decimals` before you show them: `200000` with `decimals: 6` is **0.2**.
+- ASA `10458941` on Algorand TestNet is **USDC**. It is the asset in the demo catalog. Write the amount as `0.2 USDC (MOCK)`.
+- For any other asset, write "0.2 units of ASA <asaId> (MOCK)". Never invent a currency name.
+- Never show the raw base-unit integer as the price, and never write "ASA units".
+- In MOCK mode no USDC is ever transferred. The amount is what *would* be paid.
+
 ## Who decides payments
 
 `activate_rental` is the only tool that pays. The payment is checked by the local spending policy and signed by the guarded signer inside PAYG; those decide, not you and not the user's approval prompt.

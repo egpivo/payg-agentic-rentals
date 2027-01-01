@@ -1,0 +1,149 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>PAYG Agentic Rentals</title>
+    <meta name="description" content="PAYG lets AI agents reserve resources, authorize payment, activate services, use them, and release everything when they're done." />
+    <meta name="theme-color" content="#0b0d10" />
+    <link rel="icon" href="/favicon.ico" sizes="16x16 32x32 48x48" />
+    <link rel="icon" type="image/png" sizes="16x16" href="/favicon-16.png" />
+    <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
+    <link rel="canonical" href="https://payg.egpivo.dev/" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="PAYG Agentic Rentals" />
+    <meta property="og:title" content="PAYG Agentic Rentals" />
+    <meta property="og:description" content="AI agents reserve, pay for, use and release rented resources, with every step checkable. Prototype; the public demo is MOCK." />
+    <meta property="og:url" content="https://payg.egpivo.dev/" />
+    <meta property="og:image" content="https://payg.egpivo.dev/og-image.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="PAYG logo with the text PAYG Agentic Rentals" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="PAYG Agentic Rentals" />
+    <meta name="twitter:description" content="AI agents reserve, pay for, use and release rented resources, with every step checkable. Prototype; the public demo is MOCK." />
+    <meta name="twitter:image" content="https://payg.egpivo.dev/og-image.png" />
+    <link rel="stylesheet" href="/landing.css" />
+  </head>
+  <body>
+    <header class="bar">
+      <a class="home" href="/"><span class="logo">PAYG</span><span class="name">Agentic Rentals</span></a>
+      <span class="spacer"></span>
+      <nav class="links" aria-label="Site">
+        <a href="#how">How it works</a>
+        <a href="#architecture">Architecture</a>
+        <a href="#demo">Demo</a>
+        <a href="/pitch">Pitch</a>
+        <a href="/dashboard">Dashboard</a>
+        <a href="/evidence">Evidence</a>
+        <a href="https://github.com/egpivo/payg-agentic-rentals">GitHub</a>
+      </nav>
+    </header>
+
+    <main>
+      <section class="hero" id="overview" data-testid="hero">
+        <h1>Renting is a lifecycle, not a payment.</h1>
+        <p class="sub">
+          PAYG lets AI agents reserve resources, authorize payment, activate services, use them, and release everything when
+          they're done.
+        </p>
+        <div class="actions">
+          <a class="btn primary" href="https://www.youtube.com/watch?v=whQJi_HeD0A" data-testid="cta-demo">Watch the demo</a>
+          <a class="btn" href="/dashboard" data-testid="cta-dashboard">Explore the live dashboard</a>
+          <a class="btn" href="/evidence" data-testid="cta-evidence">Inspect the technical evidence</a>
+          <a class="btn" href="/pitch" data-testid="cta-pitch">Pitch deck</a>
+        </div>
+      </section>
+
+      <section class="block" data-testid="what">
+        <h2><span class="k">What</span> An agent rents things, not just requests.</h2>
+        <p>
+          When an AI agent needs a device, a venue, or a whole media campaign, paying is only one step. Something has to be held
+          for it, switched on, watched while it runs, and handed back afterwards. PAYG manages that whole rental for the
+          agent, including rentals built from other rentals.
+        </p>
+        <p class="note">
+          Most x402 projects make one call payable. PAYG manages what an agent rents: hold, pay, use, release, even when the
+          rental is built from other rentals.
+        </p>
+      </section>
+
+      <section class="block" id="how" data-testid="how">
+        <h2><span class="k">How</span> Six steps. One managed lifecycle.</h2>
+        <ol class="steps">
+          <li><b>Discover</b><span>find what can be rented and what it costs</span></li>
+          <li><b>Reserve</b><span>an exclusive hold, before any money moves</span></li>
+          <li><b>Pay</b><span>authorized against the agent's spending policy, once</span></li>
+          <li><b>Activate</b><span>the provider switches the resource on</span></li>
+          <li><b>Use</b><span>status is observed, never assumed, even during an outage</span></li>
+          <li><b>Release</b><span>every layer ends and every release obligation is closed</span></li>
+        </ol>
+        <p class="note">
+          A composite rental is a tree: one package can be made of other packages and providers. Release travels down the
+          whole tree, and an obligation stays open until the provider that owes it confirms. The demo media campaign uses six
+          providers, two of them composite packages.
+        </p>
+      </section>
+
+      <section class="block" id="architecture" data-testid="architecture">
+        <h2><span class="k">Arch</span> Agent, MCP server, providers, payment provider.</h2>
+        <ol class="arch">
+          <li><b>AI agent</b><span>Claude Code or Codex with the payg-rentals plugin. It never holds a key.</span></li>
+          <li class="hi"><b>PAYG MCP server</b><span>11 tools (7 read, 4 lifecycle), a deny-by-default spending policy, GuardedSigner as the only payment path, a payment journal so a crash never pays twice.</span></li>
+          <li class="hi"><b>PAYG providers</b><span>A rental server per provider. <code>POST /rentals/:id/activate</code> answers HTTP 402 until an x402 payment for that exact quote is settled. Composite providers rent their parts over the same protocol.</span></li>
+          <li><b>Payment provider</b><span>The x402 facilitator: a local MOCK in the demos; GoPlausible on Algorand TestNet, fees sponsored.</span></li>
+        </ol>
+        <p class="note">
+          This site is a MOCK-only port to Cloudflare Workers and Durable Objects: GET only, no agent endpoint, no real
+          payment.
+        </p>
+      </section>
+
+      <section class="block" id="demo" data-testid="demo">
+        <h2><span class="k">Demo</span> See it run.</h2>
+        <div class="cards">
+          <a class="card" href="https://www.youtube.com/watch?v=whQJi_HeD0A">
+            <b>Demo video (3:41)</b><span>A real Claude Code session using the PAYG plugin: rent, use, survive a provider outage, release. MOCK settlement.</span>
+          </a>
+          <a class="card" href="/dashboard">
+            <b>Live dashboard</b><span>The read-only operations console, showing a demo rental tree, payments and release obligations.</span>
+          </a>
+          <a class="card" href="/evidence">
+            <b>Evidence</b><span>Every claim mapped to a test, a recorded run or a transaction, with commands to reproduce it.</span>
+          </a>
+        </div>
+      </section>
+
+      <section class="block" id="proof" data-testid="proof">
+        <h2><span class="k">Proof</span> One rental on Algorand TestNet.</h2>
+        <p>
+          On 2026-12-26 one single-provider rental ran end to end through the PAYG MCP tools: reserve, policy check, pay 0.05
+          TestNet USDC over x402, activate, use, release. Transaction
+          <a class="tx" href="https://lora.algokit.io/testnet/transaction/5EZLVJU5ZGNXSWNWPM276ETQ2LTLRXBRXT4SUIQIIKHKVKQX7LWQ">5EZLVJU5ZGNXSWNWPM276ETQ2LTLRXBRXT4SUIQIIKHKVKQX7LWQ</a>,
+          round 70587431, fee sponsored by the facilitator.
+        </p>
+      </section>
+
+      <section class="block" id="pitch" data-testid="pitch">
+        <h2><span class="k">Pitch</span> The deck, in seven slides.</h2>
+        <a class="deck" href="/pitch"><img src="/slide-1.png" width="1280" height="720" alt="Cover slide: PAYG Agentic Rentals, resource rental infrastructure for AI agents" /></a>
+        <div class="actions">
+          <a class="btn" href="/pitch">View the slides</a>
+          <a class="btn" href="/payg-pitch-deck.pdf" download>Download PDF</a>
+        </div>
+      </section>
+
+      <section class="disclosure" data-testid="disclosure" role="note">
+        <b>What is real and what is simulated</b>
+        <ul>
+          <li>The dashboard and the six-provider demo rental use <b>MOCK settlement</b>: no blockchain transaction is made.</li>
+          <li>One single-provider rental has run on <b>Algorand TestNet</b> (0.05 test USDC), verifiable on a public explorer.</li>
+          <li>No MainNet. This is a hackathon prototype, not a production service. No users or revenue yet.</li>
+        </ul>
+      </section>
+    </main>
+
+    <footer class="foot">Read-only site: no wallet, no payment controls, no agent endpoint.</footer>
+  </body>
+</html>
