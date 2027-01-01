@@ -1,0 +1,95 @@
+1
+00:00:00,600 --> 00:00:04,319
+Race Update 01: why AI agents need resource rentals.
+
+2
+00:00:04,369 --> 00:00:06,546
+Agents can already pay per request.
+
+3
+00:00:06,596 --> 00:00:10,985
+But a device, a venue or a livestream slot isn't a request.
+
+4
+00:00:11,035 --> 00:00:15,037
+The agent has to hold it, switch it on, use it, and give it back.
+
+5
+00:00:15,087 --> 00:00:18,282
+A one-time payment can't tell you whether any of that happened.
+
+6
+00:00:18,832 --> 00:00:22,977
+So I'm building PAYG: one rental lifecycle for agents.
+
+7
+00:00:23,027 --> 00:00:26,589
+Reserve: an exclusive hold, before any money moves.
+
+8
+00:00:26,639 --> 00:00:33,307
+Authorize is the pay step: the owner's spending policy approves it, then it's settled over x402.
+
+9
+00:00:33,357 --> 00:00:36,464
+Activate: only after that exact quote is settled.
+
+10
+00:00:36,514 --> 00:00:39,659
+Use: status is observed, never assumed.
+
+11
+00:00:39,709 --> 00:00:43,885
+Release: every hold ends and every obligation is closed.
+
+12
+00:00:44,435 --> 00:00:50,058
+Here's where it stands. The public site is live at payg.egpivo.dev.
+
+13
+00:00:50,108 --> 00:00:54,735
+The dashboard is a read-only MOCK demo: simulated payments, no blockchain.
+
+14
+00:00:54,785 --> 00:00:56,372
+The pitch deck is there too.
+
+15
+00:00:56,422 --> 00:01:03,380
+One real result so far: on 26 December, one single-provider rental ran end to end on Algorand TestNet.
+
+16
+00:01:03,430 --> 00:01:10,913
+0.05 TestNet USDC, fees sponsored by the facilitator. Here it is on the Lora explorer.
+
+17
+00:01:10,963 --> 00:01:15,448
+Composite rentals, recovery and refunds have only run in MOCK.
+
+18
+00:01:15,998 --> 00:01:19,433
+The hard part: keeping rental state and payment state consistent.
+
+19
+00:01:19,483 --> 00:01:25,485
+Each payment moves through a journal, and once signed it is never signed again, so a crash can't pay twice.
+
+20
+00:01:25,535 --> 00:01:31,942
+The TestNet run still exposed a bug: the indexer sent a next-token even for a one-transaction lookup.
+
+21
+00:01:31,992 --> 00:01:37,690
+My code rejected it as partial, so the paid rental stayed labelled testnet_pending. Safe, but wrong.
+
+22
+00:01:37,740 --> 00:01:42,040
+PR #46 accepts it only for a single exact match.
+
+23
+00:01:42,590 --> 00:01:46,417
+Next: Solana integration. It's planned, not started.
+
+24
+00:01:46,467 --> 00:01:48,699
+I'll share what I learn in the next update.
