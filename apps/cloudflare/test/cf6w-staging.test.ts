@@ -770,13 +770,17 @@ describe("Pitch deck: the interactive /pitch, /payg-pitch-deck.pdf and the slide
       "We have not surveyed the whole market.",
       "A second renter gets OCCUPIED before any payment is requested.",
       "6 providers, 2 composite.",
+      "Runs with MOCK settlement only, not on TestNet.",
+      "Failure and recovery demos run with MOCK settlement only.",
+      "Reserve reserve Authorize pay Activate activate Use use Release release",
+      "One single-provider rental has run this way.",
       "11 tools: 7 read, 4 lifecycle",
       "runs a MOCK-only port on Cloudflare Workers and Durable Objects: GET only, no agent endpoint.",
       "Algorand TestNet · real TestNet USDC",
       "2026-12-26 (PR #45)",
-      "5EZLVJU5ZGNXSWNWPM276ETQ2LTLRXBRXT4SUIQIIKHKVKQX7LWQ",
+      "Algorand TestNet Transaction ID 5EZLVJU5ZGNXSWNWPM276ETQ2LTLRXBRXT4SUIQIIKHKVKQX7LWQ",
       "0.05 TestNet USDC , round 70587431",
-      "1,028",
+      "1,032 automated tests passed , 0 failed, 1 skipped, in CI on main (commit 68dd6b9, 2027-01-01).",
       "Engineering evidence, not adoption.",
       "The six-provider demo campaign uses MOCK settlement.",
       "nothing on MainNet; no users, customers or revenue.",
@@ -784,10 +788,17 @@ describe("Pitch deck: the interactive /pitch, /payg-pitch-deck.pdf and the slide
       'Gartner, "Top Predictions for IT Organizations and Users in 2026 and Beyond", press release, 21 October 2025',
       "Linux Foundation press release, 14 July 2026 (announced by Coinbase and Cloudflare, 23 September 2025)",
       "We have not sized this segment.",
+      "not PAYG's addressable market",
+      "Hypothesis · not traction",
+      "AI agent platforms and service aggregators that need to coordinate time-bound resources across multiple providers.",
+      "AI Engineer &amp; Quantitative Researcher with 10+ years of hands-on experience and a Ph.D. in Statistics",
       "Planned · not started",
       "No Solana code and no Devnet deployment exist yet.",
     ])
       assert.ok(html.includes(fact), fact);
+    const raw = await (await s.fetch("/pitch")).text();
+    assert.match(raw, /href="https:\/\/lora\.algokit\.io\/testnet\/transaction\/5EZLVJU5ZGNXSWNWPM276ETQ2LTLRXBRXT4SUIQIIKHKVKQX7LWQ"/);
+    assert.doesNotMatch(raw, /1,028/, "the old, unsupported test count is gone");
   });
 
   test("/pitch.js and /pitch.css: served from self with the security headers; the script makes no request", async () => {
