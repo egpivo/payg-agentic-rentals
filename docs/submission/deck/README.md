@@ -25,7 +25,7 @@ After editing `deck.html`, run `./render.sh`, make the same text change in the H
 | 6 | $3–5 trillion global agentic commerce by 2030, up to $1 trillion US B2C | McKinsey, "The agentic commerce opportunity", October 2025, https://www.mckinsey.com/capabilities/quantumblack/our-insights/the-agentic-commerce-opportunity-how-ai-agents-are-ushering-in-a-new-era-for-consumers-and-merchants |
 | 6 | 90% of B2B buying AI-agent intermediated by 2028, over $15 trillion | Gartner press release, 21 October 2025, https://www.gartner.com/en/newsroom/press-releases/2025-10-21-gartner-unveils-top-predictions-for-it-organizations-and-users-in-2026-and-beyond |
 | 6 | x402 Foundation under the Linux Foundation | Linux Foundation press release, 14 July 2026, https://www.linuxfoundation.org/press/linux-foundation-announces-operational-launch-of-x402-foundation-to-standardize-internet-native-payments-for-ai-agents-and-applications; Coinbase and Cloudflare announcement, 23 September 2025, https://blog.cloudflare.com/x402 |
-| 7 | Founder background | https://egpivo.dev/about (public); earlier protocol: https://github.com/egpivo/payg-service-contracts |
+| 7 | Founder title and bio | Owner's wording, 2027-01-01 (the same text is used everywhere for the founder); earlier protocol: https://github.com/egpivo/payg-service-contracts |
 | 7 | Solana integration planned, not started; no Solana code, no Devnet deployment | Owner's plan; the repository contains no Solana code |
 
 PAYG's own segment (time-bound, exclusive, composed rentals) is deliberately not sized.
