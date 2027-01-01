@@ -66,6 +66,8 @@ reserve ──► pay ──► activate ──► use ──► release
 
 **Video (3:41):** https://www.youtube.com/watch?v=whQJi_HeD0A. A problem statement and the architecture, then the owner operating real Claude Code with the `payg-rentals` plugin against a local PAYG runtime (MOCK settlement), with the local dashboard beside it: rent the media campaign, start the livestream, a livestream provider outage (UNKNOWN / PARTIAL) and its recovery, release of the whole tree. It ends with the one TestNet rental on a public explorer. Narration is an AI-generated voice; waiting time is sped up; agent and dashboard output are not edited. How it was recorded and edited, with the take log: [docs/demo/video/](docs/demo/video/README.md).
 
+[Race Update 01 — Why AI Agents Need Resource Rentals (1:50, Superteam VN Winter Challenge)](https://youtu.be/H5p2Bp3wejw) · [X post](https://x.com/egpivo/status/2138964820548624659)
+
 The scripted and recorded runs referenced below (transcripts, JSON run records, screenshots) were made separately, before the final video, and are listed as their own evidence.
 
 | Step | You ask | What happens | What you see |
