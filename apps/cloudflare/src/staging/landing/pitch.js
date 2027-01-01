@@ -92,7 +92,9 @@ function init(deck) {
         d = -1;
         break;
       case " ":
-        if (activatable(e.target)) return; // Space presses the focused button or link
+        // Space presses a focused button or link, except a slide indicator: after a click on one, Space
+        // still moves through the deck.
+        if (activatable(e.target) && !progress.contains(e.target)) return;
         d = e.shiftKey ? -1 : 1;
         break;
       case "Home":

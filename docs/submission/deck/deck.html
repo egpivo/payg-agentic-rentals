@@ -19,7 +19,7 @@
   html, body { background: var(--bg); }
   body { font-family: Inter, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; color: var(--text); -webkit-print-color-adjust: exact; print-color-adjust: exact; }
   code, .mono { font-family: "DejaVu Sans Mono", Menlo, Consolas, monospace; }
-  .slide { width: 1920px; height: 1080px; position: relative; overflow: hidden; padding: 60px 120px 150px; display: flex; flex-direction: column; justify-content: center; background: var(--bg); break-after: page; }
+  .slide { width: 1920px; height: 1080px; position: relative; overflow: hidden; padding: 110px 120px 150px; display: flex; flex-direction: column; justify-content: flex-start; background: var(--bg); break-after: page; }
   .slide:last-child { break-after: auto; }
   .k { font-size: 22px; font-weight: 700; letter-spacing: 0.16em; text-transform: uppercase; color: var(--accent); margin-bottom: 16px; }
   h1 { font-size: 96px; font-weight: 800; line-height: 1.04; letter-spacing: -0.02em; }
@@ -36,13 +36,18 @@
   .tag { display: inline-block; font-size: 17px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; padding: 5px 12px; border-radius: 6px; border: 1.5px solid currentColor; }
   .tag.mock { color: var(--mock); } .tag.real { color: var(--real); } .tag.plan { color: var(--warn); }
   code.c { font-size: 0.86em; color: var(--accent); background: rgba(90,169,255,0.1); padding: 1px 8px; border-radius: 5px; white-space: nowrap; }
+  .g3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 24px; }
+  .small { font-size: 21px; color: var(--muted); }
+  .panel.real { border-color: rgba(74,222,128,0.5); }
+  .panel.mockp { border-color: rgba(182,156,255,0.45); background: rgba(182,156,255,0.06); }
+  h3 .tag { font-size: 15px; vertical-align: 5px; margin-left: 12px; }
   .foot { position: absolute; left: 120px; right: 120px; bottom: 40px; display: flex; justify-content: space-between; align-items: center; font-size: 19px; color: var(--muted); border-top: 1px solid var(--line); padding-top: 18px; }
   .foot .brand { display: flex; gap: 12px; align-items: center; }
   .foot img { width: 30px; height: 30px; border-radius: 6px; }
   .src { font-size: 17px; color: var(--muted); line-height: 1.4; }
 
   /* 1 cover */
-  .cover { display: flex; gap: 80px; align-items: center; height: 100%; padding-bottom: 40px; }
+  .cover { display: flex; gap: 80px; align-items: center; height: 100%; padding-bottom: 40px; margin-top: -25px; }
   .cover img { width: 400px; height: 400px; border-radius: 40px; flex: none; }
   .cover .one { font-size: 36px; line-height: 1.38; color: var(--text); margin-top: 32px; max-width: 1080px; }
   .cover .tl { font-size: 28px; color: var(--accent); margin-top: 26px; font-weight: 600; }
@@ -56,29 +61,35 @@
   .ar { flex: none; width: 52px; display: flex; align-items: center; justify-content: center; color: var(--accent); font-size: 36px; font-weight: 700; }
 
   /* 4 architecture */
-  .arch { display: flex; align-items: stretch; gap: 0; }
-  .node { flex: 1; background: var(--panel); border: 2px solid var(--line); border-radius: 12px; padding: 24px 24px; }
+  .arch { display: grid; grid-template-columns: 0.8fr 80px 1.9fr 80px 1fr; align-items: stretch; margin-bottom: 30px; }
+  .node { background: var(--panel); border: 2px solid var(--line); border-radius: 12px; padding: 26px 28px; display: flex; flex-direction: column; justify-content: center; }
   .node.hi { border-color: var(--accent); }
-  .node h3 { font-size: 28px; }
-  .node p, .node li { font-size: 21px; line-height: 1.4; }
-  .node ul.dots li { padding-left: 22px; margin-bottom: 6px; }
-  .node ul.dots li::before { top: 12px; width: 8px; height: 8px; }
-  .edge { flex: none; width: 92px; display: flex; flex-direction: column; align-items: center; justify-content: center; color: var(--accent); }
-  .edge i { font-style: normal; font-size: 40px; font-weight: 700; line-height: 1; }
-  .edge span { font-size: 17px; font-weight: 700; margin-bottom: 4px; }
+  .node h3 { font-size: 30px; }
+  .node p { font-size: 23px; line-height: 1.4; }
+  .stack { display: grid; gap: 20px; }
+  .edge { display: flex; align-items: center; justify-content: center; color: var(--accent); font-size: 44px; font-weight: 700; }
+  .steps { display: grid; grid-template-columns: repeat(5, 1fr); gap: 12px; margin: 8px 0 16px; }
+  .steps div { text-align: center; padding: 16px 6px; border-radius: 10px; border: 2px solid rgba(90,169,255,0.6); background: rgba(90,169,255,0.08); }
+  .steps b { display: block; font-size: 26px; }
+  .steps code { display: block; font-size: 19px; color: var(--muted); margin-top: 6px; }
+  .paths .panel { padding: 22px 30px; }
+  .paths p { font-size: 22px; }
 
   /* 5 progress */
-  .tx { font-size: 22px; color: var(--real); word-break: break-all; margin: 12px 0 14px; }
+  .prog { display: grid; grid-template-columns: 1.3fr 0.7fr; gap: 28px; }
+  .txl { font-size: 18px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--real); margin-top: 20px; }
+  .tx { font-size: 24px; color: var(--text); word-break: break-all; margin: 8px 0 16px; padding: 10px 16px; border: 1.5px solid rgba(74,222,128,0.5); border-radius: 8px; text-decoration: underline; text-decoration-color: var(--real); text-underline-offset: 5px; display: block; }
   table.kv { border-collapse: collapse; width: 100%; }
-  table.kv td { font-size: 22px; padding: 5px 0; color: var(--muted); vertical-align: top; }
-  table.kv td:first-child { width: 170px; }
-  .big { font-size: 56px; font-weight: 800; color: var(--text); line-height: 1; }
+  table.kv td { font-size: 23px; padding: 5px 0; color: var(--muted); vertical-align: top; }
+  table.kv td:first-child { width: 130px; }
 
   /* 6 market */
-  .m .panel { padding: 26px 30px; }
-  .m .fig { font-size: 40px; font-weight: 800; color: var(--text); line-height: 1.1; margin-bottom: 10px; }
-  .m p { font-size: 22px; }
-  .m .src { margin-top: 12px; }
+  .m .ctx { font-size: 24px; margin-bottom: 20px; }
+  .m .panel { padding: 24px 28px; }
+  .m .fig { font-size: 36px; font-weight: 800; color: var(--text); line-height: 1.1; margin-bottom: 10px; }
+  .m .g3 .fig { font-size: 32px; }
+  .m p { font-size: 21px; }
+  .m .src { margin-top: 10px; font-size: 16px; }
 </style>
 </head>
 <body>
@@ -126,12 +137,13 @@
   <p style="font-size:23px;margin-bottom:34px">If the agent never pays, the hold expires and nothing is paid. A second renter gets <code class="c">OCCUPIED</code> before any payment is requested.</p>
   <div class="g2">
     <div class="panel">
-      <h3>Composite rentals: rentals of rentals</h3>
-      <p>A package is just another provider: it rents its parts over the same protocol, pays them itself and tracks a release obligation for each. The demo media campaign rents an event package and an ads slot; the event package rents a venue, AV and a livestream slot. <b>6 providers, 2 composite.</b> Tested to depth two.</p>
+      <h3>Composite rentals: rentals of rentals<span class="tag mock">MOCK demo</span></h3>
+      <p>A package is just another provider: it rents its parts over the same protocol, pays them itself and tracks a release obligation for each. The demo media campaign rents an event package and an ads slot; the event package rents a venue, AV and a livestream slot. <b>6 providers, 2 composite.</b> Tested to depth two. Runs with MOCK settlement only, not on TestNet.</p>
     </div>
     <div class="panel">
-      <h3>Failure-aware</h3>
+      <h3>Failure-aware<span class="tag mock">MOCK demo</span></h3>
       <p>A provider outage shows as <b>UNKNOWN / STALE / PARTIAL</b>, never ACTIVE. A crash after signing recovers the <b>same</b> payment, never a second one. A component unavailable at reservation refuses the package before the customer pays.</p>
+      <p class="small" style="margin-top:10px">Failure and recovery demos run with MOCK settlement only.</p>
     </div>
   </div>
   <div class="foot"><div class="brand"><img src="../../../apps/cloudflare/src/staging/icons/icon-512.png" alt="">PAYG Agentic Rentals</div><div>3 / 7</div></div>
@@ -140,42 +152,35 @@
 <!-- 4 Architecture -->
 <section class="slide">
   <div class="k">Architecture</div>
-  <h2>Agent → MCP server → PAYG providers → payment provider</h2>
+  <h2>An agent rents through one lifecycle</h2>
   <div class="arch">
     <div class="node">
       <h3>AI agent</h3>
       <p>Claude Code or Codex with the <b>payg-rentals</b> plugin. Asks for rentals; never holds a key.</p>
     </div>
-    <div class="edge"><span>MCP</span><i>→</i></div>
+    <div class="edge">→</div>
     <div class="node hi">
-      <h3>PAYG MCP server</h3>
-      <ul class="dots">
-        <li>11 tools: 7 read, 4 lifecycle</li>
-        <li>Spending policy, deny by default</li>
-        <li>GuardedSigner: the only payment path</li>
-        <li>Payment journal: a crash never pays twice</li>
-      </ul>
+      <h3>PAYG rental lifecycle</h3>
+      <div class="steps">
+        <div><b>Reserve</b><code>reserve</code></div>
+        <div><b>Authorize</b><code>pay</code></div>
+        <div><b>Activate</b><code>activate</code></div>
+        <div><b>Use</b><code>use</code></div>
+        <div><b>Release</b><code>release</code></div>
+      </div>
+      <p class="small">Authorize is the pay step: the owner's spending policy approves it, then the payment is authorized and settled over x402.</p>
     </div>
-    <div class="edge"><span>x402</span><i>→</i></div>
-    <div class="node hi">
-      <h3>PAYG providers</h3>
-      <ul class="dots">
-        <li>Rental server per provider: holds, quotes, access tokens, release</li>
-        <li><code class="c" style="font-size:18px">POST /rentals/:id/activate</code> answers HTTP 402</li>
-        <li>Composite providers rent their parts over the same protocol</li>
-      </ul>
-    </div>
-    <div class="edge"><span>settle</span><i>→</i></div>
-    <div class="node">
-      <h3>Payment provider</h3>
-      <p>x402 facilitator: local MOCK in demos; GoPlausible on <b>Algorand TestNet</b> (USDC, fees sponsored).</p>
+    <div class="edge">→</div>
+    <div class="stack">
+      <div class="node"><h3>Resource providers</h3><p>Hold, activate and release each resource; a package rents its parts the same way.</p></div>
+      <div class="node"><h3>Payment layer</h3><p>An x402 facilitator verifies and settles each payment.</p></div>
     </div>
   </div>
-  <div class="g2" style="margin-top:30px">
-    <div class="panel" style="padding:22px 30px"><p style="font-size:22px"><b>Read model.</b> A read-only dashboard reads the same state as the agent's tools.</p></div>
-    <div class="panel" style="padding:22px 30px"><p style="font-size:22px"><b>Public site.</b> payg.egpivo.dev runs a MOCK-only port on Cloudflare Workers and Durable Objects: GET only, no agent endpoint.</p></div>
+  <div class="g2 paths">
+    <div class="panel mockp"><p style="margin-bottom:8px"><span class="tag mock">MOCK</span>&nbsp; <b>Demo payment path</b></p><p>Local MOCK facilitator: the dashboard, the demo video and the six-provider campaign. payg.egpivo.dev runs a MOCK-only port on Cloudflare Workers and Durable Objects: GET only, no agent endpoint.</p></div>
+    <div class="panel real"><p style="margin-bottom:8px"><span class="tag real">Algorand TestNet</span>&nbsp; <b>TestNet payment path</b></p><p>GoPlausible x402 facilitator, TestNet USDC, fees sponsored. One single-provider rental has run this way.</p></div>
   </div>
-  <p class="src" style="margin-top:22px">Stack: TypeScript monorepo, Node ≥ 22.13, @x402/core + @x402/avm (exact scheme, USDC on Algorand).</p>
+  <p class="src" style="margin-top:24px">Under the hood: an MCP server with 11 tools: 7 read, 4 lifecycle · spending policy, deny by default · GuardedSigner, the only payment path · payment journal, so a crash never pays twice · activation is <code class="c" style="font-size:16px">POST /rentals/:id/activate</code>, which answers HTTP 402.</p>
   <div class="foot"><div class="brand"><img src="../../../apps/cloudflare/src/staging/icons/icon-512.png" alt="">PAYG Agentic Rentals</div><div>4 / 7</div></div>
 </section>
 
@@ -183,21 +188,22 @@
 <section class="slide">
   <div class="k">Existing progress</div>
   <h2>A working Algorand prototype</h2>
-  <div style="display:grid;grid-template-columns:1.1fr 0.9fr;gap:28px">
-    <div class="panel" style="border-color:rgba(74,222,128,0.5)">
+  <div class="prog">
+    <div class="panel real">
       <span class="tag real">Algorand TestNet · real TestNet USDC</span>
-      <h3 style="margin-top:18px">One full rental through the PAYG MCP tools</h3>
-      <p style="font-size:23px">reserve → policy check → pay → activate → use → release, 2026-12-26 (PR #45)</p>
-      <div class="tx mono">5EZLVJU5ZGNXSWNWPM276ETQ2LTLRXBRXT4SUIQIIKHKVKQX7LWQ</div>
+      <h3 style="margin-top:18px;font-size:40px">One full rental through the PAYG MCP tools</h3>
+      <p style="font-size:25px">reserve → policy check → pay → activate → use → release, 2026-12-26 (PR #45)</p>
+      <div class="txl">Algorand TestNet Transaction ID</div>
+      <a class="tx mono" href="https://lora.algokit.io/testnet/transaction/5EZLVJU5ZGNXSWNWPM276ETQ2LTLRXBRXT4SUIQIIKHKVKQX7LWQ">5EZLVJU5ZGNXSWNWPM276ETQ2LTLRXBRXT4SUIQIIKHKVKQX7LWQ</a>
       <table class="kv">
         <tr><td>Amount</td><td><b>0.05 TestNet USDC</b>, round 70587431</td></tr>
         <tr><td>Fees</td><td>sponsored by the facilitator; payer fee 0</td></tr>
-        <tr><td>x402</td><td><code class="c">POST /rentals/:id/activate</code>: 402, then <code class="c">PAYMENT-SIGNATURE</code>, verify, settle, ACTIVE</td></tr>
+        <tr><td>x402</td><td><code class="c">POST /rentals/:id/activate</code> answers 402; the signed payment is verified and settled; the rental goes ACTIVE</td></tr>
       </table>
     </div>
     <div style="display:flex;flex-direction:column;gap:24px">
-      <div class="panel"><div class="big">1,028</div><p style="font-size:22px;margin-top:10px">automated tests passing in <code class="c">npm test</code> on 2026-12-31. Engineering evidence, not adoption.</p></div>
-      <div class="panel" style="padding:22px 26px"><p style="font-size:21px;margin-bottom:12px"><span class="tag mock" style="font-size:15px;vertical-align:2px">MOCK</span>&nbsp; <b>Public demo</b> at payg.egpivo.dev/dashboard, read-only, built-in MOCK demo renter</p><img src="assets/dashboard-public.png" alt="Public PAYG dashboard on payg.egpivo.dev in MOCK mode" style="width:100%;display:block;border-radius:6px;border:1px solid var(--line)"></div>
+      <div class="panel mockp" style="padding:22px 26px"><p style="font-size:21px;margin-bottom:12px"><span class="tag mock" style="font-size:15px;vertical-align:2px">MOCK</span>&nbsp; <b>Public demo</b> at payg.egpivo.dev/dashboard, read-only, built-in MOCK demo renter. The six-provider demo campaign uses MOCK settlement.</p><img src="assets/dashboard-public.png" alt="Public PAYG dashboard on payg.egpivo.dev in MOCK mode" style="width:100%;display:block;border-radius:6px;border:1px solid var(--line)"></div>
+      <div class="panel" style="padding:22px 26px"><p style="font-size:21px"><b>1,032 automated tests passed</b>, 0 failed, 1 skipped, in CI on main (commit 68dd6b9, 2027-01-01). Engineering evidence, not adoption.</p></div>
     </div>
   </div>
   <p style="font-size:22px;margin-top:26px"><b style="color:var(--warn)">Not yet:</b> providers are simulated; recursive packages, recovery and refunds ran in MOCK only; refunds are recorded, never paid; nothing on MainNet; <b>no users, customers or revenue.</b></p>
@@ -208,7 +214,8 @@
 <section class="slide m">
   <div class="k">Market opportunity</div>
   <h2>Agents are starting to pay. Rentals need more.</h2>
-  <div class="g2">
+  <p class="ctx">Market context: third-party forecasts for agentic commerce overall, <b>not PAYG's addressable market</b>.</p>
+  <div class="g3">
     <div class="panel">
       <div class="fig">$3–5 trillion</div>
       <p>Global agentic-commerce revenue projected by 2030 (goods only; up to $1 trillion in US B2C retail). A forecast, not a measurement.</p>
@@ -224,9 +231,16 @@
       <p>The x402 Foundation launched under the Linux Foundation to standardize internet-native payments for AI agents and applications.</p>
       <p class="src">Linux Foundation press release, 14 July 2026 (announced by Coinbase and Cloudflare, 23 September 2025)</p>
     </div>
+  </div>
+  <div class="g2" style="margin-top:24px">
     <div class="panel" style="border-color:rgba(90,169,255,0.5)">
-      <div class="fig" style="font-size:34px">Where PAYG fits</div>
+      <div class="fig" style="color:var(--accent)">Where PAYG fits</div>
       <p>API metering and per-request payment are being standardized. PAYG targets the next layer: <b>time-bound, exclusive and composed rentals</b> that must be held, used and released. We have not sized this segment.</p>
+    </div>
+    <div class="panel" style="border-color:rgba(242,193,78,0.5)">
+      <p style="margin-bottom:12px"><span class="tag plan">Hypothesis · not traction</span></p>
+      <div class="fig">Initial customer hypothesis</div>
+      <p>AI agent platforms and service aggregators that need to coordinate time-bound resources across multiple providers. Not yet validated with customers.</p>
     </div>
   </div>
   <div class="foot"><div class="brand"><img src="../../../apps/cloudflare/src/staging/icons/icon-512.png" alt="">PAYG Agentic Rentals</div><div>6 / 7</div></div>
@@ -239,9 +253,9 @@
   <div class="g2">
     <div class="panel">
       <h3>Wen-Ting (Joseph) Wang</h3>
-      <p style="margin-bottom:8px"><b>AI Engineer &amp; Quantitative Researcher</b></p>
-      <p style="margin-bottom:14px">Ph.D. in Statistics, with 10+ years of experience across machine learning, quantitative research, and software systems. Currently focused on agentic systems, blockchain infrastructure, autonomous execution, and payment protocols. Solo founder and engineer of PAYG Agentic Rentals.</p>
+      <p style="margin-bottom:14px">AI Engineer &amp; Quantitative Researcher with 10+ years of hands-on experience and a Ph.D. in Statistics; recent focus on blockchain infrastructure and on-chain markets (egpivo.dev/about).</p>
       <ul class="dots">
+        <li>Designed and built PAYG Agentic Rentals solo</li>
         <li>Rental rules ported from his earlier PAYG Solidity protocol, <b>payg-service-contracts</b> (not part of this project, not deployed by it)</li>
       </ul>
       <p class="src" style="margin-top:12px">github.com/egpivo · egpivo.dev</p>

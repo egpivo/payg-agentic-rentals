@@ -131,6 +131,11 @@ describe("Pitch deck in Chromium: the interactive /pitch", () => {
     assert.equal(await current(page), 5);
     assert.equal(await page.getByTestId("progress").locator("button").nth(4).getAttribute("aria-current"), "step");
     assert.equal(await page.getByTestId("progress").locator("button").nth(4).getAttribute("aria-label"), "Slide 5: Existing progress");
+    // Focus is now on that indicator; Space still moves through the deck (and does not re-press it).
+    await page.keyboard.press("Space");
+    assert.equal(await current(page), 6, "Space advances after a click on a slide indicator");
+    await page.keyboard.press("Shift+Space");
+    assert.equal(await current(page), 5);
 
     // Every slide: its title, text (not an image), and nothing overflows the canvas.
     for (let i = 1; i <= PITCH_SLIDE_COUNT; i++) {
