@@ -1,8 +1,18 @@
 name: CI
+# Minutes (private repo): before this change every push to a branch with an open PR ran the full job twice,
+# once for `push` and once for `pull_request` (December 2026: push 985 min, pull_request 431 min). Now
+# feature branches are checked through their PR only, `main` on every push, and a newer commit on the same
+# PR cancels the older run. Every step below is unchanged: no test or security gate is skipped.
 on:
   pull_request:
   push:
-    branches: ["**"]
+    branches: [main]
+  # A branch without a PR: run CI by hand (Actions tab, or `gh workflow run CI --ref <branch>`).
+  workflow_dispatch:
+concurrency:
+  # One run per PR; a superseded PR run is cancelled. Runs on main are never cancelled.
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 permissions:
   contents: read
 jobs:
