@@ -1,0 +1,36 @@
+{
+  "lines": 89.5,
+  "branches": 85.2,
+  "functions": 93.2,
+  "files": 136,
+  "workspaces": {
+    "apps/cloudflare": {
+      "lines": 79.2,
+      "files": 29
+    },
+    "apps/composite-provider": {
+      "lines": 91.2,
+      "files": 12
+    },
+    "apps/device-sim": {
+      "lines": 92.5,
+      "files": 3
+    },
+    "apps/e2e": {
+      "lines": 91.3,
+      "files": 23
+    },
+    "apps/rental-mcp": {
+      "lines": 88.8,
+      "files": 48
+    },
+    "apps/rental-server": {
+      "lines": 91.6,
+      "files": 17
+    },
+    "packages/rental-domain": {
+      "lines": 96.6,
+      "files": 4
+    }
+  }
+}
