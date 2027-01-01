@@ -93,7 +93,9 @@ job); speeding up the slowest suites would.
   (`.github/workflows/deploy.yml`, owner decision 2027-01): manual `workflow_dispatch` only, every run waits for
   the owner's approval in the `production` environment, and `CLOUDFLARE_API_TOKEN` / `CLOUDFLARE_ACCOUNT_ID`
   exist only as secrets of that environment. It deploys `payg-staging` only and never runs `wrangler secret`.
-  Setup, trigger, approval and rollback: `cf6w-workers-deploy.md` §5.3.
+  Its smoke step is advisory (the WAF answers GitHub runner IPs with 403; owner decision 2027-01-01: keep the
+  WAF); only the preflight and `wrangler deploy` fail the run. After each deploy, run the authoritative smoke
+  check from Orca. Setup, trigger, approval, smoke check and rollback: `cf6w-workers-deploy.md` §5.3.
 - Check `wrangler secret list` shows only the two names after any deploy.
 - TestNet keystores (Gate E1, not authorized) are out of scope here; see `testnet-live-procedure.md`.
 
@@ -154,7 +156,8 @@ job); speeding up the slowest suites would.
   `Deploy payg-staging` writes both (and the bundle sha256) to its job summary.
 - Rollback is always done by the owner locally; the Actions workflow only deploys forward.
 - After any rollback or redeploy: verify as in O-8 (`cf6w-workers-deploy.md` §5) and that only the two secret
-  names exist.
+  names exist. After an Actions deploy, the authoritative smoke check is the one run from Orca
+  (`cf6w-workers-deploy.md` §5.3), not the runner's advisory step.
 
 ## 7. Open questions for the owner
 

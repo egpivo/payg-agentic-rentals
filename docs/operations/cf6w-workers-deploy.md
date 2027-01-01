@@ -382,11 +382,29 @@ on push) and every run waits for the owner's approval in the `production` enviro
 **What a run does, in order:** check out the `ref` input (default `main`); Node `22.x` as in `ci.yml`;
 `npm ci`; `npm run -s payg:cf-preflight`, failing unless its JSON says `"ok":true` with `"refusals":[]`, and
 printing the bundle sha256; `npx --yes wrangler@4.177.0 deploy --config apps/cloudflare/wrangler/staging/wrangler.jsonc`
-with the two Cloudflare secrets as env **on that step only**; a smoke check of `https://payg.egpivo.dev`
-(`/` 200, `/pitch` 200, `/api/rentals` 200 with `"mode":"MOCK"`, `/mcp` 404, `POST /` 403 or 405, each retried
-for up to a minute while the new version propagates); a job summary with the git SHA, the bundle sha256 and the
-new Worker version id. `permissions: contents: read`; one run at a time (`concurrency: deploy-payg-staging`,
-a queued run waits, a running one is never cancelled).
+with the two Cloudflare secrets as env **on that step only**; an **advisory** smoke check of
+`https://payg.egpivo.dev` (`/` 200, `/pitch` 200, `/api/rentals` 200 with `"mode":"MOCK"`, `/mcp` 404, `POST /`
+403 or 405, each retried for up to a minute while the new version propagates, except an unexpected 403); a job
+summary with the git SHA, the bundle sha256, the new Worker version id and the advisory smoke result.
+Only the preflight and `wrangler deploy` can fail the run. `permissions: contents: read`; one run at a time
+(`concurrency: deploy-payg-staging`, a queued run waits, a running one is never cancelled).
+
+**Smoke check: advisory on the runner, authoritative from Orca.** The zone's WAF / bot protection answers
+requests from GitHub's data-center IPs with 403 (first run, 53137288864: deploy succeeded, every smoke request
+got 403). By owner decision (2027-01-01) the WAF stays as it is, and the runner's smoke step only emits
+`::warning::` annotations and always exits 0; the job summary says so. The **authoritative smoke check runs from
+Orca after each deploy**, with the same five expectations:
+
+```bash
+H=https://payg.egpivo.dev
+curl -s -o /dev/null -w '%{http_code}\n' $H/                      # 200
+curl -s -o /dev/null -w '%{http_code}\n' $H/pitch                 # 200
+curl -s $H/api/rentals | grep -o '"mode":"MOCK"'                  # "mode":"MOCK" (status 200)
+curl -s -o /dev/null -w '%{http_code}\n' $H/mcp                   # 404
+curl -s -o /dev/null -w '%{http_code}\n' -X POST $H/              # 403 or 405
+```
+
+If that check fails, roll back (below) and report it; a green Actions run alone does not prove the site is up.
 
 **What it never does:** no DNS, Access or WAF change, no `wrangler secret` (the Worker secrets
 `INTROSPECT_MASTER` and `COMPOSITE_SEAL_SECRET` stay as the owner set them in O-7), no other Worker, no
@@ -433,8 +451,9 @@ or the e-mail/notification GitHub sends), click **Review deployments**, tick `pr
 comment, then **Approve and deploy** (or **Reject**). From the CLI:
 `gh run view <run-id> --web`. An unapproved run times out after 30 days and deploys nothing.
 
-After it finishes, the run's summary shows the git SHA, the bundle sha256 and the Worker version id. Record
-them with the other deployed versions (ops-checklist §6).
+After it finishes, the run's summary shows the git SHA, the bundle sha256, the Worker version id and the
+advisory smoke result. Record them with the other deployed versions (ops-checklist §6), then run the
+authoritative smoke check from Orca (above).
 
 ### Roll back (owner, locally)
 
