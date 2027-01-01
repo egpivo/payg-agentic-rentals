@@ -46,7 +46,7 @@ cycle, which could not be deployed script by script into an empty account.
 |---|---|---|
 | `/`, `/index.html`, `/app.js`, `/present.js`, `/app.css` | GET | the unchanged dashboard files (fixed allow-list) |
 | `/` (landing), `/landing.css`, `/dashboard`, `/evidence` (302) | GET | Task 016 landing page, dashboard and evidence redirect |
-| `/pitch`, `/payg-pitch-deck.pdf`, `/slide-1.png` … `/slide-7.png` | GET | pitch page, the deck PDF (`Content-Disposition: attachment`) and its slide images, rendered from `docs/submission/deck/` |
+| `/pitch`, `/pitch.js`, `/pitch.css`, `/payg-pitch-deck.pdf`, `/slide-1.png` … `/slide-7.png` | GET | interactive pitch deck (HTML slides; vanilla ES module and stylesheet from self), the deck PDF (`Content-Disposition: attachment`) and its slide images, rendered from `docs/submission/deck/` |
 | `/favicon.ico`, `/favicon-16.png`, `/favicon-32.png`, `/apple-touch-icon.png`, `/icon-512.png`, `/og-image.png` | GET | brand icons and the 1200x630 Open Graph image |
 | `/api/rentals`, `/api/policy`, `/api/rentals/:id/{composition,payments}` | GET | `PAYG_DEMO_DATA=1` (the reviewed config): the MOCK demo renter's data, same envelope and shapes as the MCP dashboard (`{"ok":true,"mode":"MOCK","data":...}`). `PAYG_DEMO_DATA` unset or `0`: 200 `{"ok":false,"mode":"MOCK","code":"RENTER_NOT_FOUND",...}` |
 | `/healthz` | GET | each primitive's and composite's catalogue through the router (probe tenant) + mock facilitator; 200 `ok:true` or 503 |

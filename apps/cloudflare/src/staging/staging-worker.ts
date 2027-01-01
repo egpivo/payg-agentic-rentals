@@ -19,7 +19,7 @@
 //     skipped, for owner-approved public viewing once the owner removes Access
 //     (docs/operations/cf6w-workers-deploy.md "Public read-only mode"). Every other check below stays.
 //   - The dashboard's static files (Workers Static Assets, run_worker_first, fixed allow-list), the
-//     landing page at /, the pitch page at /pitch with its slide images and PDF, and the brand icons.
+//     landing page at /, the interactive pitch deck at /pitch (pitch.js, pitch.css) with its slide images and PDF, and the brand icons.
 //   - `/api/*`: the dashboard's GET routes. The remote MCP (payg-mcp, RenterDO, OAuth) is not part of
 //     this deployment. With PAYG_DEMO_DATA=1 (MOCK only) they are answered by the MOCK demo renter
 //     (demo-seed.ts: DemoRenterDO, seeded lazily by its own alarm on the first read, through the
@@ -76,6 +76,8 @@ const STATIC: Record<string, { file: string; type: string; disposition?: string 
     Array.from({ length: PITCH_SLIDE_COUNT }, (_, i) => [`/slide-${i + 1}.png`, { file: `/slide-${i + 1}.png`, type: "image/png" }]),
   ),
   "/landing.css": { file: "/landing.css", type: "text/css; charset=utf-8" },
+  "/pitch.css": { file: "/pitch.css", type: "text/css; charset=utf-8" },
+  "/pitch.js": { file: "/pitch.js", type: "text/javascript; charset=utf-8" },
   "/dashboard": { file: "/index.html", type: "text/html; charset=utf-8" },
   "/index.html": { file: "/index.html", type: "text/html; charset=utf-8" },
   "/app.js": { file: "/app.js", type: "text/javascript; charset=utf-8" },

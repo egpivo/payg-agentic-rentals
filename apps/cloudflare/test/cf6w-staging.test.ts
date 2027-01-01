@@ -724,7 +724,7 @@ describe("Favicon: the PAYG logo icons (public read-only mode)", () => {
   });
 });
 
-describe("Pitch deck: /pitch, /payg-pitch-deck.pdf and the slide images (public read-only mode)", () => {
+describe("Pitch deck: the interactive /pitch, /payg-pitch-deck.pdf and the slide images (public read-only mode)", () => {
   let s: Awaited<ReturnType<typeof startStaging>>;
   before(async () => {
     s = await startStaging();
@@ -733,21 +733,75 @@ describe("Pitch deck: /pitch, /payg-pitch-deck.pdf and the slide images (public 
   const PITCH = join(import.meta.dirname, "../src/staging/pitch");
   const SLIDES = Array.from({ length: PITCH_SLIDE_COUNT }, (_, i) => `/slide-${i + 1}.png`);
 
-  test("/pitch: 200 HTML page with every slide, the PDF download and the MOCK disclosure; static, no scripts", async () => {
+  test("/pitch: 200 HTML deck with 7 HTML slides (text, not images), the PDF download and the MOCK disclosure", async () => {
     assert.equal(PITCH_SLIDE_COUNT, 7);
     const r = await s.fetch("/pitch");
     assert.equal(r.status, 200);
     assert.match(r.headers.get("content-type") ?? "", /^text\/html/);
-    assert.match(r.headers.get("content-security-policy") ?? "", /default-src 'none'/);
+    assert.match(r.headers.get("content-security-policy") ?? "", /default-src 'none'; script-src 'self'; style-src 'self'/);
     assert.equal(r.headers.get("x-frame-options"), "DENY");
     const html = await r.text();
-    for (const p of SLIDES) assert.ok(html.includes(`<img src="${p}"`), p);
+    const slides = [...html.matchAll(/<section class="slide[^"]*" id="slide-(\d+)"/g)].map((m) => Number(m[1]));
+    assert.deepEqual(slides, [1, 2, 3, 4, 5, 6, 7]);
+    for (let i = 1; i <= PITCH_SLIDE_COUNT; i++) assert.match(html, new RegExp(`aria-label="${i} of 7: `), `slide ${i}`);
+    assert.doesNotMatch(html, /<img src="\/slide-\d\.png"/, "the slides are HTML, not the PNG renders");
+    assert.ok((html.match(/<svg\b/g) ?? []).length >= 4, "SVG diagrams");
     assert.match(html, /href="\/payg-pitch-deck\.pdf" download/);
     assert.match(html, /data-testid="disclosure"/);
     assert.match(html, /MOCK settlement/);
     assert.match(html, /Solana integration is planned, not started/);
-    assert.doesNotMatch(html, /<script|<iframe|<object|<embed/i, "static page: no scripts or embeds");
+    assert.match(html, /aria-live="polite"/);
+    // CSP: one module script from self, nothing inline.
+    assert.deepEqual(
+      [...html.matchAll(/<script\b[^>]*>/g)].map((m) => m[0]),
+      ['<script type="module" src="/pitch.js">'],
+    );
+    assert.match(html, /<link rel="stylesheet" href="\/pitch\.css" \/>/);
+    assert.doesNotMatch(html, /<style\b|\sstyle\s*=|\son[a-z]+\s*=/i, "no inline style or handler");
+    assert.doesNotMatch(html, /<iframe|<object|<embed/i);
     assert.doesNotMatch(html, /<form|<input|wallet-connect|\/mcp/i);
+  });
+
+  test("/pitch keeps the deck's facts and citations (same claims as the PDF)", async () => {
+    const html = (await (await s.fetch("/pitch")).text()).replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
+    for (const fact of [
+      "Renting is a lifecycle, not a payment.",
+      "Prototype, December 2026",
+      "We have not surveyed the whole market.",
+      "A second renter gets OCCUPIED before any payment is requested.",
+      "6 providers, 2 composite.",
+      "11 tools: 7 read, 4 lifecycle",
+      "runs a MOCK-only port on Cloudflare Workers and Durable Objects: GET only, no agent endpoint.",
+      "Algorand TestNet · real TestNet USDC",
+      "2026-12-26 (PR #45)",
+      "5EZLVJU5ZGNXSWNWPM276ETQ2LTLRXBRXT4SUIQIIKHKVKQX7LWQ",
+      "0.05 TestNet USDC , round 70587431",
+      "1,028",
+      "Engineering evidence, not adoption.",
+      "The six-provider demo campaign uses MOCK settlement.",
+      "nothing on MainNet; no users, customers or revenue.",
+      'McKinsey, "The agentic commerce opportunity", October 2025',
+      'Gartner, "Top Predictions for IT Organizations and Users in 2026 and Beyond", press release, 21 October 2025',
+      "Linux Foundation press release, 14 July 2026 (announced by Coinbase and Cloudflare, 23 September 2025)",
+      "We have not sized this segment.",
+      "Planned · not started",
+      "No Solana code and no Devnet deployment exist yet.",
+    ])
+      assert.ok(html.includes(fact), fact);
+  });
+
+  test("/pitch.js and /pitch.css: served from self with the security headers; the script makes no request", async () => {
+    const js = await s.fetch("/pitch.js");
+    assert.equal(js.status, 200);
+    assert.equal(js.headers.get("content-type"), "text/javascript; charset=utf-8");
+    assert.equal(js.headers.get("x-content-type-options"), "nosniff");
+    const src = await js.text();
+    assert.deepEqual(src, readFileSync(join(import.meta.dirname, "../src/staging/landing/pitch.js"), "utf8"));
+    assert.doesNotMatch(src, /\b(fetch|XMLHttpRequest|WebSocket|EventSource|eval)\s*\(|\bimport\s*\(|innerHTML/);
+    const css = await s.fetch("/pitch.css");
+    assert.equal(css.status, 200);
+    assert.equal(css.headers.get("content-type"), "text/css; charset=utf-8");
+    assert.doesNotMatch(await css.text(), /url\(|@import/, "no external or data: resources (img-src 'self')");
   });
 
   test("/payg-pitch-deck.pdf: the committed 7-page PDF as an attachment, with the security headers", async () => {
@@ -789,10 +843,19 @@ describe("Pitch deck: /pitch, /payg-pitch-deck.pdf and the slide images (public 
     assert.ok(codes().some((c) => c.includes("payg-pitch-deck.pdf: not a PDF")));
     writeFileSync(join(assetsDir, "payg-pitch-deck.pdf"), "%PDF-1.4 /Type /Page");
     assert.ok(codes().some((c) => c.includes("expected 7 pages")));
+    const pitch = readFileSync(join(assetsDir, "pitch.html"), "utf8");
+    writeFileSync(join(assetsDir, "pitch.html"), pitch.replace("</body>", "<script>alert(1)</script></body>"));
+    assert.ok(codes().some((c) => c.includes("pitch.html: script not loaded from self")));
+    writeFileSync(join(assetsDir, "pitch.html"), pitch.replace('<section class="slide"', '<section style="color:red" class="slide"'));
+    assert.ok(codes().some((c) => c.includes("pitch.html: inline style or event handler")));
+    writeFileSync(join(assetsDir, "pitch.html"), pitch.replace(/<section class="slide" id="slide-7"[\s\S]*?<\/section>/, ""));
+    assert.ok(codes().some((c) => c.includes("pitch.html: expected 7 slides")));
+    writeFileSync(join(assetsDir, "pitch.js"), 'fetch("/api/state");');
+    assert.ok(codes().some((c) => c.includes("pitch.js: makes a request or evaluates code")));
   });
 
   test("pitch routes keep every rule: GET only, Host and Origin 403, no other paths", async () => {
-    for (const p of ["/pitch", "/payg-pitch-deck.pdf", "/slide-1.png", "/og-image.png", "/favicon-16.png"]) {
+    for (const p of ["/pitch", "/pitch.js", "/pitch.css", "/payg-pitch-deck.pdf", "/slide-1.png", "/og-image.png", "/favicon-16.png"]) {
       const r = await s.fetch(p, { method: "POST", body: "{}" });
       assert.equal(r.status, 405, p);
       assert.equal(r.headers.get("allow"), "GET", p);
@@ -804,7 +867,7 @@ describe("Pitch deck: /pitch, /payg-pitch-deck.pdf and the slide images (public 
     const h = await s.mf.dispatchFetch("https://evil.example/pitch");
     assert.equal(h.status, 403);
     assert.equal(((await h.json()) as any).code, "FORBIDDEN_HOST");
-    for (const p of ["/pitch/", "/pitch.html", "/slide-0.png", "/slide-8.png", "/deck.html", "/mcp"]) {
+    for (const p of ["/pitch/", "/pitch.html", "/pitch.ts", "/pitch.js.map", "/slide-0.png", "/slide-8.png", "/deck.html", "/mcp"]) {
       const r = await s.fetch(p);
       assert.equal(r.status, 404, p);
       await r.arrayBuffer();
