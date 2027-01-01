@@ -36,10 +36,46 @@ jobs:
       # Task 011 Phase 1B (B6): headless Chromium for the dashboard rendering test (loopback only at runtime).
       - run: npx playwright install --with-deps chromium
         timeout-minutes: 5
-      - run: npm test
+      # Same tests as `npm test`, with Node's built-in V8 coverage (no extra dependency, no external service).
+      - run: npm run test:coverage
         timeout-minutes: 12
+      - name: Coverage summary (job summary + badge JSON)
+        run: npm run coverage:summary
+      - uses: actions/upload-artifact@v4
+        with:
+          name: coverage
+          path: coverage/
+          retention-days: 14
       - run: npm audit --audit-level=high
       - name: Whitespace check (git diff --check)
         run: |
           base=$(git merge-base origin/main HEAD 2>/dev/null || git rev-list --max-parents=0 HEAD)
           git diff --check "$base" HEAD
+  # Publishes the coverage badge JSON (shields.io endpoint format) to the `badges` branch, main only.
+  # Uses the workflow's own GITHUB_TOKEN: no Codecov/Coveralls account or secret.
+  coverage-badge:
+    needs: check
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: coverage
+          path: coverage
+      - name: Push coverage.json to the badges branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          git init -q badges && cd badges
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          cp ../coverage/badge.json coverage.json
+          cp ../coverage/coverage-summary.json coverage-summary.json
+          git checkout -q -b badges
+          git add coverage.json coverage-summary.json
+          git commit -q -m "coverage badge for ${GITHUB_SHA}"
+          git push -q --force "https://x-access-token:${GH_TOKEN}@github.com/${REPO}.git" badges

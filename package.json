@@ -15,6 +15,8 @@
     "format": "biome format --write .",
     "build": "tsc -p tsconfig.build.json",
     "test": "node --no-warnings=ExperimentalWarning --import tsx --test --test-concurrency=1 --test-timeout=120000 \"packages/*/test/**/*.test.ts\" \"apps/*/test/**/*.test.ts\"",
+    "test:coverage": "mkdir -p coverage && node --no-warnings=ExperimentalWarning --enable-source-maps --import tsx --test --experimental-test-coverage --test-coverage-include=\"packages/*/src/**\" --test-coverage-include=\"apps/*/src/**\" --test-reporter=spec --test-reporter-destination=stdout --test-reporter=lcov --test-reporter-destination=coverage/lcov.info --test-concurrency=1 --test-timeout=120000 \"packages/*/test/**/*.test.ts\" \"apps/*/test/**/*.test.ts\"",
+    "coverage:summary": "node --no-warnings=ExperimentalWarning --import tsx scripts/coverage-summary.ts coverage/lcov.info",
     "start:server": "node --no-warnings=ExperimentalWarning --import tsx apps/rental-server/src/main.ts",
     "start:device": "node --no-warnings=ExperimentalWarning --import tsx apps/device-sim/src/main.ts",
     "start:mcp": "node --no-warnings=ExperimentalWarning --import tsx apps/rental-mcp/src/main.ts",
