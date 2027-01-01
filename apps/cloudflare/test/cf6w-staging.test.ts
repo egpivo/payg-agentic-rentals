@@ -596,6 +596,8 @@ describe("Task 016: landing page at /, dashboard at /dashboard, /evidence redire
     assert.match(html, /MOCK settlement/);
     assert.match(html, /href="\/dashboard"/);
     assert.match(html, /href="\/evidence"/);
+    assert.match(html, /href="https:\/\/www\.youtube\.com\/watch\?v=whQJi_HeD0A"/, "main demo video");
+    assert.match(html, /href="https:\/\/youtu\.be\/H5p2Bp3wejw">Race Update 01 — /, "Race Update 01 link");
     assert.doesNotMatch(html, /<script/i, "static page: no scripts");
     assert.doesNotMatch(html, /<form|<input|wallet-connect|\/mcp/i, "no forms, wallets or agent endpoint");
   });
