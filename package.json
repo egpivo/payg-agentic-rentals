@@ -52,5 +52,10 @@
   },
   "dependencies": {
     "@cloudflare/workers-oauth-provider": "1.5.0"
+  },
+  "overrides": {
+    "miniflare": {
+      "ws": "8.23.4"
+    }
   }
 }
