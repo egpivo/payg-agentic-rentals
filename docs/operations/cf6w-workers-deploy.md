@@ -373,6 +373,84 @@ O-5): the site is owner-only again on the next request. Then, if wanted, a revie
 `PAYG_PUBLIC_READONLY` to `"0"` in `staging-layout.ts` (regenerate the config) and the §5.1 preflight +
 deploy, so the Worker requires the Access headers again as well.
 
+## 5.3 Deploy from GitHub Actions (`Deploy payg-staging`, owner-approved)
+
+[`.github/workflows/deploy.yml`](../../.github/workflows/deploy.yml) runs the same steps as §5.1 on a GitHub
+runner, so the owner can deploy without a local checkout. It is **manual only** (`workflow_dispatch`, no deploy
+on push) and every run waits for the owner's approval in the `production` environment.
+
+**What a run does, in order:** check out the `ref` input (default `main`); Node `22.x` as in `ci.yml`;
+`npm ci`; `npm run -s payg:cf-preflight`, failing unless its JSON says `"ok":true` with `"refusals":[]`, and
+printing the bundle sha256; `npx --yes wrangler@4.177.0 deploy --config apps/cloudflare/wrangler/staging/wrangler.jsonc`
+with the two Cloudflare secrets as env **on that step only**; a smoke check of `https://payg.egpivo.dev`
+(`/` 200, `/pitch` 200, `/api/rentals` 200 with `"mode":"MOCK"`, `/mcp` 404, `POST /` 403 or 405, each retried
+for up to a minute while the new version propagates); a job summary with the git SHA, the bundle sha256 and the
+new Worker version id. `permissions: contents: read`; one run at a time (`concurrency: deploy-payg-staging`,
+a queued run waits, a running one is never cancelled).
+
+**What it never does:** no DNS, Access or WAF change, no `wrangler secret` (the Worker secrets
+`INTROSPECT_MASTER` and `COMPOSITE_SEAL_SECRET` stay as the owner set them in O-7), no other Worker, no
+payment-core change. It deploys only `payg-staging`, in MOCK mode, and only what the preflight passed (the
+preflight refuses a non-MOCK config). It never prints the token or the account ID (both are GitHub secrets,
+so the runner masks them in logs).
+
+### One-time setup (owner)
+
+1. **Scoped API token** (Cloudflare dashboard → My Profile → API Tokens → Create Token → template **Edit
+   Cloudflare Workers**):
+   - Account Resources: **Include → the `egpivo@gmail.com` account** only;
+   - Zone Resources: **Include → Specific zone → `egpivo.dev`** only (not "All zones");
+   - optionally remove the template's permissions this Worker does not use (Workers KV Storage, Workers R2
+     Storage, Workers Tail); keep Workers Scripts: Edit and Workers Routes: Edit;
+   - set an **expiry date** (ops-checklist §1), no other token is needed. Copy the value once; it is not shown again.
+2. **Account ID:** dashboard → Workers & Pages → right-hand column "Account ID".
+3. **Create the environment** (GitHub → repository Settings → Environments → New environment →
+   `production`):
+   - **Required reviewers:** add yourself (`egpivo`); tick "Prevent self-review" only if another reviewer exists
+     (otherwise you could not approve your own runs);
+   - Deployment branches and tags: **Selected branches and tags → `main`** (recommended, so only the workflow
+     file on `main` can use the secrets);
+   - **Environment secrets:** `CLOUDFLARE_API_TOKEN` (the token from step 1) and `CLOUDFLARE_ACCOUNT_ID`.
+     Put them in the environment, **not** as repository secrets, so no other workflow can read them.
+
+Until the environment has both secrets the deploy step fails at once with a clear error; nothing is deployed.
+
+### Trigger
+
+```bash
+gh workflow run "Deploy payg-staging" --ref main                 # deploys main
+gh workflow run "Deploy payg-staging" --ref main -f ref=<sha>    # deploys another commit/tag with the workflow from main
+gh run list --workflow "Deploy payg-staging" --limit 3
+```
+
+Or Actions → **Deploy payg-staging** → Run workflow. `--ref main` picks the workflow file (and, with the branch
+rule above, is required for the environment); the `ref` input picks the code that is built and deployed.
+
+### Approve
+
+The run stops at "Waiting for review" before any step runs (no checkout, no secret). Open it (Actions → the run,
+or the e-mail/notification GitHub sends), click **Review deployments**, tick `production`, optionally add a
+comment, then **Approve and deploy** (or **Reject**). From the CLI:
+`gh run view <run-id> --web`. An unapproved run times out after 30 days and deploys nothing.
+
+After it finishes, the run's summary shows the git SHA, the bundle sha256 and the Worker version id. Record
+them with the other deployed versions (ops-checklist §6).
+
+### Roll back (owner, locally)
+
+The workflow never rolls back. On the owner's machine, logged in as in O-2 (or with the scoped token in the
+shell):
+
+```bash
+W="npx --yes wrangler@4.177.0"; CFG=apps/cloudflare/wrangler/staging/wrangler.jsonc
+$W deployments list --config "$CFG"                          # find the previous good version id
+$W rollback <version-id> --config "$CFG" --message "rollback: <reason>"
+```
+
+The same limits as §6 apply (a rollback does not undo DO migrations or secrets). To stop deploys from Actions
+altogether: delete the two environment secrets or revoke the token (ops-checklist §1); the running Worker is
+not affected.
+
 ## 6. Rollback, switch-off and delete
 
 - **Roll back code:** `$W deployments list --config "$CFG"`, then
