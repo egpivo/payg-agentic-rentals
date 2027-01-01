@@ -99,18 +99,24 @@ jobs:
           echo "Worker version id: $version"
           echo "version_id=$version" >> "$GITHUB_OUTPUT"
 
-      - name: Smoke check https://payg.egpivo.dev
+      - name: Smoke check https://payg.egpivo.dev (advisory)
+        id: smoke
+        # Advisory only (owner decision 2027-01-01): the zone's WAF / bot protection answers requests from GitHub's
+        # data-center IPs with 403, so this step never fails the run. The authoritative smoke check runs from Orca
+        # after each deploy (docs/operations/cf6w-workers-deploy.md §5.3). Preflight and wrangler deploy stay fatal.
         run: |
-          # Retries cover the few seconds a new version takes to reach every edge location.
+          # Retries cover the few seconds a new version takes to reach every edge location. A 403 where 403 is not
+          # expected is the WAF refusing the runner: no retry, it will not change.
           check() { # name, expected status regex, curl args...
             local name=$1 want=$2; shift 2
             local got=""
             for _ in 1 2 3 4 5 6; do
               got=$(curl -sS -o "$RUNNER_TEMP/body" -w '%{http_code}' --max-time 20 "$@" || echo "000")
               if printf '%s' "$got" | grep -qE "^($want)$"; then echo "ok   $name -> $got"; return 0; fi
+              [ "$got" = "403" ] && break
               sleep 10
             done
-            echo "::error::$name: expected $want, got $got"
+            echo "::warning::smoke (advisory) $name: expected $want, got $got"
             return 1
           }
           fail=0
@@ -118,11 +124,14 @@ jobs:
           check "GET /pitch" 200 "$SITE/pitch" || fail=1
           if check "GET /api/rentals" 200 "$SITE/api/rentals"; then
             if grep -q '"mode":"MOCK"' "$RUNNER_TEMP/body"; then echo 'ok   /api/rentals has "mode":"MOCK"'
-            else echo '::error::/api/rentals does not contain "mode":"MOCK"'; fail=1; fi
+            else echo '::warning::smoke (advisory) /api/rentals does not contain "mode":"MOCK"'; fail=1; fi
           else fail=1; fi
           check "GET /mcp" 404 "$SITE/mcp" || fail=1
           check "POST /" "403|405" -X POST "$SITE/" || fail=1
-          exit $fail
+          if [ "$fail" -eq 0 ]; then result=passed; else result=failed; fi
+          echo "result=$result" >> "$GITHUB_OUTPUT"
+          echo "Advisory smoke check $result (never fails the run; the authoritative check runs from Orca)."
+          exit 0
 
       - name: Job summary
         if: always()
@@ -131,6 +140,7 @@ jobs:
           VERSION_ID: ${{ steps.deploy.outputs.version_id }}
           INPUT_REF: ${{ inputs.ref }}
           DEPLOY_OUTCOME: ${{ steps.deploy.outcome }}
+          SMOKE_RESULT: ${{ steps.smoke.outputs.result || 'not run' }}
         run: |
           {
             echo "## Deploy payg-staging"
@@ -142,6 +152,11 @@ jobs:
             echo "| Bundle sha256 | \`${BUNDLE_SHA256:-n/a}\` |"
             echo "| Worker version id | \`${VERSION_ID:-n/a}\` |"
             echo "| Deploy step | $DEPLOY_OUTCOME |"
+            echo "| Smoke check from runner (advisory) | $SMOKE_RESULT |"
+            echo ""
+            echo "The runner smoke check is **advisory**: Cloudflare's WAF / bot protection often answers GitHub's"
+            echo "data-center IPs with 403, so it never fails this run. The **authoritative smoke check runs from Orca**"
+            echo "after each deploy (\`cf6w-workers-deploy.md\` §5.3)."
             echo ""
             echo "Rollback (owner, locally): \`npx --yes wrangler@4.177.0 rollback <previous-version-id> --config $CFG\`"
           } >> "$GITHUB_STEP_SUMMARY"
