@@ -60,7 +60,7 @@ export const DASHBOARD_PUBLIC_DIR = join(RENTAL_MCP_SRC, "dashboard", "public");
 export const DASHBOARD_ASSET_FILES = ["index.html", "app.js", "present.js", "app.css"] as const;
 /** Task 016: the product landing page, served only by payg-staging (at `/`). */
 export const LANDING_DIR = join(REPO_ROOT, "apps", "cloudflare", "src", "staging", "landing");
-export const LANDING_ASSET_FILES = ["landing.html", "landing.css", "pitch.html"] as const;
+export const LANDING_ASSET_FILES = ["landing.html", "landing.css", "pitch.html", "pitch.css", "pitch.js"] as const;
 /** The pitch deck (PDF and slide images), served only by payg-staging (staging/pitch-assets.ts). */
 export const PITCH_DIR = join(REPO_ROOT, "apps", "cloudflare", "src", "staging", "pitch");
 

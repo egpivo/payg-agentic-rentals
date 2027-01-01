@@ -25,8 +25,10 @@
     <meta name="twitter:description" content="Seven slides: problem, solution, architecture, progress, market, founder and roadmap. Prototype; the public demo is MOCK." />
     <meta name="twitter:image" content="https://payg.egpivo.dev/og-image.png" />
     <link rel="stylesheet" href="/landing.css" />
+    <link rel="stylesheet" href="/pitch.css" />
+    <script type="module" src="/pitch.js"></script>
   </head>
-  <body>
+  <body class="pitch">
     <header class="bar">
       <a class="home" href="/"><span class="logo">PAYG</span><span class="name">Agentic Rentals</span></a>
       <span class="spacer"></span>
@@ -42,9 +44,11 @@
     </header>
 
     <main>
-      <section class="hero short" data-testid="pitch-hero">
-        <h1>Pitch deck</h1>
-        <p class="sub">Seven slides on PAYG Agentic Rentals. The same slides as the PDF; every claim is backed by the evidence map.</p>
+      <section class="pitch-head" data-testid="pitch-hero">
+        <div>
+          <h1>Pitch deck</h1>
+          <p class="sub">Seven slides on PAYG Agentic Rentals, the same as the PDF. Every claim is backed by the evidence map.</p>
+        </div>
         <div class="actions">
           <a class="btn primary" href="/payg-pitch-deck.pdf" download data-testid="pitch-download">Download PDF</a>
           <a class="btn" href="https://www.youtube.com/watch?v=whQJi_HeD0A">Watch the demo</a>
@@ -52,15 +56,218 @@
         </div>
       </section>
 
-      <ol class="slides" data-testid="slides">
-        <li><img src="/slide-1.png" width="1280" height="720" loading="lazy" alt="Slide 1, cover: PAYG Agentic Rentals. Resource rental infrastructure that enables AI agents to autonomously reserve, authorize, use, and release paid services with verifiable payment workflows. Renting is a lifecycle, not a payment. Prototype, December 2026." /></li>
-        <li><img src="/slide-2.png" width="1280" height="720" loading="lazy" alt="Slide 2, problem: autonomous agents need controlled resource consumption and payment workflows. x402 pays for one request, but rented resources raise four questions: is it mine before I pay, what did I actually get, did everything get given back, did I pay twice." /></li>
-        <li><img src="/slide-3.png" width="1280" height="720" loading="lazy" alt="Slide 3, solution: reserve, pay, activate, use, release. If the agent never pays, the hold expires. Composite rentals: a package is just another provider; the demo campaign uses 6 providers, 2 composite, tested to depth two. Failure-aware: UNKNOWN, STALE or PARTIAL, never a false ACTIVE; a crash never pays twice." /></li>
-        <li><img src="/slide-4.png" width="1280" height="720" loading="lazy" alt="Slide 4, architecture: AI agent, then the PAYG MCP server over MCP (11 tools, spending policy, GuardedSigner, payment journal), then PAYG providers over x402 (POST /rentals/:id/activate answers HTTP 402; composite providers), then the payment provider (x402 facilitator: MOCK in demos, GoPlausible on Algorand TestNet). This site is a MOCK-only Cloudflare Workers port." /></li>
-        <li><img src="/slide-5.png" width="1280" height="720" loading="lazy" alt="Slide 5, existing progress: one full rental through the PAYG MCP tools on Algorand TestNet on 2026-12-26, 0.05 TestNet USDC, transaction 5EZLVJU5ZGNXSWNWPM276ETQ2LTLRXBRXT4SUIQIIKHKVKQX7LWQ, PR 45. 1,028 automated tests passing. The public demo is MOCK. Not yet: simulated providers, MOCK-only recursive packages and refunds, no MainNet, no users, customers or revenue." /></li>
-        <li><img src="/slide-6.png" width="1280" height="720" loading="lazy" alt="Slide 6, market opportunity: McKinsey (October 2025) projects 3 to 5 trillion dollars of global agentic-commerce revenue by 2030; Gartner (21 October 2025) predicts 90 percent of B2B buying will be AI-agent intermediated by 2028, over 15 trillion dollars; the x402 Foundation launched under the Linux Foundation (14 July 2026). PAYG targets time-bound, exclusive and composed rentals; this segment is not sized." /></li>
-        <li><img src="/slide-7.png" width="1280" height="720" loading="lazy" alt="Slide 7, founder and roadmap: Wen-Ting (Joseph) Wang, machine learning engineer with a Ph.D. in Statistics, built PAYG solo. Roadmap, planned and not started: Solana integration during the Winter Challenge, with no Solana code or Devnet deployment yet; recursive packages on a test network; real providers; refund settlement." /></li>
-      </ol>
+      <div class="pitch-deck" id="deck" data-testid="deck" role="region" aria-roledescription="slide deck" aria-label="PAYG Agentic Rentals pitch deck">
+        <div class="stage" data-testid="stage">
+          <!-- 1 Cover -->
+          <section class="slide s-cover" id="slide-1" data-testid="slide" aria-roledescription="slide" aria-label="1 of 7: Cover">
+            <div class="cover">
+              <img class="cover-logo" src="/icon-512.png" width="512" height="512" alt="PAYG logo" />
+              <div>
+                <p class="kick">Pitch deck · Superteam Vietnam Winter Challenge</p>
+                <h2 class="title">PAYG Agentic Rentals</h2>
+                <p class="one">Resource rental infrastructure that enables AI agents to autonomously reserve, authorize, use, and release paid services with verifiable payment workflows.</p>
+                <p class="tl">Renting is a lifecycle, not a payment.</p>
+                <p class="meta">payg.egpivo.dev · github.com/egpivo/payg-agentic-rentals · Prototype, December 2026</p>
+              </div>
+            </div>
+          </section>
+
+          <!-- 2 Problem -->
+          <section class="slide" id="slide-2" data-testid="slide" aria-roledescription="slide" aria-label="2 of 7: Problem">
+            <p class="kick">Problem</p>
+            <h2>Autonomous agents need controlled resource consumption and payment workflows</h2>
+            <p class="lead">x402 lets an AI agent pay for one HTTP request. Much of what an agent needs is <b>rented for a period</b>: a device, a venue slot, a livestream slot, or a package of all of them. A payment alone leaves four questions open.</p>
+            <div class="g4">
+              <div class="panel"><h3><span class="qn" aria-hidden="true">1</span>Is it mine before I pay?</h3><p>Only one renter can hold an exclusive resource. A renter that loses the race must not be charged.</p></div>
+              <div class="panel"><h3><span class="qn" aria-hidden="true">2</span>What did I actually get?</h3><p>A package depends on several providers. If one fails, the agent must know which part. "Paid" is not "working".</p></div>
+              <div class="panel"><h3><span class="qn" aria-hidden="true">3</span>Did everything get given back?</h3><p>Every resource underneath must be released, and any refund owed recorded.</p></div>
+              <div class="panel"><h3><span class="qn" aria-hidden="true">4</span>Did I pay twice?</h3><p>A crash in the middle of a payment must not lead to a second payment.</p></div>
+            </div>
+            <p class="src">In the services we reviewed, this lifecycle is left to each provider's own application logic. We have not surveyed the whole market.</p>
+          </section>
+
+          <!-- 3 Solution -->
+          <section class="slide" id="slide-3" data-testid="slide" aria-roledescription="slide" aria-label="3 of 7: Solution">
+            <p class="kick">Solution</p>
+            <h2>One managed rental lifecycle, driven by the agent</h2>
+            <ol class="flow" aria-label="Rental lifecycle">
+              <li class="st"><b>Reserve</b><span>exclusive hold, before any money moves</span></li>
+              <li class="st"><svg class="ar" viewBox="0 0 24 12" aria-hidden="true" focusable="false"><path d="M1 6h20M16 1.5 22 6l-6 4.5" /></svg><b>Pay</b><span>authorized by the owner's policy, settled over x402</span></li>
+              <li class="st"><svg class="ar" viewBox="0 0 24 12" aria-hidden="true" focusable="false"><path d="M1 6h20M16 1.5 22 6l-6 4.5" /></svg><b>Activate</b><span>only after that exact quote is settled</span></li>
+              <li class="st"><svg class="ar" viewBox="0 0 24 12" aria-hidden="true" focusable="false"><path d="M1 6h20M16 1.5 22 6l-6 4.5" /></svg><b>Use</b><span>status observed, never assumed</span></li>
+              <li class="st"><svg class="ar" viewBox="0 0 24 12" aria-hidden="true" focusable="false"><path d="M1 6h20M16 1.5 22 6l-6 4.5" /></svg><b>Release</b><span>down the whole tree, every obligation closed</span></li>
+            </ol>
+            <p class="line">If the agent never pays, the hold expires and nothing is paid. A second renter gets <code>OCCUPIED</code> before any payment is requested.</p>
+            <div class="g2 sol">
+              <div class="panel tree-panel">
+                <div>
+                  <h3>Composite rentals: rentals of rentals</h3>
+                  <p>A package is just another provider: it rents its parts over the same protocol, pays them itself and tracks a release obligation for each. The demo media campaign rents an event package and an ads slot; the event package rents a venue, AV and a livestream slot. <b>6 providers, 2 composite.</b> Tested to depth two.</p>
+                </div>
+                <svg class="tree" viewBox="0 0 200 180" role="img" aria-labelledby="tree-title">
+                  <title id="tree-title">Demo media campaign tree: the media campaign (composite) rents an event package (composite) and an ads slot; the event package rents a venue, AV and a livestream slot.</title>
+                  <g class="tree-edges">
+                    <path d="M14 26 V166 H30 M14 46 H30" />
+                    <path d="M44 58 V136 H60 M44 76 H60 M44 106 H60" />
+                  </g>
+                  <g class="tree-node comp"><rect x="2" y="4" width="118" height="24" rx="5" /><text x="12" y="16">Media campaign</text></g>
+                  <g class="tree-node comp"><rect x="30" y="34" width="108" height="24" rx="5" /><text x="40" y="46">Event package</text></g>
+                  <g class="tree-node"><rect x="60" y="64" width="60" height="24" rx="5" /><text x="70" y="76">Venue</text></g>
+                  <g class="tree-node"><rect x="60" y="94" width="40" height="24" rx="5" /><text x="70" y="106">AV</text></g>
+                  <g class="tree-node"><rect x="60" y="124" width="118" height="24" rx="5" /><text x="70" y="136">Livestream slot</text></g>
+                  <g class="tree-node"><rect x="30" y="154" width="76" height="24" rx="5" /><text x="40" y="166">Ads slot</text></g>
+                </svg>
+              </div>
+              <div class="panel">
+                <h3>Failure-aware</h3>
+                <p>A provider outage shows as <b>UNKNOWN / STALE / PARTIAL</b>, never ACTIVE. A crash after signing recovers the <b>same</b> payment, never a second one. A component unavailable at reservation refuses the package before the customer pays.</p>
+              </div>
+            </div>
+          </section>
+
+          <!-- 4 Architecture -->
+          <section class="slide" id="slide-4" data-testid="slide" aria-roledescription="slide" aria-label="4 of 7: Architecture">
+            <p class="kick">Architecture</p>
+            <h2>Agent → MCP server → PAYG providers → payment provider</h2>
+            <div class="arch4">
+              <div class="node">
+                <h3>AI agent</h3>
+                <p>Claude Code or Codex with the <b>payg-rentals</b> plugin. Asks for rentals; never holds a key.</p>
+              </div>
+              <div class="edge"><span>MCP</span><svg viewBox="0 0 48 16" aria-hidden="true" focusable="false"><path d="M2 8 H44 M37 2 L45 8 L37 14" /></svg></div>
+              <div class="node hi">
+                <h3>PAYG MCP server</h3>
+                <ul class="dots">
+                  <li>11 tools: 7 read, 4 lifecycle</li>
+                  <li>Spending policy, deny by default</li>
+                  <li>GuardedSigner: the only payment path</li>
+                  <li>Payment journal: a crash never pays twice</li>
+                </ul>
+              </div>
+              <div class="edge"><span>x402</span><svg viewBox="0 0 48 16" aria-hidden="true" focusable="false"><path d="M2 8 H44 M37 2 L45 8 L37 14" /></svg></div>
+              <div class="node hi">
+                <h3>PAYG providers</h3>
+                <ul class="dots">
+                  <li>Rental server per provider: holds, quotes, access tokens, release</li>
+                  <li><code>POST /rentals/:id/activate</code> answers HTTP 402</li>
+                  <li>Composite providers rent their parts over the same protocol</li>
+                </ul>
+              </div>
+              <div class="edge"><span>settle</span><svg viewBox="0 0 48 16" aria-hidden="true" focusable="false"><path d="M2 8 H44 M37 2 L45 8 L37 14" /></svg></div>
+              <div class="node">
+                <h3>Payment provider</h3>
+                <p>x402 facilitator: local MOCK in demos; GoPlausible on <b>Algorand TestNet</b> (USDC, fees sponsored).</p>
+              </div>
+            </div>
+            <div class="g2 notes">
+              <div class="panel"><p><b>Read model.</b> A read-only dashboard reads the same state as the agent's tools.</p></div>
+              <div class="panel"><p><b>Public site.</b> payg.egpivo.dev runs a MOCK-only port on Cloudflare Workers and Durable Objects: GET only, no agent endpoint.</p></div>
+            </div>
+            <p class="src">Stack: TypeScript monorepo, Node ≥ 22.13, @x402/core + @x402/avm (exact scheme, USDC on Algorand).</p>
+          </section>
+
+          <!-- 5 Progress -->
+          <section class="slide" id="slide-5" data-testid="slide" aria-roledescription="slide" aria-label="5 of 7: Existing progress">
+            <p class="kick">Existing progress</p>
+            <h2>A working Algorand prototype</h2>
+            <div class="prog">
+              <div class="panel real">
+                <span class="tag real">Algorand TestNet · real TestNet USDC</span>
+                <h3>One full rental through the PAYG MCP tools</h3>
+                <p>reserve → policy check → pay → activate → use → release, 2026-12-26 (PR #45)</p>
+                <p class="txid">5EZLVJU5ZGNXSWNWPM276ETQ2LTLRXBRXT4SUIQIIKHKVKQX7LWQ</p>
+                <svg class="seq" viewBox="0 0 560 40" role="img" aria-labelledby="seq-title">
+                  <title id="seq-title">x402 on POST /rentals/:id/activate: 402, then PAYMENT-SIGNATURE, verify, settle, ACTIVE</title>
+                  <g class="seq-chip"><rect x="1" y="6" width="56" height="28" rx="5" /><text x="29" y="20">402</text></g>
+                  <g class="seq-chip"><rect x="81" y="6" width="176" height="28" rx="5" /><text x="169" y="20">PAYMENT-SIGNATURE</text></g>
+                  <g class="seq-chip"><rect x="281" y="6" width="72" height="28" rx="5" /><text x="317" y="20">verify</text></g>
+                  <g class="seq-chip"><rect x="377" y="6" width="72" height="28" rx="5" /><text x="413" y="20">settle</text></g>
+                  <g class="seq-chip ok"><rect x="473" y="6" width="84" height="28" rx="5" /><text x="515" y="20">ACTIVE</text></g>
+                  <g class="seq-arrows"><path d="M61 20 H75 M71 16 L77 20 L71 24" /><path d="M261 20 H275 M271 16 L277 20 L271 24" /><path d="M357 20 H371 M367 16 L373 20 L367 24" /><path d="M453 20 H467 M463 16 L469 20 L463 24" /></g>
+                </svg>
+                <table class="kv">
+                  <tr><th scope="row">Amount</th><td><b>0.05 TestNet USDC</b>, round 70587431</td></tr>
+                  <tr><th scope="row">Fees</th><td>sponsored by the facilitator; payer fee 0</td></tr>
+                  <tr><th scope="row">x402</th><td><code>POST /rentals/:id/activate</code>: 402, then <code>PAYMENT-SIGNATURE</code>, verify, settle, ACTIVE</td></tr>
+                </table>
+              </div>
+              <div class="prog-side">
+                <div class="panel"><p class="big">1,028</p><p>automated tests passing in <code>npm test</code> on 2026-12-31. Engineering evidence, not adoption.</p></div>
+                <div class="panel mockp">
+                  <p><span class="tag mock">MOCK</span> <b>Public demo</b> at <a href="/dashboard">payg.egpivo.dev/dashboard</a>, read-only, built-in MOCK demo renter.</p>
+                  <p class="small">The six-provider demo campaign uses MOCK settlement.</p>
+                </div>
+              </div>
+            </div>
+            <p class="notyet"><b>Not yet:</b> providers are simulated; recursive packages, recovery and refunds ran in MOCK only; refunds are recorded, never paid; nothing on MainNet; <b>no users, customers or revenue.</b></p>
+          </section>
+
+          <!-- 6 Market -->
+          <section class="slide" id="slide-6" data-testid="slide" aria-roledescription="slide" aria-label="6 of 7: Market opportunity">
+            <p class="kick">Market opportunity</p>
+            <h2>Agents are starting to pay. Rentals need more.</h2>
+            <div class="g2 market">
+              <div class="panel">
+                <p class="fig">$3–5 trillion</p>
+                <p>Global agentic-commerce revenue projected by 2030 (goods only; up to $1 trillion in US B2C retail). A forecast, not a measurement.</p>
+                <p class="src">McKinsey, "The agentic commerce opportunity", October 2025</p>
+              </div>
+              <div class="panel">
+                <p class="fig">90% · $15 trillion</p>
+                <p>Gartner predicts that by 2028, 90% of B2B buying will be AI-agent intermediated, pushing over $15 trillion of B2B spend through AI agent exchanges.</p>
+                <p class="src">Gartner, "Top Predictions for IT Organizations and Users in 2026 and Beyond", press release, 21 October 2025</p>
+              </div>
+              <div class="panel">
+                <p class="fig">x402 as a standard</p>
+                <p>The x402 Foundation launched under the Linux Foundation to standardize internet-native payments for AI agents and applications.</p>
+                <p class="src">Linux Foundation press release, 14 July 2026 (announced by Coinbase and Cloudflare, 23 September 2025)</p>
+              </div>
+              <div class="panel fit">
+                <p class="fig">Where PAYG fits</p>
+                <p>API metering and per-request payment are being standardized. PAYG targets the next layer: <b>time-bound, exclusive and composed rentals</b> that must be held, used and released. We have not sized this segment.</p>
+              </div>
+            </div>
+          </section>
+
+          <!-- 7 Founder and roadmap -->
+          <section class="slide" id="slide-7" data-testid="slide" aria-roledescription="slide" aria-label="7 of 7: Founder and roadmap">
+            <p class="kick">Founder and roadmap</p>
+            <h2>Solo-built. Next: Solana.</h2>
+            <div class="g2">
+              <div class="panel">
+                <h3>Wen-Ting (Joseph) Wang</h3>
+                <p>Machine learning engineer with 10+ years of hands-on experience and a Ph.D. in Statistics; recent focus on blockchain infrastructure and on-chain markets (egpivo.dev/about).</p>
+                <ul class="dots">
+                  <li>Designed and built PAYG Agentic Rentals solo</li>
+                  <li>Rental rules ported from his earlier PAYG Solidity protocol, <b>payg-service-contracts</b> (not part of this project, not deployed by it)</li>
+                </ul>
+                <p class="src"><a href="https://github.com/egpivo">github.com/egpivo</a> · <a href="https://egpivo.dev">egpivo.dev</a></p>
+              </div>
+              <div class="panel">
+                <h3>Roadmap</h3>
+                <p><span class="tag plan">Planned · not started</span></p>
+                <ul class="dots">
+                  <li><b>Solana integration during the Winter Challenge.</b> No Solana code and no Devnet deployment exist yet.</li>
+                  <li>Recursive packages on a test network (MOCK only today)</li>
+                  <li>Real third-party providers</li>
+                  <li>Refund settlement (refunds are recorded as owed today)</li>
+                </ul>
+              </div>
+            </div>
+            <p class="links7">Demo video: <a href="https://www.youtube.com/watch?v=whQJi_HeD0A">youtube.com/watch?v=whQJi_HeD0A</a> · Site: <a href="/">payg.egpivo.dev</a> · Code: <a href="https://github.com/egpivo/payg-agentic-rentals">github.com/egpivo/payg-agentic-rentals</a> (MIT)</p>
+          </section>
+        </div>
+
+        <div class="controls" data-testid="controls" hidden>
+          <button type="button" class="ctl" data-testid="prev" aria-controls="deck" aria-label="Previous slide">‹ Prev</button>
+          <ol class="progress" data-testid="progress" aria-label="Slides"></ol>
+          <span class="counter" data-testid="counter" aria-hidden="true">1 / 7</span>
+          <button type="button" class="ctl" data-testid="next" aria-controls="deck" aria-label="Next slide">Next ›</button>
+          <button type="button" class="ctl" data-testid="fullscreen" aria-pressed="false">Fullscreen</button>
+        </div>
+        <p class="hint" hidden>Keys: ← → or Space to move, F for fullscreen, Esc to leave it. Swipe on touch screens.</p>
+        <p class="sr-only" data-testid="live" aria-live="polite" aria-atomic="true"></p>
+      </div>
 
       <section class="disclosure" data-testid="disclosure" role="note">
         <b>What is real and what is simulated</b>

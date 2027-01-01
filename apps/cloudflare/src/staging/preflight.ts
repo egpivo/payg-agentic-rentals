@@ -340,6 +340,9 @@ const MAX_ASSET_BYTES = 1024 * 1024;
 /**
  * Content checks of the public files beyond the allow-list: every image is a PNG of the expected size, the
  * deck is a PDF with one page per slide, and each file stays small (the site is read-only and static).
+ * The landing pages stay within the CSP (no inline script, style or event handler; scripts only from
+ * self), /pitch has one HTML slide per deck page, and the deck script makes no request and runs no
+ * string as code.
  */
 export function checkPublicAssets(dir: string): CfRefusal[] {
   const out: CfRefusal[] = [];
@@ -359,6 +362,19 @@ export function checkPublicAssets(dir: string): CfRefusal[] {
   if (!pdf.startsWith("%PDF-")) add(out, "CF6W_BUNDLE_INVALID", "payg-pitch-deck.pdf: not a PDF");
   else if ((pdf.match(/\/Type\s*\/Page\b/g) ?? []).length !== PITCH_SLIDE_COUNT)
     add(out, "CF6W_BUNDLE_INVALID", `payg-pitch-deck.pdf: expected ${PITCH_SLIDE_COUNT} pages`);
+  for (const f of ["landing.html", "pitch.html"]) {
+    const html = readFileSync(join(dir, f), "utf8");
+    if (/<style\b|\sstyle\s*=|\son[a-z]+\s*=/i.test(html)) add(out, "CF6W_BUNDLE_INVALID", `${f}: inline style or event handler`);
+    for (const m of html.matchAll(/<script\b([^>]*)>/gi))
+      if (!/\ssrc="\/[a-z0-9-]+\.js"/i.test(m[1])) add(out, "CF6W_BUNDLE_INVALID", `${f}: script not loaded from self`);
+    if (/<(iframe|object|embed)\b/i.test(html)) add(out, "CF6W_BUNDLE_INVALID", `${f}: embedded content`);
+  }
+  const pitch = readFileSync(join(dir, "pitch.html"), "utf8");
+  if ((pitch.match(/<section class="slide[ "]/g) ?? []).length !== PITCH_SLIDE_COUNT)
+    add(out, "CF6W_BUNDLE_INVALID", `pitch.html: expected ${PITCH_SLIDE_COUNT} slides`);
+  const js = readFileSync(join(dir, "pitch.js"), "utf8");
+  if (/\b(fetch|XMLHttpRequest|WebSocket|EventSource|eval|Function|importScripts)\s*\(|\bsendBeacon\b|\bimport\s*\(/.test(js))
+    add(out, "CF6W_BUNDLE_INVALID", "pitch.js: makes a request or evaluates code");
   return out;
 }
 

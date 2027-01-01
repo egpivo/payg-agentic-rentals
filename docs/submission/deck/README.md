@@ -1,6 +1,6 @@
 # Pitch deck (7 slides)
 
-Served at https://payg.egpivo.dev/pitch (slide images) and https://payg.egpivo.dev/payg-pitch-deck.pdf once payg-staging is deployed. This directory holds the source; the rendered files live where the Worker serves them from.
+Served at https://payg.egpivo.dev/pitch (an interactive HTML version of the same slides: `apps/cloudflare/src/staging/landing/pitch.{html,css,js}`) and https://payg.egpivo.dev/payg-pitch-deck.pdf once payg-staging is deployed. This directory holds the source; the rendered files live where the Worker serves them from.
 
 | File | What |
 |---|---|
@@ -8,9 +8,9 @@ Served at https://payg.egpivo.dev/pitch (slide images) and https://payg.egpivo.d
 | `og-image.html` | Source of the 1200x630 Open Graph image |
 | `assets/dashboard-public.png` | Screenshot of the public MOCK dashboard (payg.egpivo.dev/dashboard, 2026-12-31), used on slide 5 |
 | `render.sh` | Renders `apps/cloudflare/src/staging/pitch/{payg-pitch-deck.pdf,slide-N.png}`, `icons/og-image.png` and `icons/favicon-16.png` (extracted from `favicon.ico`) with a headless Chromium |
-| `previews/` | Screenshots of the landing page and `/pitch` (desktop and mobile) for review |
+| `previews/` | Screenshots of the landing page (desktop and mobile) for review; `previews/interactive/` holds every slide of the interactive `/pitch` on desktop and mobile, written by `PAYG_PITCH_SHOTS=$PWD/docs/submission/deck/previews/interactive node --import tsx --test apps/cloudflare/test/cf6w-pitch-browser.test.ts` |
 
-After editing `deck.html`, run `./render.sh`, update the alt text in `apps/cloudflare/src/staging/landing/pitch.html` if a slide's content changed, and run `npm run payg:cf-smoke` (the tests compare the served bytes with the committed files).
+After editing `deck.html`, run `./render.sh`, make the same text change in the HTML slides in `apps/cloudflare/src/staging/landing/pitch.html` (the smoke test checks the key facts and citations there), and run `npm run payg:cf-smoke` (the tests compare the served bytes with the committed files).
 
 ## Sources per slide
 
